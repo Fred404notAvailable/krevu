@@ -121,6 +121,21 @@ not the V4.1 Flash Krevu is meant to use. Good for checking the connection, not
 for judging the model. When the allowance is used up OrcaRouter answers HTTP 402
 `free_quota_exhausted`.
 
+### OrcaRouter free V4.1 Flash (`deepseek/deepseek-v4.1-flash-free`)
+
+The real V4.1 Flash at $0, rate-limited, with images, tools, JSON and reasoning
+[14]. **Locked until the OrcaRouter workspace owner links an established GitHub
+account** in the profile settings (a newly created GitHub account does not
+qualify); until then every call returns HTTP 429 `free_rate_limited`,
+reason `err_free_access_denied` (seen 2026-11-23). This is the best free option
+for testing Krevu: same model, same API, same key.
+
+Other free routes found on 2026-11-23, not tried: Gonka Broker
+(`deepseek-ai/DeepSeek-V4-Flash-0731`, older V4, text only, SMS verification),
+Token Harbor (`deepseek-v4.1-flash:free`, little-known), OpenCode Zen (free
+V4.1 Flash only inside the OpenCode app; direct API calls are refused).
+OpenRouter had no free DeepSeek model.
+
 ## Through NVIDIA NIM
 
 **Not usable for Krevu (checked 2026-11-23).** NVIDIA's model page for
@@ -174,3 +189,4 @@ Each provider needs its own key; switch all three variables together.
 11. OrcaRouter Free: https://www.orcarouter.ai/models/orcarouter/free
 12. NVIDIA build catalog, DeepSeek V4.1 Flash (Model Availability box): https://build.nvidia.com/deepseek-ai/deepseek-v4.1-flash
 13. NVIDIA build catalog, DeepSeek V4 Flash: https://build.nvidia.com/deepseek-ai/deepseek-v4-flash
+14. OrcaRouter, DeepSeek V4.1 Flash (Free): https://www.orcarouter.ai/models/deepseek/deepseek-v4.1-flash-free

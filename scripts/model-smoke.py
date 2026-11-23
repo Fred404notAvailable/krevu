@@ -70,6 +70,7 @@ PRICES = {
     "deepseek/deepseek-v4.1-flash-1017": V41_FLASH,
     "orcarouter/free": FREE,
     "deepseek/deepseek-v4-flash-free": FREE,
+    "deepseek/deepseek-v4.1-flash-free": FREE,
 }
 PEAK_HOURS = set(range(1, 4)) | set(range(6, 10))
 
@@ -170,9 +171,14 @@ def main() -> int:
     direct = is_direct(base)
     thinking = {"thinking": {"type": "enabled" if args.thinking else "disabled"}} if direct else {}
     room = 0 if (direct and not args.thinking) else 2000
-    src = lambda v, n: f"{v} (from {n})" if n else f"{v} (default)"
-    print(f"Base URL : {src(base, base_from if base == env_base.rstrip('/') else '')}")
-    print(f"Model    : {src(model, model_from if model == env_model else '')}")
+    def src(value: str, flag: str, env_value: str, env_name: str, default: str) -> str:
+        if flag in sys.argv[1:] or any(a.startswith(flag + "=") for a in sys.argv[1:]):
+            return f"{value} (from {flag})"
+        if env_name and value == env_value:
+            return f"{value} (from {env_name})"
+        return f"{value} (default)" if value == default else value
+    print(f"Base URL : {src(base, '--base-url', env_base.rstrip('/'), base_from, DEFAULT_BASE_URL)}")
+    print(f"Model    : {src(model, '--model', env_model, model_from, DEFAULT_MODEL)}")
     print(f"Key      : from {key_from}")
 
     now = dt.datetime.now(dt.timezone.utc)

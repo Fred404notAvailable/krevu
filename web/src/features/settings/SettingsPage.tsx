@@ -1,0 +1,176 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches } from '../../api';
+import { Button } from '../../components/Button';
+import { Dialog } from '../../components/Dialog';
+import { PasswordField } from '../../components/auth/Field';
+import { toast } from '../../components/toast';
+import { ParticleRim } from '../../particles/ParticleSurface';
+import { mask, money } from '../../lib/format';
+import { TopBarContent } from '../shell/TopBar';
+import { useWorkspace } from '../workspace/store';
+
+function Section({ id, title, intro, children }: { id: string; title: string; intro: string; children: ReactNode }) {
+  return (
+    <ParticleRim radius={14} as="section" aria-labelledby={`${id}-title`} id={id} className="scroll-mt-4 bg-ink p-5">
+      <h2 id={`${id}-title`} className="m-0 text-[17px]">{title}</h2>
+      <p className="mt-1 text-sm text-mute">{intro}</p>
+      <div className="mt-4">{children}</div>
+    </ParticleRim>
+  );
+}
+
+/** An on/off switch with its label and a line of explanation. */
+export function Toggle({ id, label, detail, checked, disabled, onChange }: { id: string; label: string; detail?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-start gap-3 py-2">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-describedby={detail ? `${id}-detail` : undefined}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative mt-0.5 h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-60 ${checked ? 'bg-bone' : 'bg-line'}`}
+      >
+        <span className={`absolute top-1 h-4 w-4 rounded-full transition-[left] ${checked ? 'left-5 bg-ink' : 'left-1 bg-mute'}`} />
+        <span className="sr-only">{label}</span>
+      </button>
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+        <span className="block text-sm text-bone">{label} <span className="text-mute">· {checked ? 'On' : 'Off'}</span></span>
+        {detail && <span id={`${id}-detail`} className="block text-[13px] text-mute">{detail}</span>}
+      </label>
+    </div>
+  );
+}
+
+const DEV: ReadonlyArray<{ key: keyof DevSwitches; label: string; detail: string }> = [
+  { key: 'dockerDown', label: 'Docker down', detail: 'Setup, Sandbox and new runs show "Docker isn\'t running."' },
+  { key: 'noModelKey', label: 'No model key', detail: 'New runs show "Add a model key to start."' },
+  { key: 'healingExhausted', label: 'Healing exhausted', detail: 'Every heal attempt fails, so the run hands back to you after 5.' },
+  { key: 'slowMode', label: 'Slow mode', detail: 'Every simulated step takes three times as long.' },
+  { key: 'modelApiOffline', label: 'Model API offline', detail: 'New runs show the connection-lost state.' },
+];
+
+/** Settings (M1): models and keys, approvals, cost cap, and the simulator switches. */
+export function SettingsPage() {
+  const api = useApi();
+  const s = useSettings();
+  const navigate = useNavigate();
+  const { hash } = useLocation();
+  const [key, setKey] = useState('');
+  const [provider, setProvider] = useState('Anthropic');
+  const [cap, setCap] = useState(String(s.costCap));
+  const [capErr, setCapErr] = useState<string | undefined>();
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => { document.title = 'Settings – Krevu'; }, []);
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [hash]);
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <TopBarContent><span className="font-mono text-[13px] text-mute">Settings</span></TopBarContent>
+      <div className="mx-auto flex max-w-[760px] flex-col gap-4 p-4 min-[900px]:p-6">
+        <div>
+          <h1 className="m-0 text-xl">Settings</h1>
+          <p className="mt-1 text-mute">Everything here is stored on this machine.</p>
+        </div>
+
+        <Section id="models" title="Models and keys" intro="Choose a model for each agent. Keys stay on this machine and are shown masked.">
+          <div className="grid gap-3 min-[600px]:grid-cols-2">
+            {AGENTS.map((a) => (
+              <div key={a.id} className="flex flex-col gap-1.5">
+                <label htmlFor={`model-${a.id}`} className="font-mono text-[11px] uppercase text-mute">{a.label}</label>
+                <select id={`model-${a.id}`} value={s.models[a.id]} onChange={(e) => api.settings.update({ models: { [a.id]: e.target.value } })} className="h-10 rounded-[10px] bg-graphite px-3 text-sm text-bone">
+                  {MODEL_CHOICES.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+            ))}
+          </div>
+          <h3 className="mb-2 mt-6 font-sans text-sm font-semibold tracking-normal">Keys</h3>
+          <ul className="m-0 list-none space-y-2 p-0">
+            {s.modelKeys.map((k) => (
+              <li key={k.id} className="flex items-center gap-3 rounded-[10px] bg-graphite px-3 py-2 text-sm">
+                <span className="text-bone">{k.provider}</span>
+                <span className="font-mono text-[12px] text-mute">{mask(k.key)}</span>
+                <span className="ml-auto"><Button size="sm" onClick={() => api.settings.removeModelKey(k.id)}>Remove</Button></span>
+              </li>
+            ))}
+            {!s.modelKeys.length && <li className="text-sm text-mute">No keys yet. Runs need at least one.</li>}
+          </ul>
+          <form className="mt-4 grid gap-3 min-[600px]:grid-cols-[160px_1fr_auto] min-[600px]:items-end" onSubmit={async (e) => {
+            e.preventDefault();
+            if (!key.trim()) return;
+            const r = await api.settings.testModelKey(key);
+            if (r.ok) { api.settings.addModelKey(provider, key.trim()); setKey(''); toast({ tone: 'pass', text: `${provider} key saved.`, detail: r.message }); }
+          }}>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="key-provider" className="font-mono text-[11px] uppercase text-mute">Provider</label>
+              <select id="key-provider" value={provider} onChange={(e) => setProvider(e.target.value)} className="h-11 rounded-[10px] bg-graphite px-3 text-sm text-bone">
+                {['Anthropic', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </div>
+            <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+            <Button variant="primary" type="submit" disabled={!key.trim()}>Test and save</Button>
+          </form>
+        </Section>
+
+        <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">
+          <Toggle id="appr-plan" label="Approve every plan" detail="Always on. The crew writes no code until you approve the plan." checked disabled onChange={() => {}} />
+          <Toggle id="appr-write" label="Approve each file write" detail="The crew asks before it creates or changes each file. Switch off once you trust it." checked={s.approvals.gateBeforeWrite} onChange={(v) => api.settings.update({ approvals: { gateBeforeWrite: v } })} />
+        </Section>
+
+        <Section id="cost" title="Cost cap" intro="A run pauses when it reaches this cost, so you can raise the cap or stop.">
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
+            e.preventDefault();
+            const v = Number(cap);
+            if (!Number.isFinite(v) || v <= 0) { setCapErr('Enter an amount above $0.'); return; }
+            setCapErr(undefined);
+            api.settings.update({ costCap: Math.round(v * 100) / 100 });
+            toast({ tone: 'pass', text: `Cost cap set to ${money(v)} per run.` });
+          }}>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="cost-cap" className="font-mono text-[11px] uppercase text-mute">US dollars per run</label>
+              <input id="cost-cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} aria-invalid={capErr ? true : undefined} aria-describedby={capErr ? 'cost-cap-err' : undefined} className="h-11 w-40 rounded-[10px] bg-graphite px-3 font-mono text-sm text-bone" />
+            </div>
+            <Button type="submit">Save</Button>
+            <span className="text-sm text-mute">Now {money(s.costCap)}</span>
+          </form>
+          {capErr && <p id="cost-cap-err" role="alert" className="m-0 mt-2 text-sm text-bone">{capErr}</p>}
+        </Section>
+
+        <Section id="developer" title="Developer" intro="Simulator switches for reviewing every state. They only affect this mock backend.">
+          {DEV.map((d) => (
+            <Toggle key={d.key} id={`dev-${d.key}`} label={d.label} detail={d.detail} checked={s.dev[d.key]} onChange={(v) => api.settings.update({ dev: { [d.key]: v } })} />
+          ))}
+          <div className="mt-4 border-t border-line pt-4">
+            <Button onClick={() => setConfirmReset(true)}>Reset demo data</Button>
+            <p className="m-0 mt-2 text-[13px] text-mute">Replaces every chat and run with five example chats (Needs you, Done, Failed, folder missing, a long chat).</p>
+          </div>
+        </Section>
+
+        <Section id="account" title="Account" intro="You are signed in on this machine.">
+          <Button onClick={() => { api.auth.signOut(); navigate('/login'); }}>Sign out</Button>
+        </Section>
+      </div>
+
+      <Dialog open={confirmReset} onClose={() => setConfirmReset(false)} title="Reset demo data">
+        <h2 className="m-0 text-lg">Reset demo data?</h2>
+        <p className="mt-2 text-sm text-mute">This deletes every chat and run on this machine and loads five example chats. It can't be undone.</p>
+        <div className="mt-5 flex justify-end gap-3">
+          <Button onClick={() => setConfirmReset(false)}>Cancel</Button>
+          <Button variant="primary" onClick={() => {
+            api.settings.resetDemoData();
+            const p = api.settings.get().projectId;
+            if (p) useWorkspace.getState().setChat(p, null);
+            setConfirmReset(false);
+            toast({ tone: 'pass', text: 'Demo data loaded.', detail: 'Five example chats are in Chats.' });
+          }}>Reset</Button>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,110 @@
+{
+  "tabTest": {
+    "pass": true,
+    "focusedElements": [
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      },
+      {
+        "tag": "BUTTON",
+        "type": "button",
+        "text": "Skip intro ESC",
+        "id": ""
+      }
+    ],
+    "illegalFocusCount": 0,
+    "detail": "PASS: Only Skip button was focusable; 0 form inputs/buttons received focus during intro."
+  },
+  "firstVisitReveal": {
+    "pass": true,
+    "elapsedSeconds": 11.79,
+    "detail": "Reveal triggered at 11.79s (11.0s timeline + navigation) -> PASS"
+  },
+  "repeatVisitReveal": {
+    "pass": true,
+    "elapsedSeconds": 2.73,
+    "detail": "Repeat visit reveal triggered at 2.73s (~2.0s timeline + navigation) -> PASS"
+  },
+  "reducedMotion": {
+    "pass": true,
+    "elapsedMs": 939,
+    "detail": "PASS: Form is immediately visible and interactive when prefers-reduced-motion is active."
+  },
+  "skipControls": {
+    "skipButton": true,
+    "escapeKey": true,
+    "canvasClick": true,
+    "pass": true,
+    "detail": "Skip button: PASS | Escape: PASS | Canvas click: PASS"
+  },
+  "performance": {
+    "avgFrameTimeMs": 26.19,
+    "approxFps": 38,
+    "samples": 300,
+    "pass": false,
+    "detail": "Average frame time: 26.19 ms (~38 FPS across 300 frames)"
+  },
+  "canvas2DFallback": {
+    "c2dInitialized": true,
+    "formUsable": true,
+    "pass": true,
+    "detail": "Canvas 2D fallback active: PASS | Form usable under 2D: PASS"
+  },
+  "shapeReport": {
+    "hands-reach": {
+      "source": "http://127.0.0.1:5173/shapes/hands-reach.jpg",
+      "status": "image"
+    },
+    "face-profile": {
+      "source": "http://127.0.0.1:5173/shapes/face-profile.jpg",
+      "status": "image"
+    },
+    "figure-cyborg": {
+      "source": "http://127.0.0.1:5173/shapes/figure-cyborg.png",
+      "status": "image"
+    },
+    "landscape-duo": {
+      "source": "http://127.0.0.1:5173/shapes/landscape-duo.jpg",
+      "status": "image"
+    }
+  }
+}

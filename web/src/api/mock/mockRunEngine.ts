@@ -1,0 +1,610 @@
+/**
+ * mockRunEngine.ts — a deterministic simulator of one Krevu run.
+ *
+ * Plays the lifecycle from the UX plan: plan → approve gate → build (API dev,
+ * DB dev and Auth dev in parallel) → tests → one failing test → heal (2
+ * attempts) → pass → review gate → finished. Every change goes out as a
+ * RunEvent. The engine's position (phase + step) is saved after every step, so
+ * a reload continues the run where it was.
+ *
+ * Supports pause, stop, reject with a reason (re-plans once), a gate before
+ * each file write (Settings → Approvals), "healing exhausted" (Settings →
+ * Developer), hand-back actions, edits by hand, steering and the cost cap.
+ */
+
+import type { GateKind, RunEvent } from '../events.ts';
+import type { AgentId, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
+import { unifiedDiff } from '../../lib/diff.ts';
+import {
+  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN_FILES, TEST_NAMES,
+  USERS_V1, USERS_V2, USERS_V3, planMarkdown,
+} from './script.ts';
+import { Emitter, uid, type KeyValueStore } from './storage.ts';
+
+export const MAX_HEAL = 5;
+
+/** Persisted position of one run. */
+export interface EngineState {
+  runId: string;
+  chatId: string;
+  projectId: string;
+  prompt: string;
+  phase: RunPhase;
+  /** Next step within the phase. */
+  pc: number;
+  planVersion: number;
+  rejects: number;
+  healAttempt: number;
+  /** Set by "Retry with a hint" or a fix by hand: the next retest passes. */
+  fixPending: 'hint' | 'hand' | null;
+  hint?: string;
+  paused: boolean;
+  pauseRequested: 'user' | 'user-edit' | null;
+  gate: { id: string; kind: GateKind; path?: string } | null;
+  approvedWrites: string[];
+  skippedWrites: string[];
+  editedPaths: string[];
+  /** Latest content of every file this run wrote (before = project base). */
+  files: Record<string, string>;
+  cost: number;
+  tokens: number;
+  extraCap: number;
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export interface EngineDeps {
+  store: KeyValueStore;
+  settings: () => Settings;
+  /** Read a file of the project as it was before this run (null if new). */
+  baseFile: (projectId: string, path: string) => string | null;
+  /** Post a crew message into the run's chat. */
+  say: (chatId: string, text: string, at: number) => void;
+  now?: () => number;
+  /** Multiplies every step duration (Playwright sets 0.05 to run fast). */
+  speed?: () => number;
+  schedule?: (fn: () => void, ms: number) => unknown;
+  cancel?: (h: unknown) => void;
+}
+
+interface Step {
+  /** Duration before the step's effects appear, in ms at normal speed. */
+  ms: number;
+  run: () => void;
+}
+
+const ACTIVE: RunPhase[] = ['planning', 'building', 'testing', 'healing'];
+
+export class MockRunEngine {
+  private readonly d: Required<Omit<EngineDeps, 'baseFile' | 'say' | 'settings' | 'store'>> & EngineDeps;
+  private states = new Map<string, EngineState>();
+  private logs = new Map<string, RunEvent[]>();
+  private timers = new Map<string, unknown>();
+  private perRun = new Map<string, Emitter<[RunEvent]>>();
+  readonly changed = new Emitter();
+  /** While seeding demo data: timestamps advance with the steps instead of the clock. */
+  private virtualNow: number | null = null;
+  private current: EngineState | null = null;
+  /** Simulator switches forced on while seeding demo data. */
+  overrides: Partial<Settings['dev']> = {};
+
+  private dev(): Settings['dev'] {
+    return { ...this.d.settings().dev, ...this.overrides };
+  }
+
+  constructor(deps: EngineDeps) {
+    this.d = {
+      ...deps,
+      now: deps.now ?? (() => Date.now()),
+      speed: deps.speed ?? (() => 1),
+      schedule: deps.schedule ?? ((fn, ms) => setTimeout(fn, ms)),
+      cancel: deps.cancel ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
+    };
+    for (const id of this.d.store.get<string[]>('runs', [])) {
+      const s = this.d.store.get<EngineState | null>(`run.${id}.state`, null);
+      if (!s) continue;
+      this.states.set(id, s);
+      this.logs.set(id, this.d.store.get<RunEvent[]>(`run.${id}.events`, []));
+    }
+  }
+
+  /** Continue every run that was moving when the page was closed. */
+  resumeAll() {
+    for (const s of this.states.values()) if (ACTIVE.includes(s.phase) && !s.paused) this.next(s.runId, 300);
+  }
+
+  /* ---------------- reads ---------------- */
+
+  ids(): string[] { return [...this.states.keys()]; }
+  state(runId: string): EngineState | undefined { return this.states.get(runId); }
+  events(runId: string): RunEvent[] { return this.logs.get(runId) ?? []; }
+
+  summary(runId: string): RunSummary | undefined {
+    const s = this.states.get(runId);
+    if (!s) return undefined;
+    return {
+      id: s.runId, chatId: s.chatId, projectId: s.projectId, prompt: s.prompt, phase: s.phase,
+      paused: s.paused, startedAt: s.startedAt, finishedAt: s.finishedAt, cost: s.cost,
+    };
+  }
+
+  subscribe(runId: string, cb: (e: RunEvent) => void) {
+    let em = this.perRun.get(runId);
+    if (!em) { em = new Emitter(); this.perRun.set(runId, em); }
+    return em.on(cb);
+  }
+
+  /* ---------------- lifecycle ---------------- */
+
+  /** `at` back-dates the run (demo data). */
+  start(p: { chatId: string; projectId: string; prompt: string }, at?: number): string {
+    const runId = uid('run');
+    if (at !== undefined) this.virtualNow = at;
+    const s: EngineState = {
+      runId, ...p, phase: 'planning', pc: 0, planVersion: 1, rejects: 0, healAttempt: 0, fixPending: null,
+      paused: false, pauseRequested: null, gate: null, approvedWrites: [], skippedWrites: [], editedPaths: [],
+      files: {}, cost: 0, tokens: 0, extraCap: 0, startedAt: this.now(),
+    };
+    this.states.set(runId, s);
+    this.logs.set(runId, []);
+    this.d.store.set('runs', this.ids());
+    this.emit(s, 'run.started', { chatId: p.chatId, projectId: p.projectId, prompt: p.prompt });
+    if (at !== undefined) { this.virtualNow = null; return runId; }
+    this.next(runId, 200);
+    return runId;
+  }
+
+  /** Remove every run (Reset demo data). */
+  clear() {
+    for (const id of this.ids()) {
+      this.cancelTimer(id);
+      this.d.store.remove(`run.${id}.state`);
+      this.d.store.remove(`run.${id}.events`);
+    }
+    this.states.clear();
+    this.logs.clear();
+    this.d.store.set('runs', []);
+    this.changed.emit();
+  }
+
+  /**
+   * Play a run instantly, without timers, until `until` says stop (demo data).
+   * Gates are answered by `answer`.
+   */
+  fastForward(runId: string, until: (s: EngineState) => boolean, answer: (s: EngineState) => 'approve' | 'wait' = () => 'approve', startAt?: number) {
+    const s = this.states.get(runId);
+    if (!s) return;
+    this.cancelTimer(runId);
+    this.virtualNow = startAt ?? this.now();
+    for (let guard = 0; guard < 500 && !until(s); guard++) {
+      if (s.gate) {
+        if (answer(s) === 'wait') break;
+        this.approve(runId, s.gate.id);
+        this.cancelTimer(runId);
+        continue;
+      }
+      if (!ACTIVE.includes(s.phase) || s.paused) break;
+      const steps = this.steps(s);
+      const step = steps[s.pc];
+      this.virtualNow += step ? step.ms : 0;
+      this.runStep(s, true);
+      this.cancelTimer(runId);
+    }
+    this.virtualNow = null;
+  }
+
+  /* ---------------- user actions ---------------- */
+
+  approve(runId: string, gateId: string, editedPlan?: string) {
+    const s = this.states.get(runId);
+    if (!s?.gate || s.gate.id !== gateId) return;
+    const g = s.gate;
+    s.gate = null;
+    this.emit(s, 'gate.resolved', { gateId, kind: g.kind, decision: 'approved', edited: !!editedPlan });
+    if (g.kind === 'plan') {
+      if (editedPlan) this.emit(s, 'agent.progress', { agent: 'architect', message: 'Using your edited plan.' });
+      this.say(s, 'Plan approved. The crew is building.');
+      this.go(s, 'building');
+    } else if (g.kind === 'write') {
+      if (g.path) s.approvedWrites.push(g.path);
+      this.go(s, 'building', s.pc);
+    } else {
+      this.emit(s, 'agent.finished', { agent: 'review', summary: 'You approved the changes.' });
+      this.finish(s);
+      return;
+    }
+    this.next(runId, 400);
+  }
+
+  reject(runId: string, gateId: string, reason: string) {
+    const s = this.states.get(runId);
+    if (!s?.gate || s.gate.id !== gateId) return;
+    const g = s.gate;
+    s.gate = null;
+    this.emit(s, 'gate.resolved', { gateId, kind: g.kind, decision: 'rejected', reason });
+    if (g.kind === 'plan' && s.rejects === 0) {
+      s.rejects = 1;
+      s.planVersion = 2;
+      this.say(s, `Plan rejected: "${reason}". The Architect is revising it.`);
+      this.go(s, 'planning');
+      this.next(runId, 400);
+    } else if (g.kind === 'write' && g.path) {
+      s.skippedWrites.push(g.path);
+      this.emit(s, 'agent.progress', { agent: BUILD_WRITES[writeKey(g.path)]?.agent ?? 'apiDev', message: `Skipped writing ${g.path}, as you asked.` });
+      this.go(s, 'building', s.pc + 1);
+      this.next(runId, 400);
+    } else {
+      this.fail(s, 'rejected', g.kind === 'review' ? 'You rejected the changes at review. Nothing was kept.' : 'You rejected the revised plan. The run has stopped.');
+    }
+  }
+
+  pause(runId: string) {
+    const s = this.states.get(runId);
+    if (!s || !ACTIVE.includes(s.phase) || s.paused) return;
+    s.pauseRequested = 'user';
+    this.save(s);
+    this.changed.emit();
+  }
+
+  resume(runId: string) {
+    const s = this.states.get(runId);
+    if (!s) return;
+    if (s.pauseRequested && !s.paused) { s.pauseRequested = null; this.save(s); this.changed.emit(); return; }
+    if (!s.paused) {
+      // Hand-back after an edit by hand: run the tests again with your fix.
+      if (s.phase === 'handback' && s.fixPending === 'hand') {
+        this.emit(s, 'run.resumed', { note: `Running the tests again with your edit to ${s.editedPaths.at(-1) ?? HEAL_PATH}.` });
+        this.go(s, 'testing');
+        this.next(runId, 300);
+      }
+      return;
+    }
+    s.paused = false;
+    const edited = s.editedPaths.at(-1);
+    this.emit(s, 'run.resumed', { note: edited ? `Continuing from your edit to ${edited}.` : undefined });
+    this.next(runId, 300);
+  }
+
+  stop(runId: string) {
+    const s = this.states.get(runId);
+    if (!s || s.phase === 'done' || s.phase === 'failed') return;
+    s.gate = null;
+    this.fail(s, 'stopped', 'You stopped the run.');
+  }
+
+  stopHealing(runId: string) {
+    const s = this.states.get(runId);
+    if (!s || s.phase !== 'healing') return;
+    this.cancelTimer(runId);
+    this.emit(s, 'heal.stopped', { attempt: s.healAttempt });
+    this.go(s, 'handback');
+    this.say(s, 'Healing stopped. Edit by hand, retry with a hint, or roll back.');
+  }
+
+  retryWithHint(runId: string, hint: string) {
+    const s = this.states.get(runId);
+    if (!s || s.phase !== 'handback') return;
+    s.healAttempt = 0;
+    s.fixPending = 'hint';
+    s.hint = hint;
+    this.emit(s, 'agent.progress', { agent: 'tests', message: `Retrying with your hint: "${hint}"` });
+    this.go(s, 'healing');
+    this.next(runId, 300);
+  }
+
+  rollBack(runId: string) {
+    const s = this.states.get(runId);
+    if (!s || s.phase === 'done' || s.phase === 'failed') return;
+    // Every file goes back to the project's own version; files the run created disappear.
+    const paths = Object.keys(s.files);
+    s.files = {};
+    this.emit(s, 'files.reverted', { paths });
+    this.fail(s, 'rolled-back', 'Rolled back. Your files are as they were before this run.');
+  }
+
+  /** A change by hand: recorded now; a moving run pauses at the next safe step. */
+  userEdit(runId: string, path: string, content: string) {
+    const s = this.states.get(runId);
+    if (!s || s.phase === 'done' || s.phase === 'failed') return;
+    const before = s.files[path] ?? this.d.baseFile(s.projectId, path);
+    if (before === content) return;
+    s.files[path] = content;
+    const first = !s.editedPaths.includes(path) || s.editedPaths.at(-1) !== path;
+    if (!s.editedPaths.includes(path)) s.editedPaths.push(path);
+    else { s.editedPaths = s.editedPaths.filter((p) => p !== path); s.editedPaths.push(path); }
+    this.emit(s, 'file.changed', { path, before, after: content, agent: 'user' });
+    if (first) this.emit(s, 'user.edited', { path });
+    if (s.phase === 'handback') s.fixPending = 'hand';
+    if (ACTIVE.includes(s.phase) && !s.paused && !s.pauseRequested) s.pauseRequested = 'user-edit';
+    this.save(s);
+  }
+
+  steer(runId: string, text: string) {
+    const s = this.states.get(runId);
+    if (!s) return;
+    this.emit(s, 'steer.received', { text });
+    this.say(s, 'Noted. The crew will use this from the next step.');
+  }
+
+  raiseCap(runId: string, by: number) {
+    const s = this.states.get(runId);
+    if (!s) return;
+    s.extraCap += by;
+    if (s.paused) this.resume(runId);
+    else this.save(s);
+  }
+
+  /* ---------------- the script ---------------- */
+
+  private steps(s: EngineState): Step[] {
+    const slow = this.dev().slowMode;
+    const st = (ms: number, run: () => void): Step => ({ ms: ms * (slow ? 3 : 1), run });
+    const prog = (agent: AgentId, message: string, tool?: string) => this.emit(s, 'agent.progress', { agent, message, tool });
+    const log = (text: string, agent?: AgentId, stream: 'stdout' | 'stderr' | 'system' = 'stdout') => this.emit(s, 'log.line', { agent, stream, text });
+
+    switch (s.phase) {
+      case 'planning':
+        return [
+          st(600, () => {
+            this.emit(s, 'agent.started', { agent: 'architect', step: s.planVersion > 1 ? 'Revising the plan' : 'Reading the project' });
+            log(`$ krevu plan ${s.planVersion > 1 ? '--revise ' : ''}"${s.prompt}"`, 'architect', 'system');
+          }),
+          st(1200, () => { prog('architect', 'Read package.json and src/server.ts', 'read_file'); log('Found Express 5, no auth, no database layer yet.', 'architect'); this.cost(s, 0.03, 3400); }),
+          st(1400, () => { prog('architect', 'Searched the project for existing routes', 'search "router"'); log('1 route: GET /health', 'architect'); this.cost(s, 0.02, 2100); }),
+          st(1200, () => {
+            const reason = s.rejects ? this.lastRejectReason(s) : undefined;
+            const md = planMarkdown(s.prompt, s.planVersion, this.d.settings().costCap + s.extraCap, reason);
+            this.emit(s, 'plan.proposed', { version: s.planVersion, markdown: md, estimatedCost: ESTIMATED_COST, files: PLAN_FILES });
+            this.emit(s, 'agent.finished', { agent: 'architect', summary: `Plan version ${s.planVersion} is ready.` });
+            this.cost(s, 0.04, 5200);
+            this.say(s, s.planVersion > 1 ? 'Revised plan ready for your review.' : 'Plan ready for your review.');
+            this.openGate(s, 'plan', s.planVersion > 1 ? 'Approve the revised plan?' : 'Approve the plan?', `The Architect proposes ${PLAN_FILES.length} files. The crew writes no code until you approve.`, ESTIMATED_COST);
+          }),
+        ];
+      case 'building': {
+        const write = (key: string) => (): void => {
+          const w = BUILD_WRITES[key];
+          if (s.skippedWrites.includes(w.path)) return;
+          if (this.d.settings().approvals.gateBeforeWrite && !s.approvedWrites.includes(w.path)) {
+            this.openGate(s, 'write', `Write ${w.path}?`, `${agentName(w.agent)} wants to ${w.before === null ? 'create' : 'change'} ${w.path}.`, 0.02, w.path);
+            return;
+          }
+          if (s.editedPaths.includes(w.path)) { prog(w.agent, `Kept your version of ${w.path}.`); return; }
+          this.writeFile(s, w.agent, w.path, w.after);
+          prog(w.agent, w.before === null ? `Created ${w.path}` : `Changed ${w.path}`, w.tool);
+          this.cost(s, 0.03, 3900);
+        };
+        return [
+          st(700, () => {
+            this.emit(s, 'agent.started', { agent: 'apiDev', step: 'Writing the routes' });
+            this.emit(s, 'agent.started', { agent: 'dbDev', step: 'Writing the schema' });
+            this.emit(s, 'agent.started', { agent: 'authDev', step: 'Writing the JWT check' });
+            log('$ krevu build --parallel 3', undefined, 'system');
+          }),
+          st(1400, write('db')),
+          st(1200, write('users')),
+          st(1300, write('auth')),
+          st(1100, () => { prog('dbDev', 'Ran the migration in the sandbox', 'sandbox_exec npm run migrate'); log('migrate: created table users (id, email, password_hash)', 'dbDev'); this.cost(s, 0.02, 1800); }),
+          st(1200, write('server')),
+          st(800, () => this.emit(s, 'agent.finished', { agent: 'dbDev', summary: 'Schema and queries written.' })),
+          st(1200, () => { prog('authDev', 'Set tokens to expire after 15 minutes'); log('auth: signToken expiresIn=15m', 'authDev'); this.cost(s, 0.02, 2200); }),
+          st(800, () => this.emit(s, 'agent.finished', { agent: 'authDev', summary: 'JWT middleware written.' })),
+          st(900, () => {
+            this.emit(s, 'agent.finished', { agent: 'apiDev', summary: 'Routes written and wired in.' });
+            this.go(s, 'testing', -1);
+          }),
+        ];
+      }
+      case 'testing':
+        return [
+          st(700, () => {
+            this.emit(s, 'agent.started', { agent: 'tests', step: s.healAttempt || s.fixPending ? 'Running the tests again' : 'Writing and running the tests' });
+            if (!s.files['tests/users.test.ts']) { this.writeFile(s, 'tests', 'tests/users.test.ts', BUILD_WRITES.tests.after); prog('tests', 'Created tests/users.test.ts', BUILD_WRITES.tests.tool); }
+            this.emit(s, 'tests.started', { tests: TEST_NAMES });
+            log('$ npm test', 'tests', 'system');
+          }),
+          st(1600, () => {
+            for (const t of TEST_NAMES.filter((n) => n !== FAILING_TEST.name)) log(`  ✓ ${t}`, 'tests');
+            this.cost(s, 0.01, 900);
+            this.retestOutcome(s, 0);
+          }),
+        ];
+      case 'healing':
+        return [
+          st(1500, () => {
+            s.healAttempt += 1;
+            const before = s.files[HEAL_PATH] ?? USERS_V1;
+            const exhaust = this.dev().healingExhausted && s.fixPending !== 'hint';
+            const after = s.fixPending === 'hint' || (!exhaust && s.healAttempt >= 2) ? USERS_V3 : USERS_V2;
+            const diff = unifiedDiff(HEAL_PATH, before, after);
+            if (before !== after) this.writeFile(s, 'tests', HEAL_PATH, after);
+            this.emit(s, 'heal.attempt', { attempt: s.healAttempt, max: MAX_HEAL, path: HEAL_PATH, diff, hint: s.fixPending === 'hint' ? s.hint : undefined });
+            prog('tests', `Patched ${HEAL_PATH} (attempt ${s.healAttempt} of ${MAX_HEAL})`, `edit_file ${HEAL_PATH}`);
+            this.cost(s, 0.03, 3100);
+          }),
+          st(1300, () => {
+            log(`$ npm test -- users.delete   # attempt ${s.healAttempt} of ${MAX_HEAL}`, 'tests', 'system');
+            this.retestOutcome(s, s.healAttempt);
+          }),
+        ];
+      default:
+        return [];
+    }
+  }
+
+  /** After a test run: fail (and heal), hand back, or pass and open the review. */
+  private retestOutcome(s: EngineState, attempt: number) {
+    const exhausted = this.dev().healingExhausted;
+    const passes = s.fixPending !== null || (attempt >= 2 && !exhausted);
+    const results = (failing: boolean): TestResult[] => TEST_NAMES.map((name) => ({
+      name, status: failing && name === FAILING_TEST.name ? 'fail' : 'pass', ms: name.length * 3,
+    }));
+    if (passes) {
+      this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `  ✓ ${FAILING_TEST.name}` });
+      this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `Tests: ${TEST_NAMES.length} passed, ${TEST_NAMES.length} total` });
+      this.emit(s, 'tests.passed', { results: results(false) });
+      this.emit(s, 'agent.finished', { agent: 'tests', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
+      s.fixPending = null;
+      this.say(s, attempt ? `Tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'Tests pass.');
+      this.openReview(s);
+      return;
+    }
+    this.emit(s, 'log.line', { agent: 'tests', stream: 'stderr', text: `  ✗ ${FAILING_TEST.name}\n${FAILING_TEST.quote}` });
+    this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `Tests: 1 failed, ${TEST_NAMES.length - 1} passed, ${TEST_NAMES.length} total` });
+    this.emit(s, 'tests.failed', { failed: FAILING_TEST, results: results(true) });
+    if (attempt >= MAX_HEAL) {
+      this.emit(s, 'heal.exhausted', { attempts: attempt, path: HEAL_PATH, lastDiff: unifiedDiff(HEAL_PATH, USERS_V1, s.files[HEAL_PATH] ?? USERS_V1) });
+      this.go(s, 'handback');
+      this.say(s, `Couldn't fix this in ${MAX_HEAL} attempts.`);
+      return;
+    }
+    if (attempt === 0) this.say(s, `${FAILING_TEST.name} failed. Healing.`);
+    this.go(s, 'healing', -1);
+  }
+
+  private openReview(s: EngineState) {
+    this.emit(s, 'agent.started', { agent: 'review', step: 'Waiting for your review' });
+    const files = Object.keys(s.files);
+    this.emit(s, 'review.opened', { files, summary: `${files.length} files changed, all ${TEST_NAMES.length} tests pass.` });
+    this.say(s, 'Changes ready for your review.');
+    this.openGate(s, 'review', 'Approve the changes?', `${files.length} files changed and all ${TEST_NAMES.length} tests pass. Approving keeps the changes in your project.`, 0);
+  }
+
+  private finish(s: EngineState) {
+    const files = Object.keys(s.files).length;
+    s.phase = 'done';
+    s.finishedAt = this.now();
+    this.emit(s, 'run.finished', { stats: { filesChanged: files, testsPassing: TEST_NAMES.length, testsTotal: TEST_NAMES.length, cost: s.cost, durationMs: s.finishedAt - s.startedAt } });
+    this.say(s, `Done. ${files} files changed, ${TEST_NAMES.length} tests passing, $${s.cost.toFixed(2)}.`);
+    this.save(s);
+  }
+
+  private fail(s: EngineState, reason: 'stopped' | 'rejected' | 'rolled-back', message: string) {
+    this.cancelTimer(s.runId);
+    s.phase = 'failed';
+    s.paused = false;
+    s.pauseRequested = null;
+    s.finishedAt = this.now();
+    this.emit(s, 'run.failed', { reason, message });
+    this.say(s, message);
+    this.save(s);
+  }
+
+  /* ---------------- machinery ---------------- */
+
+  private openGate(s: EngineState, kind: GateKind, title: string, detail: string, estimatedCost: number, path?: string) {
+    const id = uid('gate');
+    s.gate = { id, kind, path };
+    s.phase = kind === 'plan' ? 'plan-gate' : kind === 'write' ? 'write-gate' : 'review-gate';
+    this.emit(s, 'gate.opened', { gateId: id, kind, title, detail, estimatedCost, path });
+  }
+
+  private writeFile(s: EngineState, agent: AgentId, path: string, after: string) {
+    const before = s.files[path] ?? this.d.baseFile(s.projectId, path);
+    s.files[path] = after;
+    this.emit(s, 'file.changed', { path, before, after, agent });
+  }
+
+  private cost(s: EngineState, usd: number, tokens: number) {
+    s.cost = Math.round((s.cost + usd) * 100) / 100;
+    s.tokens += tokens;
+    this.emit(s, 'cost.updated', { cost: s.cost, tokens: s.tokens });
+    const cap = this.d.settings().costCap + s.extraCap;
+    if (s.cost >= cap && !s.paused) {
+      this.emit(s, 'budget.reached', { cost: s.cost, cap });
+      s.pauseRequested = null;
+      s.paused = true;
+      this.emit(s, 'run.paused', { reason: 'budget', detail: `Paused at your cost cap of $${cap.toFixed(2)}.` });
+    }
+  }
+
+  private lastRejectReason(s: EngineState): string | undefined {
+    const log = this.events(s.runId);
+    for (let i = log.length - 1; i >= 0; i--) {
+      const e = log[i];
+      if (e.type === 'gate.resolved' && e.payload.decision === 'rejected') return e.payload.reason;
+    }
+    return undefined;
+  }
+
+  /** Move to a phase. pc -1 means "start of the phase, after this step" (set before the step's pc++). */
+  private go(s: EngineState, phase: RunPhase, pc = 0) {
+    s.phase = phase;
+    s.pc = pc;
+    this.save(s);
+  }
+
+  private runStep(s: EngineState, sync = false) {
+    if (s.gate || !ACTIVE.includes(s.phase)) return;
+    if (s.paused) return;
+    const steps = this.steps(s);
+    const step = steps[s.pc];
+    if (!step) return;
+    const phase = s.phase, pc = s.pc;
+    this.current = s;
+    step.run();
+    this.current = null;
+    // The step may have moved the run (gate, new phase). Only advance if it did not.
+    if (s.phase === phase && s.pc === pc && !s.gate) s.pc += 1;
+    else if (s.pc === -1) s.pc = 0;
+    // A safe point: honour a pause request now.
+    if (s.pauseRequested && ACTIVE.includes(s.phase) && !s.gate) {
+      const reason = s.pauseRequested;
+      s.pauseRequested = null;
+      s.paused = true;
+      const edited = s.editedPaths.at(-1);
+      this.emit(s, 'run.paused', { reason, detail: reason === 'user-edit' && edited ? `Paused because you edited ${edited}.` : 'Paused by you.' });
+    }
+    this.save(s);
+    if (!sync) this.next(s.runId);
+  }
+
+  private next(runId: string, ms?: number) {
+    const s = this.states.get(runId);
+    if (!s || s.gate || s.paused || !ACTIVE.includes(s.phase)) return;
+    this.cancelTimer(runId);
+    const step = this.steps(s)[s.pc];
+    const wait = (ms ?? step?.ms ?? 600) * this.d.speed();
+    this.timers.set(runId, this.d.schedule(() => {
+      this.timers.delete(runId);
+      this.runStep(s);
+    }, wait));
+  }
+
+  private cancelTimer(runId: string) {
+    const h = this.timers.get(runId);
+    if (h !== undefined) this.d.cancel(h);
+    this.timers.delete(runId);
+  }
+
+  private say(s: EngineState, text: string) {
+    this.d.say(s.chatId, text, this.now());
+  }
+
+  private now() {
+    return this.virtualNow ?? this.d.now();
+  }
+
+  private emit<T extends RunEvent['type']>(s: EngineState, type: T, payload: Extract<RunEvent, { type: T }>['payload']) {
+    const e = { type, runId: s.runId, at: this.now(), payload } as RunEvent;
+    const log = this.logs.get(s.runId) ?? [];
+    log.push(e);
+    this.logs.set(s.runId, log);
+    this.d.store.set(`run.${s.runId}.events`, log);
+    this.perRun.get(s.runId)?.emit(e);
+    if (this.current !== s) this.save(s);
+    this.changed.emit();
+  }
+
+  private save(s: EngineState) {
+    this.d.store.set(`run.${s.runId}.state`, s);
+  }
+}
+
+function writeKey(path: string): string {
+  return Object.keys(BUILD_WRITES).find((k) => BUILD_WRITES[k].path === path) ?? 'users';
+}
+
+function agentName(a: AgentId): string {
+  return { architect: 'The Architect', apiDev: 'API dev', dbDev: 'DB dev', authDev: 'Auth dev', tests: 'Tests', review: 'Review' }[a];
+}

@@ -1,0 +1,116 @@
+/**
+ * The contract between the screens and a backend. Screens import these
+ * interfaces (through useApi) and never a mock. M2 swaps in a real backend.
+ *
+ * Reads are synchronous over a local cache; every API has `subscribe` so a
+ * real backend can push changes into that cache (local first).
+ */
+
+import type { RunEvent } from './events.ts';
+import type {
+  Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings,
+} from './types.ts';
+
+export type Unsubscribe = () => void;
+
+export interface SignInResult {
+  ok: boolean;
+  error?: string;
+  user?: { email: string; name: string };
+}
+
+export interface AuthApi {
+  current(): Session | null;
+  signIn(p: { email: string; password: string; remember: boolean }): Promise<SignInResult>;
+  signOut(): void;
+  oauthRedirect(provider: 'github' | 'google'): void;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export type SettingsPatch = Partial<Omit<Settings, 'dev' | 'approvals' | 'models'>> & {
+  dev?: Partial<Settings['dev']>;
+  approvals?: Partial<Settings['approvals']>;
+  models?: Partial<Settings['models']>;
+};
+
+export interface SettingsApi {
+  get(): Settings;
+  update(patch: SettingsPatch): void;
+  addModelKey(provider: string, key: string): void;
+  removeModelKey(id: string): void;
+  testModelKey(key: string): Promise<{ ok: boolean; message: string }>;
+  checkDocker(): Promise<{ running: boolean }>;
+  /** Clears chats and runs and loads the example chats. */
+  resetDemoData(): void;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface ProjectsApi {
+  list(): Project[];
+  get(id: string): Project | undefined;
+  add(folder: string): Project;
+  addDemo(): Project;
+  locate(id: string, folder: string): void;
+  files(id: string): ProjectFile[];
+  writeFile(id: string, path: string, content: string): void;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface ChatFilter {
+  query?: string;
+  projectId?: string;
+  status?: ChatSummary['status'];
+  includeArchived?: boolean;
+}
+
+export interface ChatsApi {
+  list(filter?: ChatFilter): ChatSummary[];
+  get(id: string): ChatSummary | undefined;
+  create(p: { projectId: string; prompt: string }): Chat;
+  append(id: string, msg: Omit<ChatMessage, 'id' | 'at'>): void;
+  rename(id: string, title: string): void;
+  pin(id: string, pinned: boolean): void;
+  archive(id: string, archived: boolean): void;
+  remove(id: string): void;
+  /** Undo a remove. */
+  restore(id: string): void;
+  duplicate(id: string): Chat;
+  exportMarkdown(id: string): string;
+  /** Long chats: replace the history with a short summary and keep going. */
+  summarize(id: string, mode: 'continue' | 'new'): Chat;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export type StartBlock = 'docker' | 'no-key' | 'offline' | 'folder-missing';
+
+export interface RunsApi {
+  start(p: { chatId: string; prompt: string }): Promise<{ ok: true; runId: string } | { ok: false; reason: StartBlock }>;
+  get(runId: string): RunSummary | undefined;
+  list(): RunSummary[];
+  /** Past events, oldest first. */
+  events(runId: string): RunEvent[];
+  /** New events for one run (call events() first for the history). */
+  subscribe(runId: string, cb: (e: RunEvent) => void): Unsubscribe;
+  /** Any change to any run (lists, badges). */
+  subscribeAll(cb: () => void): Unsubscribe;
+  approve(runId: string, gateId: string, editedPlan?: string): void;
+  reject(runId: string, gateId: string, reason: string): void;
+  pause(runId: string): void;
+  resume(runId: string): void;
+  stop(runId: string): void;
+  stopHealing(runId: string): void;
+  retryWithHint(runId: string, hint: string): void;
+  rollBack(runId: string): void;
+  /** The developer edited a file: pause at the next safe step and record it. */
+  userEdit(runId: string, path: string, content: string): void;
+  steer(runId: string, text: string): void;
+  raiseCap(runId: string, by: number): void;
+}
+
+export interface Api {
+  auth: AuthApi;
+  settings: SettingsApi;
+  projects: ProjectsApi;
+  chats: ChatsApi;
+  runs: RunsApi;
+}

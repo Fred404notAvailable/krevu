@@ -1,0 +1,58 @@
+[
+  {
+    "size": "1440×900",
+    "state": "gate",
+    "particles": 2664,
+    "visibleRims": 3,
+    "file": "after-gate-1440.png"
+  },
+  {
+    "size": "1440×900",
+    "state": "building",
+    "particles": 2053,
+    "visibleRims": 1,
+    "file": "after-building-1440.png"
+  },
+  {
+    "size": "1440×900",
+    "state": "tests-failing",
+    "particles": 2846,
+    "visibleRims": 3,
+    "file": "after-tests-failing-1440.png"
+  },
+  {
+    "size": "1440×900",
+    "state": "finished",
+    "particles": 2354,
+    "visibleRims": 3,
+    "file": "after-finished-1440.png"
+  },
+  {
+    "size": "1920×1080",
+    "state": "gate",
+    "particles": 3081,
+    "visibleRims": 3,
+    "file": "after-gate-1920.png"
+  },
+  {
+    "size": "1920×1080",
+    "state": "building",
+    "particles": 2453,
+    "visibleRims": 1,
+    "file": "after-building-1920.png"
+  },
+  {
+    "size": "1920×1080",
+    "state": "tests-failing",
+    "particles": 2645,
+    "visibleRims": 1,
+    "file": "after-tests-failing-1920.png"
+  },
+  {
+    "size": "1920×1080",
+    "state": "finished",
+    "particles": 2750,
+    "visibleRims": 3,
+    "file": "after-finished-1920.png"
+  }
+]

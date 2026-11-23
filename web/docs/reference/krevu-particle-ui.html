@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Krevu – Particle UI</title>
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#050505;--card:#0a0a0a;--card2:#0f0f0f;--inp:#141414;--tx:#f5f5f5;--mut:#9a9a9a;--dim:#6f6f6f;--ac:#818cf8;--fg:#f5f5f5;--inv:#f5f5f5;--invtx:#0a0a0a;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--line:#262626;
+--mono:"Martian Mono",ui-monospace,Consolas,monospace;--sans:"Instrument Sans",system-ui,sans-serif}
+@media(prefers-color-scheme:light){:root{--bg:#f5f5f5;--card:#fff;--card2:#fafafa;--inp:#ececec;--tx:#0a0a0a;--mut:#555;--dim:#767676;--ac:#4f46e5;--fg:#0a0a0a;--inv:#0a0a0a;--invtx:#f5f5f5;--ok:#059669;--warn:#b45309;--bad:#dc2626;--line:#d6d6d6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.6 var(--sans)}
+main{max-width:1120px;margin:0 auto;padding:40px 24px 90px}
+h1,h2,h3,h4{font-family:var(--mono);font-weight:500;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(30px,6.2vw,54px);line-height:1.06;margin-bottom:14px}
+h2{font-size:21px;line-height:1.3;margin-bottom:8px}
+h3{font-size:14px;margin-bottom:6px}
+p{margin:0 0 12px;color:var(--mut);max-width:64ch}
+b{color:var(--tx);font-weight:600}
+section{padding:64px 0 0}
+.lead{font-size:17px}
+.mono{font-family:var(--mono)}
+/* particle hosts */
+[data-p]{position:relative}
+.pc{position:absolute;pointer-events:none;display:block}
+html:not(.pj) .rimbox{border:1px dotted var(--line)}
+.rimbox{background:var(--card);border-radius:14px}
+/* hero */
+.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:28px;align-items:center}
+.heroCv{aspect-ratio:1/1;max-height:440px;width:100%}
+.hstate{font:500 12px var(--mono);color:var(--mut);display:flex;gap:8px;align-items:center;margin-top:10px}
+.hstate i{width:8px;height:8px;border-radius:50%;background:var(--ac);display:block}
+@media(max-width:780px){.hero{grid-template-columns:1fr}.heroCv{max-height:320px}}
+/* principle cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:18px}
+.pr{padding:18px 18px 16px;display:grid;grid-template-columns:44px 1fr;gap:14px}
+.pr .ic{width:36px;height:36px;margin-top:2px}
+.pr p{margin:0;font-size:14px}.pr .no{color:var(--dim);font-size:13px;margin-top:6px;display:block}
+/* app mock */
+.win{margin-top:18px;padding:12px;display:grid;grid-template-columns:200px 1fr;gap:12px;border-radius:18px}
+.side{padding:12px 6px;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}
+.brand .lg{width:30px;height:30px}
+.brand span{font:500 15px var(--mono);letter-spacing:-.04em}
+.nav{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;color:var(--mut);font-size:14px;cursor:pointer;background:none;border:0;text-align:left;font-family:var(--sans)}
+.nav:hover,.nav.on{color:var(--tx)}
+.nav .ic{width:24px;height:24px;flex:none}
+.nav.on::after{content:"";margin-left:auto;width:5px;height:5px;border-radius:50%;background:var(--ac)}
+.body{display:grid;gap:12px;min-width:0}
+.top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:6px 6px 2px;justify-content:space-between}
+.top h3{font-size:16px;margin:0}
+.top small{color:var(--dim);font:500 11px var(--mono)}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat{padding:14px 16px 12px;min-width:0}
+.stat .k{font:500 11px var(--mono);color:var(--dim);display:block}
+.stat .v{font:500 22px var(--mono);letter-spacing:-.03em;display:block;margin:2px 0 8px}
+.chart{height:56px;width:100%}
+.prog{height:16px;width:100%;margin-top:14px}
+.row2{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+.panel{padding:14px 16px}
+.panel h4{font-size:12px;color:var(--mut);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.dag{height:210px;width:100%;position:relative}
+.dag .lb{position:absolute;transform:translate(-50%,0);font:500 10.5px var(--mono);color:var(--mut);white-space:nowrap}
+.dag .lb.on{color:var(--tx)}
+.tests{display:grid;gap:6px;font:500 12px var(--mono);margin-top:6px}
+.tests div{display:flex;gap:10px;align-items:center;color:var(--mut)}
+.tests .d{width:14px;height:14px;flex:none}
+.tests em{margin-left:auto;font-style:normal;color:var(--dim)}
+.gate{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center}
+.gate .ho{width:96px;height:64px}
+.gate p{margin:0 0 8px;font-size:13.5px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:860px){.win{grid-template-columns:1fr}.side{flex-direction:row;flex-wrap:wrap}.brand{padding-bottom:2px}.row3,.row2{grid-template-columns:1fr}}
+/* controls */
+.btn{font:500 13px var(--sans);color:var(--tx);background:var(--card2);border:0;border-radius:10px;padding:9px 16px;cursor:pointer;position:relative}
+.btn.pri{background:var(--inv);color:var(--invtx)}
+.btn:focus-visible,.nav:focus-visible,.inp input:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.btn:disabled{opacity:.5;cursor:default}
+.btnbox{display:inline-block;border-radius:10px}
+html:not(.pj) .btnbox .btn{border:1px solid var(--line)}
+.inp{display:block;border-radius:10px;background:var(--inp)}
+.inp input{width:100%;background:none;border:0;color:var(--tx);font:400 14px var(--sans);padding:11px 14px;border-radius:10px;outline:none}
+.inp input::placeholder{color:var(--dim)}
+.label{font:500 11px var(--mono);color:var(--mut);display:block;margin:0 0 6px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--mono);color:var(--tx);padding:3px 4px}
+.chip .dt{width:16px;height:16px;display:block}
+.spinbox{width:44px;height:44px}
+.tabs{display:flex;gap:4px}
+.toast{padding:12px 14px;display:grid;grid-template-columns:22px 1fr;gap:12px;align-items:center;font-size:14px}
+.toast .dt{width:20px;height:20px}
+.toast p{margin:0;color:var(--tx);font-size:13.5px}.toast small{color:var(--dim);display:block;font-size:12px}
+.empty{padding:20px;text-align:center}
+.empty .em{width:120px;height:120px;margin:0 auto 6px}
+.empty p{margin:0 auto 12px;font-size:14px}
+.cmp{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-top:18px}
+.box{padding:18px}
+.box>*+*{margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:16px}
+th{text-align:left;font:500 11px var(--mono);color:var(--dim);padding:8px 10px 8px 0;border-bottom:1px dotted var(--line)}
+td{padding:11px 10px 11px 0;border-bottom:1px dotted var(--line);vertical-align:top;color:var(--mut)}
+td:first-child{color:var(--tx);font:500 13px var(--mono);white-space:nowrap}
+.scroll{overflow-x:auto}
+ul{padding-left:18px;margin:8px 0 0;color:var(--mut)}li{margin-bottom:7px;max-width:68ch}
+pre{background:var(--card);border:1px dotted var(--line);border-radius:12px;padding:14px 16px;overflow:auto;font:400 12.5px/1.6 var(--mono);color:var(--tx);margin:14px 0 0}
+.note{font-size:13px;color:var(--dim)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<header class="hero">
+<div>
+<h1>Particles, all the way down</h1>
+<p class="lead">In Krevu the particle is the only material. Borders, icons, charts, loaders, the pipeline graph and status marks are all made of it. Text, code and numbers stay solid so they stay readable.</p>
+<div class="hstate"><i></i><span id="hstate">Drift</span></div>
+</div>
+<div class="heroCv" data-p="hero" aria-label="Particles drifting, gathering and forming the Krevu ring" role="img"></div>
+</header>
+
+<section>
+<h2>Six places the material shows up</h2>
+<p>Each card’s edge and icon is drawn with particles, and it reacts to your cursor. That is the whole system in miniature.</p>
+<div class="grid">
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="crews"></div><div><h3>Structure</h3><p>Cards, panels, inputs and windows have no borders or shadows. Their edge is a rim of particles, brighter toward the lower left.</p><span class="no">Backgrounds stay solid.</span></div></div>
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="sandbox"></div><div><h3>Icons</h3><p>Every icon is a line of fine particles instead of a stroke. The active one carries the single indigo particle.</p><span class="no">24 px minimum so they stay legible.</span></div></div>
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="runs"></div><div><h3>Data</h3><p>Bars are columns of particles. Lines are streams. Progress fills left to right. Pipelines are clusters joined by flows.</p><span class="no">Exact values are always printed as text.</span></div></div>
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="vault"></div><div><h3>State</h3><p>Working gathers, done holds still, failed scatters, fixed streams back. Status dots are small clusters in pass, caution or fail colours.</p><span class="no">Always paired with a word.</span></div></div>
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="editor"></div><div><h3>Space</h3><p>Empty areas, loading screens and the login backdrop are fields of drifting particles. They never sit behind text or form fields.</p><span class="no">Only in margins and empty states.</span></div></div>
+<div class="pr rimbox" data-p="rim" data-r="14"><div class="ic" data-p="ico" data-name="settings"></div><div><h3>Motion</h3><p>Hover pushes particles away and they settle back. A click sends a small burst. Reduced motion shows the still formation.</p><span class="no">Budget: about 6,000 particles per screen.</span></div></div>
+</div>
+</section>
+
+<section>
+<h2>The Krevu app, rebuilt in particles</h2>
+<p>This is a live mock of a run in progress. Move the cursor across it. Use <b>Run tests</b> to watch a failure scatter and heal.</p>
+
+<div class="win rimbox" data-p="rim" data-r="20" id="win">
+<aside class="side">
+<div class="brand"><div class="lg" data-p="logo"></div><span>krevu</span></div>
+<button class="nav on"><span class="ic" data-p="ico" data-name="runs" data-active="1"></span>Runs</button>
+<button class="nav"><span class="ic" data-p="ico" data-name="crews"></span>Crews</button>
+<button class="nav"><span class="ic" data-p="ico" data-name="vault"></span>Vault</button>
+<button class="nav"><span class="ic" data-p="ico" data-name="sandbox"></span>Sandbox</button>
+<button class="nav"><span class="ic" data-p="ico" data-name="editor"></span>Editor</button>
+<button class="nav"><span class="ic" data-p="ico" data-name="settings"></span>Settings</button>
+</aside>
+<div class="body">
+<div class="top">
+<div><h3>Build a REST API with auth</h3><small>run 0192 · started 4 min ago</small></div>
+<span class="chip"><span class="dt" data-p="dot" data-col="3"></span>Running</span>
+</div>
+<div class="row3">
+<div class="stat rimbox" data-p="rim" data-r="12"><span class="k">TESTS PASSING</span><span class="v" id="tv">42 / 45</span><div class="prog" data-p="prog" data-pct="93" id="pg"></div></div>
+<div class="stat rimbox" data-p="rim" data-r="12"><span class="k">TOKENS · 7 DAYS</span><span class="v">1.2M</span><div class="chart" data-p="bars" data-vals="30,44,38,60,52,74,92"></div></div>
+<div class="stat rimbox" data-p="rim" data-r="12"><span class="k">LATENCY · P95</span><span class="v">840 ms</span><div class="chart" data-p="line" data-vals="70,62,66,50,54,40,34,38,26"></div></div>
+</div>
+<div class="row2">
+<div class="panel rimbox" data-p="rim" data-r="14">
+<h4>PIPELINE <span id="dagTxt">waiting for your approval</span></h4>
+<div class="dag" id="dag" data-p="dag"></div>
+</div>
+<div class="panel rimbox" data-p="rim" data-r="14" id="testPanel">
+<h4>TESTS <span class="chip" style="padding:0"><span class="dt" id="testDot" data-p="dot" data-col="2"></span><span id="testTxt">42 passing</span></span></h4>
+<div class="tests">
+<div><span class="d" data-p="dot" data-col="2"></span>auth.login <em>12 ms</em></div>
+<div><span class="d" data-p="dot" data-col="2"></span>auth.refresh <em>9 ms</em></div>
+<div><span class="d" data-p="dot" data-col="2"></span>users.create <em>31 ms</em></div>
+<div><span class="d" data-p="dot" data-col="3" id="t4"></span>users.delete <em id="t4t">pending</em></div>
+</div>
+<div class="btns" style="margin-top:14px"><span class="btnbox" data-p="rim" data-r="10"><button class="btn" id="runBtn">Run tests</button></span></div>
+</div>
+</div>
+<div class="gate panel rimbox" data-p="rim" data-r="14">
+<div class="ho" data-p="handoff" aria-hidden="true"></div>
+<div><h3>Your approval is needed</h3><p>The Architect proposed 6 endpoints and a JWT scheme. Review the plan before the developer crew writes code.</p>
+<div class="btns"><span class="btnbox pri" data-p="rim" data-r="10"><button class="btn pri">Approve plan</button></span><span class="btnbox" data-p="rim" data-r="10"><button class="btn">View diff</button></span></div></div>
+</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Components</h2>
+<p>The primitives every screen is built from. A solid core holds the content; particles supply the edge, mark or motion.</p>
+<div class="cmp">
+<div class="box rimbox" data-p="rim" data-r="14"><h3>Buttons</h3>
+<div class="btns"><span class="btnbox pri" data-p="rim" data-r="10"><button class="btn pri">Primary</button></span><span class="btnbox" data-p="rim" data-r="10"><button class="btn">Secondary</button></span><span class="btnbox" data-p="rim" data-r="10"><button class="btn" disabled>Disabled</button></span></div>
+<span class="note">Click one: the rim bursts and re-forms.</span></div>
+<div class="box rimbox" data-p="rim" data-r="14"><h3>Input</h3>
+<label class="label" for="em">EMAIL</label><span class="inp" data-p="rim" data-r="10" id="inpHost"><input id="em" placeholder="you@company.com" autocomplete="off"></span>
+<span class="note">Focus the field: the rim lights up indigo.</span></div>
+<div class="box rimbox" data-p="rim" data-r="14"><h3>Status</h3>
+<div class="btns"><span class="chip"><span class="dt" data-p="dot" data-col="2"></span>Passing</span><span class="chip"><span class="dt" data-p="dot" data-col="3"></span>Retrying</span><span class="chip"><span class="dt" data-p="dot" data-col="4"></span>Failed</span><span class="chip"><span class="dt" data-p="dot" data-col="1"></span>Needs you</span></div>
+<span class="note">Colour is never the only signal. The word is always there.</span></div>
+<div class="box rimbox" data-p="rim" data-r="14"><h3>Loading</h3>
+<div class="btns" style="align-items:center;gap:14px"><div class="spinbox" data-p="spin" role="img" aria-label="Loading"></div><span class="mono" style="font-size:13px;color:var(--mut)">Crew is working…</span></div>
+<span class="note">An orbiting arc with a bright head. Replaces every spinner.</span></div>
+<div class="toast rimbox" data-p="rim" data-r="12"><span class="dt" data-p="dot" data-col="2"></span><p>Tests passed on the third attempt<small>Self-healing patched users.delete · 3 min ago</small></p></div>
+<div class="empty rimbox" data-p="rim" data-r="14"><div class="em" data-p="logo" data-n="drift"></div><p>No runs yet. Describe what you want built and the crew will gather.</p><span class="btnbox pri" data-p="rim" data-r="10"><button class="btn pri">New run</button></span></div>
+</div>
+</section>
+
+<section>
+<h2>Where particles go, and where they never do</h2>
+<div class="scroll"><table>
+<thead><tr><th>Surface</th><th>Particle treatment</th><th>Stays solid</th></tr></thead>
+<tbody>
+<tr><td>Cards, panels, windows</td><td>Rim of 3 px-spaced particles, light from lower left</td><td>Fill colour and all content</td></tr>
+<tr><td>Buttons and inputs</td><td>Rim only. Click bursts. Focus turns the rim indigo</td><td>The label, the typed value, the cursor</td></tr>
+<tr><td>Icons</td><td>Stroke replaced by particles. Active icon gets the indigo particle</td><td>Nothing. Icons need a text label beside them</td></tr>
+<tr><td>Charts</td><td>Bars, lines, progress and the DAG as particles</td><td>Axis labels, values, tooltips</td></tr>
+<tr><td>Status</td><td>Cluster dot in pass, caution, fail or indigo</td><td>The status word</td></tr>
+<tr><td>Loading and empty</td><td>Orbit loader. Drifting field forming the Ring</td><td>Messages and actions</td></tr>
+<tr><td>Code editor</td><td>Window rim and gutter dividers only</td><td>All code, line numbers, diffs, selections</td></tr>
+<tr><td>Text and tables</td><td>None</td><td>Everything</td></tr>
+<tr><td>Login backdrop</td><td>Full-bleed story (drift, flow, gather, handoff, ring)</td><td>The form panel, which sits on a solid surface</td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>Making it practical</h2>
+<ul>
+<li><b>One component.</b> A single <span class="mono">&lt;ParticleSurface&gt;</span> draws rims, icons, charts and dots from a shape function. Every screen reuses it, so there is one engine to optimise.</li>
+<li><b>Budget.</b> About 6,000 live particles per screen. Rim particles are static targets with a spring, so they cost almost nothing at rest. Canvases that are off-screen stop updating.</li>
+<li><b>Fallbacks.</b> Without canvas or with reduced motion, rims become a 1 px dotted CSS border and icons become static SVG. Nothing depends on the animation.</li>
+<li><b>Accessibility.</b> Particles are decorative, so canvases are hidden from assistive tech and every state has text. Contrast for text is checked against the solid surface, never the particles.</li>
+<li><b>Density.</b> Dense screens (tables, editor) use only window rims. Marketing and empty states can use full scenes.</li>
+</ul>
+<pre>&lt;ParticleSurface shape="rim" radius={14} tint={focused ? "indigo" : undefined}&gt;
+  …solid content…
+&lt;/ParticleSurface&gt;
+&lt;ParticleIcon name="runs" active /&gt;
+&lt;ParticleChart kind="bars" data={tokens} /&gt;</pre>
+</section>
+</main>
+
+<script>
+(function(){
+var TAU=Math.PI*2,rnd=Math.random,RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+var C=function(v,a,b){return Math.max(a,Math.min(b,v))};
+function gs(){var u=0;for(var i=0;i<4;i++)u+=rnd();return (u-2)/.5774}
+var PAL=['#f5f5f5','#818cf8','#34d399','#fbbf24','#f87171'];
+function readPal(){var cs=getComputedStyle(document.documentElement);['--fg','--ac','--ok','--warn','--bad'].forEach(function(k,i){PAL[i]=cs.getPropertyValue(k).trim()||PAL[i]});hosts.forEach(function(h){h.draw()})}
+function lit(x,y,w,h){return C(.2+.8*((1-x/w)*.55+(y/h)*.45)*1.15,.18,1)}
+
+/* ---------- generators (pixel space) return [x,y,weight,colour] ---------- */
+function line(pts,step,wf,c,out){for(var k=0;k<pts.length-1;k++){var a=pts[k],b=pts[k+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.round(L/step));
+  for(var j=0;j<n;j++){var t=(j+rnd()*.5)/n,x=a[0]+(b[0]-a[0])*t+gs()*.25,y=a[1]+(b[1]-a[1])*t+gs()*.25;out.push([x,y,wf(x,y),c||0])}}}
+function rim(w,h,el){var r=Math.min(+el.dataset.r||12,w/2-1,h/2-1),P=[],step=3.3;
+ var segs=[['l',r,0,w-r,0],['a',w-r,r,-90],['l',w,r,w,h-r],['a',w-r,h-r,0],['l',w-r,h,r,h],['a',r,h-r,90],['l',0,h-r,0,r],['a',r,r,180]],tot=0,L=[];
+ segs.forEach(function(s){var len=s[0]==='l'?Math.hypot(s[3]-s[1],s[4]-s[2]):Math.PI*r/2;L.push(len);tot+=len});
+ var n=Math.floor(tot/step);
+ for(var k=0;k<n;k++){var s=(k+rnd()*.7)*tot/n,i=0;while(s>L[i]){s-=L[i];i++}var sg=segs[i],t=s/L[i],x,y;
+  if(sg[0]==='l'){x=sg[1]+(sg[3]-sg[1])*t;y=sg[2]+(sg[4]-sg[2])*t}else{var a=(sg[3]+90*t)*Math.PI/180;x=sg[1]+Math.cos(a)*r;y=sg[2]+Math.sin(a)*r}
+  x+=gs()*.3;y+=gs()*.3;P.push([x,y,lit(x,y,w,h),0])}
+ return P}
+var ICONS={
+ crews:[['c',12,6.5,3.2],['c',5.5,17,3.2],['c',18.5,17,3.2],['p',11,9.5,6.5,14.2],['p',13,9.5,17.5,14.2],['p',8.7,17,15.3,17]],
+ vault:[['d',6,6],['d',12,6],['d',18,6],['d',6,12],['i',12,12],['d',18,12],['d',6,18],['d',12,18],['d',18,18]],
+ sandbox:[['p',12,3,21,8,21,16,12,21,3,16,3,8,12,3],['p',12,12,12,21],['p',3,8,12,12,21,8]],
+ editor:[['p',8,7,3,12,8,17],['p',16,7,21,12,16,17],['p',14,5,10,19]],
+ runs:[['c',12,12,9],['p',10,8,16,12,10,16]],
+ settings:[['c',12,12,8.5],['c',12,12,3]]};
+function ico(w,h,el){var sc=w/24,P=[],spec=ICONS[el.dataset.name]||[],step=1.5,act=el.dataset.active;
+ spec.forEach(function(o){
+  if(o[0]==='p'){var pts=[];for(var i=1;i<o.length;i+=2)pts.push([o[i]*sc,o[i+1]*sc]);line(pts,step,function(x,y){return .55+.45*lit(x,y,w,h)},0,P)}
+  else if(o[0]==='c'){var cx=o[1]*sc,cy=o[2]*sc,r=o[3]*sc,n=Math.round(TAU*r/step);for(var k=0;k<n;k++){var a=k/n*TAU+rnd()*.1,x=cx+Math.cos(a)*r+gs()*.2,y=cy+Math.sin(a)*r+gs()*.2;P.push([x,y,.5+.5*lit(x,y,w,h),0])}}
+  else{var ci=o[0]==='i'?1:0;for(var q=0;q<16;q++){var x2=o[1]*sc+gs()*1.1*sc*.55,y2=o[2]*sc+gs()*1.1*sc*.55;P.push([x2,y2,.9,ci])}}});
+ if(act){var ix=12*sc,iy=12*sc;P.forEach(function(p){if(Math.hypot(p[0]-ix,p[1]-iy)<1.2*sc)p[3]=1});for(var z=0;z<10;z++)P.push([ix+gs()*.5,iy+gs()*.5,1,1])}
+ return P}
+function bars(w,h,el){var v=el.dataset.vals.split(',').map(Number),mx=Math.max.apply(null,v),n=v.length,cw=w/n,bw=cw*.52,P=[];
+ v.forEach(function(val,i){var hh=val/mx*(h-4),x0=i*cw+(cw-bw)/2,cnt=Math.floor(bw*hh/3.6),last=i===n-1;
+  for(var k=0;k<cnt;k++){var x=x0+rnd()*bw,y=h-rnd()*hh,top=1-(h-y)/hh;P.push([x,y,last?.95:C(.3+.5*lit(x,y,w,h)+.25*(1-top),0,1),last?1:0])}});
+ line([[0,h-.5],[w,h-.5]],4,function(){return .25},0,P);return P}
+function lineChart(w,h,el){var v=el.dataset.vals.split(',').map(Number),mx=Math.max.apply(null,v),mn=Math.min.apply(null,v),P=[],pts=v.map(function(q,i){return [i/(v.length-1)*(w-2)+1,4+(1-(q-mn)/(mx-mn||1))*(h-10)]});
+ line(pts,2.1,function(x,y){return .6+.4*lit(x,y,w,h)},0,P);
+ var lp=pts[pts.length-1];for(var z=0;z<8;z++)P.push([lp[0]+gs()*.8,lp[1]+gs()*.8,1,1]);
+ for(var x=2;x<w;x+=4){var seg=C(Math.floor(x/(w/(v.length-1))),0,v.length-2),t=(x-pts[seg][0])/(pts[seg+1][0]-pts[seg][0]),ly=pts[seg][1]+(pts[seg+1][1]-pts[seg][1])*t;
+  for(var y=ly+5;y<h;y+=5){if(rnd()<1-(y-ly)/(h-ly+1))P.push([x+gs()*.4,y+gs()*.4,.22,0])}}
+ return P}
+function prog(w,h,el){var pct=+el.dataset.pct/100,P=[],cy=h/2;
+ for(var x=1;x<w;x+=3.2)for(var r=-1;r<=1;r++){var y=cy+r*3.4+gs()*.2,f=x/w<=pct;P.push([x+gs()*.3,y,f?(r===0?1:.8):.22,0])}
+ var hx=pct*w;for(var z=0;z<14;z++)P.push([hx+gs()*2,cy+gs()*3,1,1]);return P}
+function disc(cx,cy,r,n,wf,c,P){for(var i=0;i<n;i++){var a=i*2.39996,d=r*Math.sqrt((i+.5)/n),x=cx+Math.cos(a)*d+gs()*.3,y=cy+Math.sin(a)*d+gs()*.3;P.push([x,y,wf(x,y),c||0])}}
+function dot(w,h,el){var P=[],c=+el.dataset.col||0,r=Math.min(w,h)*.36;disc(w/2,h/2,r,Math.round(r*r*.9),function(x,y){return .6+.4*lit(x,y,w,h)},c,P);return P}
+function dag(w,h,el){var N=[{id:'a',l:'Architect',x:.08,y:.5,s:'done'},{id:'b',l:'API dev',x:.38,y:.18,s:'done'},{id:'c',l:'DB dev',x:.38,y:.5,s:'done'},{id:'d',l:'Auth dev',x:.38,y:.82,s:'run'},{id:'e',l:'Tests',x:.68,y:.5,s:'wait'},{id:'f',l:'Review',x:.93,y:.5,s:'gate'}],
+ E=[['a','b'],['a','c'],['a','d'],['b','e'],['c','e'],['d','e'],['e','f']],P=[],M={},R=13;
+ N.forEach(function(n){n.px=n.x*w;n.py=n.y*(h-18)+4;M[n.id]=n});
+ E.forEach(function(e){var a=M[e[0]],b=M[e[1]],mx=(a.px+b.px)/2,pts=[];for(var t=0;t<=1.001;t+=.04){var u=1-t;pts.push([u*u*u*(a.px+R)+3*u*u*t*mx+3*u*t*t*mx+t*t*t*(b.px-R),u*u*u*a.py+3*u*u*t*a.py+3*u*t*t*b.py+t*t*t*b.py])}
+  line(pts,4.2,function(){return .38},0,P)});
+ N.forEach(function(n){var cnt=n.s==='wait'?60:120;
+  disc(n.px,n.py,R,cnt,function(x,y){return n.s==='wait'?.28:n.s==='run'?.35+.65*rnd():.5+.5*lit(x-n.px+w/2,y-n.py+h/2,w,h)},0,P);
+  if(n.s==='gate'){for(var k=0;k<22;k++)P.push([n.px+gs()*2.2,n.py+gs()*2.2,1,1]);var ring=[];for(var q=0;q<40;q++){var a=q/40*TAU;P.push([n.px+Math.cos(a)*(R+5),n.py+Math.sin(a)*(R+5),.9,1])}}});
+ if(!el._lbl){el._lbl=true;N.forEach(function(n){var s=document.createElement('span');s.className='lb'+(n.s==='gate'?' on':'');s.textContent=n.l;s.dataset.fx=n.x;s.dataset.fy=n.y;el.appendChild(s)})}
+ [].forEach.call(el.querySelectorAll('.lb'),function(s){s.style.left=(+s.dataset.fx*w)+'px';s.style.top=(+s.dataset.fy*(h-18)+4+R+7)+'px'});
+ return P}
+function ringShape(w,h,n,P,col){var R=Math.min(w,h)*.4;P.push([w/2,h/2,1,1]);
+ while(P.length<n){var a=rnd()*TAU,r=R*C(1+gs()*.1,.5,1.3),side=.5+.5*Math.cos(a-2.356);if(rnd()>.35+.65*side)continue;P.push([w/2+Math.cos(a)*r,h/2+Math.sin(a)*r,.25+.75*side,0])}return P}
+function logo(w,h,el){var n=el.dataset.n==='drift'?500:Math.round(Math.min(w,h)*8);return ringShape(w,h,n,[])}
+function hero(w,h){return ringShape(w,h,3000,[])}
+function handoff(w,h){var P=[[w/2,h*.52,1,1]],sc=Math.min(w/2,h)*.95,n=420;
+ while(P.length<n){var s=rnd()<.5?-1:1,t=Math.pow(rnd(),.85),u=1-t,x0=s*.95,x1=s*.45,x2=s*.09,px=u*u*x0+2*u*t*x1+t*t*x2,py=u*u*.5+2*u*t*-.6+t*t*.02,sp=.075*(1-t)+.012;
+  P.push([w/2+(px+gs()*sp)*sc*.95,h/2+(py+gs()*sp)*sc*.55+h*.12,.3+.7*Math.pow(t,1.2),0])}return P}
+function spin(w,h){var P=[],n=110;for(var k=0;k<n;k++)P.push([w/2,h/2,.15+.85*Math.pow(k/n,2),k>n-6?1:0]);return P}
+var GEN={rim:rim,ico:ico,bars:bars,line:lineChart,prog:prog,dot:dot,dag:dag,logo:logo,hero:hero,handoff:handoff,spin:spin};
+
+/* ---------- host ---------- */
+var hosts=[],ptr={x:-9999,y:-9999},io,ro;
+window.addEventListener('pointermove',function(e){ptr.x=e.clientX;ptr.y=e.clientY},{passive:true});
+document.addEventListener('pointerleave',function(){ptr.x=ptr.y=-9999});
+function Host(el){this.el=el;this.kind=el.dataset.p;this.cv=document.createElement('canvas');this.cv.className='pc';this.cv.setAttribute('aria-hidden','true');el.insertBefore(this.cv,el.firstChild);this.ctx=this.cv.getContext('2d');
+ this.vis=false;this.t=Math.random()*10;this.mode='form';this.modeT=0;this.pad=this.kind==='rim'||this.kind==='dag'?5:2;
+ this.spin=this.kind==='spin';this.tintC=null;this.W=0;this.H=0;this.regen()}
+Host.prototype.regen=function(){var el=this.el,w=el.clientWidth,h=el.clientHeight;if(w<4||h<4)return;this.w=w;this.h=h;var pad=this.pad,dpr=this.dpr=Math.min(2,devicePixelRatio||1);
+ this.cv.style.left=-pad+'px';this.cv.style.top=-pad+'px';this.cv.style.width=(w+pad*2)+'px';this.cv.style.height=(h+pad*2)+'px';this.cv.width=Math.round((w+pad*2)*dpr);this.cv.height=Math.round((h+pad*2)*dpr);
+ var P=GEN[this.kind](w,h,el),n=P.length;this.n=n;
+ this.tx=new Float32Array(n);this.ty=new Float32Array(n);this.tw=new Float32Array(n);this.tc=new Uint8Array(n);this.oc=new Uint8Array(n);
+ var keep=this.x&&this.x.length===n;if(!keep){this.x=new Float32Array(n);this.y=new Float32Array(n)}this.vx=this.vx&&keep?this.vx:new Float32Array(n);this.vy=this.vy&&keep?this.vy:new Float32Array(n);this.hx=new Float32Array(n);this.hy=new Float32Array(n);
+ for(var i=0;i<n;i++){this.tx[i]=P[i][0];this.ty[i]=P[i][1];this.tw[i]=P[i][2];this.oc[i]=this.tc[i]=P[i][3];this.hx[i]=rnd()*w;this.hy[i]=rnd()*h;
+  if(!keep){this.x[i]=RM?this.tx[i]:(this.kind==='hero'||this.kind==='logo'?this.hx[i]:this.tx[i]+gs()*14);this.y[i]=RM?this.ty[i]:(this.kind==='hero'||this.kind==='logo'?this.hy[i]:this.ty[i]+gs()*14)}}
+ if(this.tintC!==null)this.tint(this.tintC);
+ this.draw()};
+Host.prototype.setMode=function(m){this.mode=m;this.modeT=this.t;var n=this.n;
+ if(m==='scatter'){var cx=this.w/2,cy=this.h/2;for(var i=0;i<n;i++){var dx=this.x[i]-cx,dy=this.y[i]-cy,d=Math.hypot(dx,dy)||1,s=160+rnd()*520;this.vx[i]+=dx/d*s;this.vy[i]+=dy/d*s}this.mode='drift'}
+ if(m==='gather')this.mode='gather'};
+Host.prototype.kick=function(s){var cx=this.w/2,cy=this.h/2;for(var i=0;i<this.n;i++){var dx=this.x[i]-cx,dy=this.y[i]-cy,d=Math.hypot(dx,dy)||1,k=(s||90)*(.4+rnd());this.vx[i]+=dx/d*k;this.vy[i]+=dy/d*k}};
+Host.prototype.tint=function(c){this.tintC=c;for(var i=0;i<this.n;i++)this.tc[i]=c===null||c===0?this.oc[i]:c;this.draw()};
+Host.prototype.recolor=function(c){for(var i=0;i<this.n;i++){this.oc[i]=c;this.tc[i]=c}this.draw()};
+Host.prototype.update=function(dt){var n=this.n,x=this.x,y=this.y,vx=this.vx,vy=this.vy,t=this.t+=dt,r=this.el.getBoundingClientRect(),px=ptr.x-r.left,py=ptr.y-r.top,R=64,R2=R*R,hot=px>-R&&py>-R&&px<this.w+R&&py<this.h+R,
+ k=45,damp=7,cx=this.w/2,cy=this.h/2,md=this.mode,spin=this.spin;
+ if(md==='drift'){k=1.6;damp=1.6}else if(md==='gather'){k=9;damp=3}
+ var ex=Math.exp(-damp*dt);
+ for(var i=0;i<n;i++){var tx=this.tx[i],ty=this.ty[i];
+  if(spin){var a=(i/n)*TAU*.92+t*4.2;tx=cx+Math.cos(a)*this.w*.4;ty=cy+Math.sin(a)*this.h*.4}
+  else if(md==='drift'){tx=this.hx[i];ty=this.hy[i]}
+  else if(md==='gather'){var ga=(i*2.399+t*1.1),gr=(.15+((i*37)%100)/100*.38)*Math.min(this.w,this.h);tx=cx+Math.cos(ga)*gr;ty=cy+Math.sin(ga)*gr}
+  var ax=(tx-x[i])*k,ay=(ty-y[i])*k;
+  if(md==='form'&&!spin){ax+=Math.sin(t*1.3+i)*3;ay+=Math.cos(t*1.1+i*1.7)*3}
+  if(hot){var dx=x[i]-px,dy=y[i]-py,d2=dx*dx+dy*dy;if(d2<R2&&d2>.01){var d=Math.sqrt(d2),f=1-d/R;ax+=dx/d*f*f*2600;ay+=dy/d*f*f*2600}}
+  vx[i]=(vx[i]+ax*dt)*ex;vy[i]=(vy[i]+ay*dt)*ex;x[i]+=vx[i]*dt;y[i]+=vy[i]*dt}};
+Host.prototype.draw=function(){if(!this.n)return;var ctx=this.ctx,dpr=this.dpr,pad=this.pad,n=this.n,W=this.cv.width,H=this.cv.height;ctx.clearRect(0,0,W,H);
+ var B=[new Path2D(),new Path2D(),new Path2D(),new Path2D()],K=[null,new Path2D(),new Path2D(),new Path2D(),new Path2D()],big=this.kind==='hero',rb=(big?.75:.62)*dpr;
+ for(var i=0;i<n;i++){var px=(this.x[i]+pad)*dpr,py=(this.y[i]+pad)*dpr,c=this.tc[i];
+  if(c){var rr=rb*1.35;K[c].moveTo(px+rr,py);K[c].arc(px,py,rr,0,TAU)}
+  else{var l=Math.min(3,Math.floor(this.tw[i]*4)),r=rb*(.8+.2*l);B[l].moveTo(px+r,py);B[l].arc(px,py,r,0,TAU)}}
+ ctx.fillStyle=PAL[0];for(var q=0;q<4;q++){ctx.globalAlpha=.28+.24*q;ctx.fill(B[q])}
+ ctx.globalAlpha=1;for(var c2=1;c2<5;c2++){ctx.fillStyle=PAL[c2];ctx.fill(K[c2])}};
+
+/* ---------- loop ---------- */
+var last=performance.now();
+function frame(now){var dt=Math.min(.033,(now-last)/1000);last=now;
+ for(var i=0;i<hosts.length;i++){var h=hosts[i];if(!h.vis||!h.n)continue;h.update(dt);h.draw()}
+ requestAnimationFrame(frame)}
+document.documentElement.classList.add('pj');
+document.querySelectorAll('[data-p]').forEach(function(el){if(GEN[el.dataset.p]){var h=new Host(el);el._h=h;hosts.push(h)}});
+if(window.IntersectionObserver){io=new IntersectionObserver(function(es){es.forEach(function(e){e.target._h.vis=e.isIntersecting})},{rootMargin:'80px'});hosts.forEach(function(h){io.observe(h.el)})}else hosts.forEach(function(h){h.vis=true});
+if(window.ResizeObserver){ro=new ResizeObserver(function(es){es.forEach(function(e){var h=e.target._h;if(h&&(Math.abs(e.target.clientWidth-h.w)>1||Math.abs(e.target.clientHeight-h.h)>1))h.regen()})});hosts.forEach(function(h){ro.observe(h.el)})}
+readPal();try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',readPal)}catch(e){}
+document.fonts&&document.fonts.ready&&document.fonts.ready.then(function(){hosts.forEach(function(h){h.regen()})});
+
+/* ---------- hero cycle ---------- */
+var hero=document.querySelector('[data-p="hero"]')._h,hs=document.getElementById('hstate'),SEQ=[['Drift','drift',2200],['Gather','gather',1500],['Form','form',3200],['Scatter','scatter',1000],['Heal','form',2800]],si=0;
+function step(){var s=SEQ[si];hero.setMode(s[1]);hs.textContent=s[0];setTimeout(function(){si=(si+1)%SEQ.length;step()},s[2])}
+if(RM){hs.textContent='Form (animation off)';hero.draw()}else{hero.mode='drift';setTimeout(step,300)}
+
+/* ---------- interactions ---------- */
+document.querySelectorAll('.btn').forEach(function(b){b.addEventListener('click',function(){var host=b.parentNode._h;if(host&&!RM)host.kick(130)})});
+var inpH=document.getElementById('inpHost')._h,em=document.getElementById('em');
+em.addEventListener('focus',function(){inpH.tint(1);if(!RM)inpH.kick(60)});em.addEventListener('blur',function(){inpH.tint(0)});
+
+var runBtn=document.getElementById('runBtn'),tp=document.getElementById('testPanel')._h,td=document.getElementById('testDot')._h,tt=document.getElementById('testTxt'),
+ t4=document.getElementById('t4')._h,t4t=document.getElementById('t4t'),pgEl=document.getElementById('pg'),tv=document.getElementById('tv'),busy=false;
+function later(ms,f){setTimeout(f,ms)}
+function setPct(p){pgEl.dataset.pct=p;pgEl._h.regen()}
+runBtn.addEventListener('click',function(){if(busy)return;busy=true;runBtn.disabled=true;
+ td.recolor(3);tt.textContent='running';t4.recolor(3);t4t.textContent='running';
+ later(900,function(){td.recolor(4);tt.textContent='1 failed';t4.recolor(4);t4t.textContent='failed';tp.setMode('scatter');tv.textContent='42 / 45'});
+ later(2300,function(){td.recolor(3);tt.textContent='self-healing';t4t.textContent='patching';t4.recolor(3);tp.setMode('form')});
+ later(3900,function(){td.recolor(2);tt.textContent='45 passing';t4.recolor(2);t4t.textContent='8 ms';tv.textContent='45 / 45';setPct(100);runBtn.disabled=false;runBtn.textContent='Run again';busy=false;
+   later(2500,function(){setPct(93);tv.textContent='42 / 45';td.recolor(2);tt.textContent='42 passing';t4.recolor(3);t4t.textContent='pending'})})});
+
+if(RM)hosts.forEach(function(h){h.vis=false;h.draw()});
+requestAnimationFrame(function(t){last=t;frame(t)});
+})();
+</script>
+</body>
+</html>

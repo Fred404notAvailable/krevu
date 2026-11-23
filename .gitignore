@@ -1,0 +1,59 @@
+# --- Secrets: keys come from environment variables only ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+
+# --- Vault data and large files (the vault data folder lives outside the repo; see docs/layout.md) ---
+registry.db
+*.db
+*.db-journal
+*.sqlite
+DevCrew-Vault/
+DevCrew-Vault.zip
+.staging/
+*.zip
+
+# --- Run data, logs, Docker volumes ---
+runs/
+run-data/
+logs/
+*.log
+*.jsonl
+volumes/
+docker-volumes/
+.docker/
+
+# --- Dependencies and build output ---
+node_modules/
+dist/
+dist-ssr/
+build/
+bin/
+obj/
+out/
+coverage/
+test-results/
+playwright-report/
+.vite/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# --- Editors and OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.vs/
+.DS_Store
+Thumbs.db
+*.sw?
+*.suo

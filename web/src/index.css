@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+/*
+ * Krevu brand tokens. Dark first. These are the only colours allowed:
+ * the default Tailwind palette is cleared so nothing else can slip in.
+ */
+@theme {
+  --color-*: initial;
+  --color-void: #050505;     /* page */
+  --color-ink: #0a0a0a;      /* panels */
+  --color-graphite: #141414; /* inputs */
+  --color-line: #262626;
+  --color-bone: #f5f5f5;     /* text and particles */
+  --color-mute: #9a9a9a;
+  --color-dim: #6f6f6f;      /* non-text only: 3.7:1 on graphite, too low for text */
+  --color-signal: #818cf8;   /* the one accent */
+  --color-pass: #34d399;
+  --color-caution: #fbbf24;
+  --color-fail: #f87171;
+
+  --font-mono: "Martian Mono Variable", "Martian Mono", ui-monospace, Consolas, monospace;
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-void);
+    color: var(--color-bone);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    background-color: var(--color-void);
+    min-height: 100dvh;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  /* Visible focus everywhere, in addition to any particle rim. */
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 3px;
+  }
+  ::placeholder {
+    /* mute, not dim: dim (#6f6f6f) is only 3.7:1 on graphite, mute is 6.5:1 */
+    color: var(--color-mute);
+    opacity: 1;
+  }
+}
+
+/* Particle hosts: the canvas overlaps the host box and never takes input. */
+@layer components {
+  /* In a layer, so a utility such as `absolute` on a host still wins. */
+  .p-host {
+    position: relative;
+  }
+}
+.p-canvas {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+/* Fallback when canvas is unavailable: a dotted edge instead of the particle rim. */
+.p-host[data-p-fallback="rim"] {
+  outline: 1px dotted var(--color-line);
+  outline-offset: 0;
+}
+
+/* Keep autofilled inputs on the solid graphite surface instead of the browser's tint. */
+input:-webkit-autofill,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-bone);
+  caret-color: var(--color-bone);
+  transition: background-color 99999s ease-out 0s;
+}
+
+/*
+ * Inside the app (after sign-in), headings are Instrument Sans: Martian Mono is
+ * kept for the wordmark, pane labels, code, paths, the terminal, numbers and
+ * timestamps. Zero-specificity :where() so any utility class still wins.
+ */
+@layer base {
+  .app-ui :where(h1, h2, h3, h4) {
+    font-family: var(--font-sans);
+    letter-spacing: normal;
+  }
+}
+
+@layer components {
+  /* Pane labels: 11/16 Martian Mono, uppercase, tracked. `mute`, not `dim`, for 4.5:1 contrast. */
+  .pane-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-mute);
+  }
+}
+
+/* Crew-changed lines in the editor gutter. */
+.crew-mark {
+  background: var(--color-mute);
+  width: 3px !important;
+  margin-left: 8px;
+  border-radius: 2px;
+}
+
+.fade-panel {
+  transition: opacity 400ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

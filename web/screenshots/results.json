@@ -1,0 +1,237 @@
+[
+  {
+    "name": "No user-facing DevCrew / devcrew / DEVCREW",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Intro captions in order",
+    "ok": true,
+    "detail": "{\"beat1_drift\":\"// waiting\",\"beat2_flow\":\"// one prompt, a whole crew\",\"beat4_handoff\":\"// your move\",\"beat5_ring\":\"// krevu\"}"
+  },
+  {
+    "name": "Form inert until the Ring beat",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Form interactive at the Ring beat",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Intro over by 9 s (scene docked on the right)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Desktop particles ≤ 6,000",
+    "ok": true,
+    "detail": "total 6000, scene 4166"
+  },
+  {
+    "name": "Scene never behind the panel or header",
+    "ok": true,
+    "detail": "{\"left\":480,\"top\":64,\"headerBottom\":64}"
+  },
+  {
+    "name": "First Tab focuses the email field",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Focused email rim is indigo",
+    "ok": true,
+    "detail": "565 indigo px"
+  },
+  {
+    "name": "Tab order is logical",
+    "ok": true,
+    "detail": "email → password → Show password → checkbox → Forgot password? → Sign in → Continue with GitHub → Continue with Google → Create one → Terms → Privacy Policy"
+  },
+  {
+    "name": "Every control shows a focus ring",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Cursor parts the Ring",
+    "ok": true,
+    "detail": "before 244060, during 0"
+  },
+  {
+    "name": "Ring settles back within ~1 s",
+    "ok": true,
+    "detail": "after 244216"
+  },
+  {
+    "name": "Idle frame interval ≈ 16.7 ms",
+    "ok": false,
+    "detail": "avg 21.15 ms over 179 frames (2-frame probe 22.8 ms)"
+  },
+  {
+    "name": "Idle Ring script work ≤ 16 ms per frame",
+    "ok": true,
+    "detail": "mean 4.11 ms, p95 5.20 ms, max 7.50 ms"
+  },
+  {
+    "name": "Sign in rim bursts and re-forms",
+    "ok": true,
+    "detail": "changed 85 % at 120 ms, 28 % at 1.3 s"
+  },
+  {
+    "name": "Empty submit explains in words",
+    "ok": true,
+    "detail": "Enter your email address."
+  },
+  {
+    "name": "Submitting says \"Signing in…\"",
+    "ok": true,
+    "detail": "Signing in…"
+  },
+  {
+    "name": "Wrong credentials alert text",
+    "ok": true,
+    "detail": "Email or password is incorrect."
+  },
+  {
+    "name": "Alert has a red status dot",
+    "ok": true,
+    "detail": "65 red px"
+  },
+  {
+    "name": "Scene plays the Heal disc (indigo crack)",
+    "ok": true,
+    "detail": "indigo px idle 35, healing 2014"
+  },
+  {
+    "name": "Panel rim scatters and re-forms",
+    "ok": true,
+    "detail": "60 % of the rim moved between the scatter and 1.8 s later, 2 % once re-formed"
+  },
+  {
+    "name": "Scene returns to the Ring after Heal",
+    "ok": true,
+    "detail": "indigo px 37"
+  },
+  {
+    "name": "Network error words and Retry",
+    "ok": true,
+    "detail": "Can't reach Krevu. Check your connection.Retry"
+  },
+  {
+    "name": "No rim particle inside its box (hover, clicks, scatters)",
+    "ok": true,
+    "detail": "134 scans, worst 0 px"
+  },
+  {
+    "name": "Success says \"Welcome back.\"",
+    "ok": true,
+    "detail": "Welcome back."
+  },
+  {
+    "name": "Routes to the app after success",
+    "ok": true,
+    "detail": "first sign-in goes to first-run setup"
+  },
+  {
+    "name": "Desktop: zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "No frames while the tab is hidden",
+    "ok": true,
+    "detail": "visibility hidden, frames 0"
+  },
+  {
+    "name": "Escape skips the intro",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Lockout countdown text",
+    "ok": true,
+    "detail": "Too many attempts. Try again in 30 s."
+  },
+  {
+    "name": "Lockout counts down",
+    "ok": true,
+    "detail": "Too many attempts. Try again in 29 s."
+  },
+  {
+    "name": "390px: no horizontal scroll",
+    "ok": true,
+    "detail": "scrollWidth 390, innerWidth 390"
+  },
+  {
+    "name": "390px: header shows mark and wordmark",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "390px: particles ≤ 3,000",
+    "ok": true,
+    "detail": "total 3000, scene 1693"
+  },
+  {
+    "name": "390px: form usable",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "390px: zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "360px: no horizontal scroll",
+    "ok": true,
+    "detail": "scrollWidth 360, innerWidth 360"
+  },
+  {
+    "name": "360px: header shows mark and wordmark",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "360px: particles ≤ 3,000",
+    "ok": true,
+    "detail": "total 3000, scene 1783"
+  },
+  {
+    "name": "360px: form usable",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "360px: zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Reduced motion: form usable at once",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Reduced motion: no continuous animation",
+    "ok": true,
+    "detail": "0 frames in 1.5 s"
+  },
+  {
+    "name": "Reduced motion: still Ring and rims drawn once",
+    "ok": true,
+    "detail": "{\"scene\":57012,\"rim\":900}"
+  },
+  {
+    "name": "Reduced motion: zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Returning visitor skips the intro",
+    "ok": true,
+    "detail": ""
+  }
+]

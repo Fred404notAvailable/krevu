@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Krevu – Particle Theme</title>
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#050505;--card:#0a0a0a;--inp:#141414;--line:#232323;--tx:#f5f5f5;--mut:#8a8a8a;--dim:#6b6b6b;--ac:#818cf8;--fg:#f5f5f5;--inv:#f5f5f5;--invtx:#0a0a0a;
+--mono:"Martian Mono",ui-monospace,Consolas,monospace;--sans:"Instrument Sans",system-ui,sans-serif;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:light){:root{--bg:#f5f5f5;--card:#fff;--inp:#ececec;--line:#d6d6d6;--tx:#0a0a0a;--mut:#5c5c5c;--dim:#767676;--ac:#4f46e5;--fg:#0a0a0a;--inv:#0a0a0a;--invtx:#f5f5f5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.6 var(--sans)}
+main{max-width:1080px;margin:0 auto;padding:48px 24px 80px}
+h1,h2,h3{font-family:var(--mono);font-weight:500;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.08;margin-bottom:14px}
+h2{font-size:21px;line-height:1.3;margin-bottom:8px}
+h3{font-size:13px;margin-bottom:4px}
+p{margin:0 0 12px;color:var(--mut);max-width:64ch}
+b{color:var(--tx);font-weight:600}
+section{padding:56px 0 0}
+.lead{font-size:17px;max-width:58ch}
+.bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font:500 12px var(--mono);color:var(--mut);margin:28px 0 10px}
+.st{display:flex;align-items:center;gap:8px;color:var(--tx)}.st i{width:8px;height:8px;border-radius:50%;background:var(--ac);display:block}
+.stage{width:100%;aspect-ratio:16/8;min-height:300px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:pan-y}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{font:500 13px var(--sans);color:var(--tx);background:var(--inp);border:1px solid var(--line);border-radius:10px;padding:8px 13px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ac)}
+button[aria-pressed="true"]{background:var(--inv);color:var(--invtx);border-color:var(--inv)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.chips button{font:500 11px var(--mono);border-radius:99px;padding:5px 11px}
+.note{font-size:13px;color:var(--dim);margin-top:10px}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:18px}
+.state{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.state p{margin:0 0 6px;font-size:14px}.state .use{color:var(--dim);font-size:13px}
+.state h3{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:6px}
+.state h3 i{width:7px;height:7px;border-radius:50%;background:var(--mut);display:block}
+.state h3 i.ind{background:var(--ac)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 16px}
+.card .stage{aspect-ratio:4/3;min-height:0;border-radius:10px;background:var(--bg)}
+.card h3{font-size:14px;margin:14px 6px 4px}.card p{margin:0 6px 6px;font-size:14px}.card .use{color:var(--dim);font-size:13px}
+.look{font:500 10px var(--mono);color:var(--dim);float:right;margin-top:2px}
+ul{padding-left:18px;margin:8px 0 0;color:var(--mut)}li{margin-bottom:8px;max-width:66ch}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
+ol.seq{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+ol.seq li{display:grid;grid-template-columns:96px 1fr;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:0;max-width:none}
+ol.seq b{font:500 12px var(--mono);color:var(--tx);padding-top:2px}
+@media(max-width:560px){main{padding:32px 16px 64px}ol.seq li{grid-template-columns:1fr;gap:2px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Dust to done</h1>
+<p class="lead">Krevu’s imagery is made of one material: fine white particles. What the particles are doing shows what the crew is doing, so every visual carries information instead of decoration.</p>
+</header>
+
+<div class="bar"><span class="st"><i></i><span id="stateLbl">Drift</span></span><span id="motifLbl">Ring</span></div>
+<div class="stage" id="heroStage"><canvas id="hero" aria-label="Live particle demonstration. Particles drift, gather, form a shape, then scatter and heal." role="img"></canvas></div>
+<div class="ctl" id="stateBtns" role="group" aria-label="Particle behaviour"></div>
+<div class="ctl chips" id="motifBtns" role="group" aria-label="Motif"></div>
+<p class="note" id="rmNote" hidden>Animation is off because your system asks for reduced motion. Pick a motif to see its formation.</p>
+<p class="note">Move the cursor over the particles. They push away and settle back.</p>
+
+<section>
+<h2>One material, six behaviours</h2>
+<p>The particles are never just a background. Each behaviour is a product state, and the interface also says the state in words, so nothing depends on the animation alone.</p>
+<div class="states">
+<div class="state"><h3><i></i>Drift</h3><p>Waiting for you. Sparse, dim, floating slowly.</p><span class="use">Login intro, empty chat, idle workspace</span></div>
+<div class="state"><h3><i></i>Gather</h3><p>The crew is working. Particles swirl inward and brighten.</p><span class="use">Agent running, loading, optimizing a prompt</span></div>
+<div class="state"><h3><i></i>Form</h3><p>Output is ready. Particles snap into a shape and hold still.</p><span class="use">Finished work, success screens, hero images</span></div>
+<div class="state"><h3><i class="ind"></i>Approve</h3><p>Needs you. The single indigo particle pulses and sends out a ripple.</p><span class="use">Approval gate, diff review</span></div>
+<div class="state"><h3><i></i>Scatter</h3><p>Something failed. Particles burst outward and fall back to drift.</p><span class="use">Test failure, errors, disconnects</span></div>
+<div class="state"><h3><i></i>Heal</h3><p>Fixed. Particles stream back into the shape and the patch glows.</p><span class="use">The self-healing loop, retry success</span></div>
+</div>
+</section>
+
+<section>
+<h2>The motif library</h2>
+<p>Four shapes, each tied to something Krevu does. They are drawn from simple geometry, so they can be generated, recoloured and animated freely, and none of them borrows from anyone else’s artwork.</p>
+<div class="cards" id="cards"></div>
+</section>
+
+<section>
+<h2>How the story plays on the login screen</h2>
+<p>The intro tells the product in six beats, then hands the screen to the form. The hands, face and figure from your references can stay as optional extras once you have original or licensed versions.</p>
+<ol class="seq">
+<li><b>Drift</b><span>Dust floats on black. Nothing has been asked yet.</span></li>
+<li><b>Flow</b><span>Streams converge and fan out: one prompt becomes a crew.</span></li>
+<li><b>Gather</b><span>The dust swirls inward and brightens while the crew works.</span></li>
+<li><b>Handoff</b><span>Two arcs reach across a gap with one indigo particle between. The work is passed to you.</span></li>
+<li><b>Ring</b><span>The ring forms and settles behind the screen. The form fades in.</span></li>
+</ol>
+</section>
+
+<section>
+<h2>Rules</h2>
+<div class="two">
+<div>
+<h3>Look</h3>
+<ul>
+<li><b>Two renderings.</b> Soft round particles for every scene (ring, flow, handoff, heal). If a square-pixel look is ever needed for data views, keep one look per image.</li>
+<li><b>Fine and many.</b> Thousands of particles, about 0.5 to 1.3 px, denser and brighter where light falls. The light always comes from the lower left.</li>
+<li><b>Colour.</b> White on near-black. One indigo element per image, marking where you are needed. The pale cyan tint, at most once.</li>
+</ul>
+</div>
+<div>
+<h3>Subjects</h3>
+<ul>
+<li><b>Yes:</b> abstract forms, terrain, simple human silhouettes, geometry that shows the mechanism.</li>
+<li><b>No:</b> robots, brains, circuit boards, padlocks, glowing eyes, stock photography, real people’s faces.</li>
+<li><b>References are mood only.</b> The photographic hands, face and cyborg are inspiration. Replace them with original or licensed artwork before launch.</li>
+<li><b>Access.</b> Respect reduced motion with a still formation. Never put particles behind text or form fields. Always show the state in words as well.</li>
+</ul>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+(function(){
+var TAU=Math.PI*2,rnd=Math.random;
+var RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function g(){var u=0;for(var i=0;i<4;i++)u+=rnd();return (u-2)/0.5774}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function mk(n){return {x:new Float32Array(n),y:new Float32Array(n),w:new Float32Array(n),c:new Uint8Array(n)}}
+function put(S,i,x,y,w,c){S.x[i]=x;S.y[i]=y;S.w[i]=clamp(w,.12,1);S.c[i]=c?1:0}
+function bez2(a,b,c,t){var u=1-t;return [u*u*a[0]+2*u*t*b[0]+t*t*c[0],u*u*a[1]+2*u*t*b[1]+t*t*c[1]]}
+function bez3(a,b,c,d,t){var u=1-t,A=u*u*u,B=3*u*u*t,C=3*u*t*t,D=t*t*t;return [A*a[0]+B*b[0]+C*c[0]+D*d[0],A*a[1]+B*b[1]+C*c[1]+D*d[1]]}
+
+/* ---------- motif generators: each returns an array of target sets ---------- */
+function ring(n){var S=mk(n),i=0;put(S,i++,0,0,1,1);
+ while(i<n){var a=rnd()*TAU,r=clamp(.66+g()*.065,.3,.95),side=.5+.5*Math.cos(a-2.356);
+  if(rnd()>.35+.65*side)continue;
+  put(S,i++,Math.cos(a)*r,Math.sin(a)*r,.25+.75*side,0)}
+ return [S]}
+function handoff(n,A){var S=mk(n),i=0,L=Math.min(A,1.5);put(S,i++,0,.02,1,1);
+ while(i<n){var s=rnd()<.5?-1:1;
+  if(rnd()<.06){put(S,i++,(rnd()*2-1)*L,(rnd()*2-1)*.9,.2,0);continue}
+  var t=Math.pow(rnd(),.85),p=bez2([s*.95*L,.5],[s*.45*L,-.6],[s*.09,.02],t),sp=.075*(1-t)+.012;
+  put(S,i++,p[0]+g()*sp,p[1]+g()*sp,.3+.7*Math.pow(t,1.2),0)}
+ return [S]}
+function surf(u,k){return .25+.12*Math.sin(2.4*u+.6+k*.55)+.05*Math.sin(6*u+1.2+k*1.1)+k*.14}
+function dunes(n,A){var S=mk(n),i=0,W=A*.95,fx=[-.28,.28];
+ var gy=surf(0,0)-.23;put(S,i++,0,gy,1,1);
+ for(var f=0;f<2&&i<n;f++){var x0=fx[f],sy=surf(x0/W,0),dir=f?-1:1,nf=Math.floor(n*.05);
+  for(var j=0;j<nf&&i<n;j++){ // head, body
+   if(j<nf*.28){var a=rnd()*TAU,r=.04*Math.sqrt(rnd());put(S,i++,x0+Math.cos(a)*r,sy-.28+Math.sin(a)*r,1,0)}
+   else{var ty=rnd(),hw=.036-.012*ty;put(S,i++,x0+(rnd()*2-1)*hw,sy-.235+ty*.235,.9,0)}}
+  var na=Math.floor(n*.012);
+  for(var j2=0;j2<na&&i<n;j2++){var t=rnd();put(S,i++,x0+dir*(.02+t*.19)+g()*.003,sy-.19-t*.05+g()*.003,1,0)}}
+ while(i<n){var x=(rnd()*2-1)*W,u=x/W,r2=rnd();
+  if(r2<.07){put(S,i++,x,-.95+rnd()*(surf(u,0)-.35+.95),.3,0)}
+  else if(r2<.5){var k=Math.floor(rnd()*5);put(S,i++,x,Math.min(.97,surf(u,k)+g()*.006),.82-.12*k,0)}
+  else{var d=Math.pow(rnd(),1.7)*.65,y=surf(u,0)+d;if(y>.97)continue;put(S,i++,x,y,.1+.55*(1-d/.65),0)}}
+ return [S]}
+function blueprint(n){var S=mk(n),i=0;put(S,i++,0,0,1,1);
+ var E=[];function add(len,w,fn){E.push({len:len,w:w,fn:fn})}
+ add(TAU*.8,.95,function(t){var a=t*TAU;return [Math.cos(a)*.8,Math.sin(a)*.8]});
+ add(TAU*.2,.8,function(t){var a=t*TAU;return [Math.cos(a)*.2,Math.sin(a)*.2]});
+ [[-.8,-.8,.8,-.8],[.8,-.8,.8,.8],[.8,.8,-.8,.8],[-.8,.8,-.8,-.8]].forEach(function(s){add(1.6,.95,function(t){return [s[0]+(s[2]-s[0])*t,s[1]+(s[3]-s[1])*t]})});
+ [-.4,0,.4].forEach(function(v){add(1.6,.45,function(t){return [v,-.8+1.6*t]});add(1.6,.45,function(t){return [-.8+1.6*t,v]})});
+ add(2.26,.55,function(t){return [-.8+1.6*t,-.8+1.6*t]});add(2.26,.55,function(t){return [.8-1.6*t,-.8+1.6*t]});
+ var tot=0;E.forEach(function(e){tot+=e.len});
+ while(i<n){var r=rnd()*tot,e=E[0];for(var k=0;k<E.length;k++){r-=E[k].len;if(r<=0){e=E[k];break}}
+  var p=e.fn(rnd());put(S,i++,p[0]+g()*.006,p[1]+g()*.006,e.w,0)}
+ return [S]}
+function flow(n,A){var S=mk(n),i=0,L=Math.min(A,1.5)*.95;put(S,i++,0,0,1,1);
+ while(i<n){
+  if(rnd()<.06){put(S,i++,g()*.03,g()*.03,1,0);continue}
+  var k=Math.floor(rnd()*7)-3,t=rnd(),p;
+  if(rnd()<.5)p=bez3([-L,k*.17],[-L*.35,k*.17],[-L*.25,0],[0,0],t);else p=bez3([0,0],[L*.25,0],[L*.35,k*.19],[L,k*.19],t);
+  var sp=.008+.012*Math.abs(p[0])/L;put(S,i++,p[0]+g()*sp,p[1]+g()*sp,.3+.7*Math.exp(-Math.pow(p[0]/(.6*L),2)),0)}
+ return [S]}
+function bricks(n){var S=mk(n),i=0,R=9,bh=.095,bw=.34,B=[];
+ for(var r=0;r<R;r++){for(var c=-1;c<6;c++){var x0=-.85+bw*(c+(r%2?.5:0)),x1=x0+bw;
+   x0=Math.max(x0,-.85);x1=Math.min(x1,.85);if(x1-x0<.05)continue;
+   if(rnd()<1-.85*(r/(R-1)))B.push({x0:x0+.008,x1:x1-.008,y0:.85-(r+1)*bh+.007,y1:.85-r*bh-.007,r:r})}}
+ put(S,i++,.1,-.55,1,1);
+ while(i<n){var q=rnd();
+  if(q<.88){var b=B[Math.floor(rnd()*B.length)];put(S,i++,b.x0+rnd()*(b.x1-b.x0),b.y0+rnd()*(b.y1-b.y0),.5+.45*(1-b.r/R)+g()*.04,0)}
+  else if(q<.95){put(S,i++,(rnd()*2-1)*.85,-.9+rnd()*.7,.2,0)}
+  else{put(S,i++,.1+g()*.004,-.5+rnd()*.7,.35,0)}}
+ return [S]}
+function vault(n){var S=mk(n),i=0,br=[];for(var k=0;k<100;k++)br.push(.3+.7*Math.pow(rnd(),.7));
+ while(i<n){var k2=Math.floor(rnd()*100),cx=((k2%10)-4.5)*.17,cy=(Math.floor(k2/10)-4.5)*.17,lit=(k2===63);
+  put(S,i++,cx+g()*.024,cy+g()*.024,lit?1:br[k2],lit)}
+ return [S]}
+function segDist(px,py,a,b){var dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy),0,1),qx=a[0]+t*dx,qy=a[1]+t*dy;return Math.hypot(px-qx,py-qy)}
+function heal(n){var A=mk(n),B=mk(n),i=0,cr=[[.02,-.78],[-.07,-.4],[.06,-.15],[-.05,.15],[.07,.42],[0,.78]];
+ var L=[-.55,.55,.62],ln=Math.hypot(L[0],L[1],L[2]);
+ while(i<n){var a=rnd()*TAU,r=.72*Math.sqrt(rnd()),x=Math.cos(a)*r,y=Math.sin(a)*r,nx=x/.72,ny=y/.72,nz=Math.sqrt(Math.max(0,1-nx*nx-ny*ny));
+  var lam=Math.max(0,(nx*L[0]+ny*L[1]+nz*L[2])/ln);if(rnd()>.3+.7*lam)continue;
+  var d=9;for(var k=0;k<cr.length-1;k++)d=Math.min(d,segDist(x,y,cr[k],cr[k+1]));
+  var w=.15+.85*lam;
+  if(d<.055){put(B,i,x,y,1,1);var ra=rnd()*TAU,rr=.85+rnd()*.2;put(A,i,Math.cos(ra)*rr,Math.sin(ra)*rr,.25,0)}
+  else{put(A,i,x,y,w,0);put(B,i,x,y,w,0)}
+  i++}
+ return [A,B]}
+
+var MOTIFS=[
+ {id:'ring',name:'Ring',look:'round',gen:ring,mean:'You at the centre of the crew. The brand mark, as a scene.',use:'Logo, login, app loading'},
+ {id:'handoff',name:'Handoff',look:'round',gen:handoff,mean:'Two arcs reach across a gap with one indigo particle between: work passed from agents to you.',use:'Approval screen, onboarding'},
+ {id:'flow',name:'Flow',look:'round',gen:flow,mean:'Streams converge to a point and fan out. One prompt in, specialised agents out.',use:'DAG page, pipeline progress, docs diagrams'},
+ {id:'heal',name:'Heal',look:'round',gen:heal,mean:'A disc with a crack that knits shut, the patch glowing indigo. Tests fail, the agent patches, tests pass.',use:'Self-healing loop, test results'}
+];
+
+/* ---------- colours ---------- */
+var COL={fg:'#f5f5f5',ac:'#818cf8'};
+function readCol(){var cs=getComputedStyle(document.documentElement);COL.fg=cs.getPropertyValue('--fg').trim()||COL.fg;COL.ac=cs.getPropertyValue('--ac').trim()||COL.ac}
+readCol();try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',readCol)}catch(e){}
+
+/* ---------- particle field ---------- */
+function Field(cv,o){this.cv=cv;this.ctx=cv.getContext('2d');this.n=o.n;this.motif=o.motif;this.hover=o.hover!==false;this.vis=false;this.t=0;this.modeT=0;this.pulseT=-9;
+ this.mode='drift';this.label='Drift';this.idx=0;this.ptr=null;var n=this.n;
+ this.x=new Float32Array(n);this.y=new Float32Array(n);this.vx=new Float32Array(n);this.vy=new Float32Array(n);
+ this.hx=new Float32Array(n);this.hy=new Float32Array(n);this.del=new Float32Array(n);this.br=new Float32Array(n);this.rr=new Float32Array(n);
+ for(var i=0;i<n;i++){this.del[i]=rnd()*.8;this.rr[i]=.12+.55*rnd();this.br[i]=.3}
+ this.resize();var self=this;
+ if(this.hover){cv.addEventListener('pointermove',function(e){var r=cv.getBoundingClientRect(),sc=self.H/2*.9;self.ptr={x:((e.clientX-r.left)/r.width*self.W-self.W/2)/sc,y:((e.clientY-r.top)/r.height*self.H-self.H/2)/sc}});
+  cv.addEventListener('pointerleave',function(){self.ptr=null})}}
+Field.prototype.resize=function(){var r=this.cv.getBoundingClientRect();this.dpr=Math.min(2,window.devicePixelRatio||1);
+ var W=Math.max(2,Math.round(r.width*this.dpr)),H=Math.max(2,Math.round(r.height*this.dpr));if(W===this.W&&H===this.H)return;
+ this.W=W;this.H=H;this.cv.width=W;this.cv.height=H;this.A=W/H;
+ var first=!this.sets;this.sets=this.motif.gen(this.n,this.A);this.set=this.sets[this.idx%this.sets.length];
+ for(var i=0;i<this.n;i++){this.hx[i]=(rnd()*2-1)*this.A*.95;this.hy[i]=(rnd()*2-1)*.95;if(first){this.x[i]=this.hx[i];this.y[i]=this.hy[i]}}
+ if(this.snap)this.snapNow();};
+Field.prototype.snapNow=function(){for(var i=0;i<this.n;i++){this.x[i]=this.set.x[i];this.y[i]=this.set.y[i];this.vx[i]=this.vy[i]=0;this.br[i]=this.set.w[i]}this.mode='form';this.draw()};
+Field.prototype.setMotif=function(m){this.motif=m;this.idx=0;this.sets=m.gen(this.n,this.A);this.set=this.sets[0];for(var i=0;i<this.n;i++)this.del[i]=rnd()*.8;this.setMode('form','Form');if(this.snap)this.snapNow()};
+Field.prototype.setMode=function(m,label){this.mode=m;this.label=label||m;this.modeT=this.t;var n=this.n,i;
+ if(m==='scatter'){for(i=0;i<n;i++){var d=Math.hypot(this.x[i],this.y[i])||.01,s=.8+rnd()*1.6;this.vx[i]+=this.x[i]/d*s;this.vy[i]+=this.y[i]/d*s}}
+ if(m==='approve'||label==='Heal'){this.pulseT=this.t;var ox=0,oy=0;for(i=0;i<n;i++){if(this.set.c[i]){ox=this.x[i];oy=this.y[i];break}}
+  for(i=0;i<n;i++){var dx=this.x[i]-ox,dy=this.y[i]-oy,dd=Math.hypot(dx,dy)||.01;if(dd<.9){var f=(.9-dd)*1.5;this.vx[i]+=dx/dd*f;this.vy[i]+=dy/dd*f}}
+  if(m==='approve')this.mode='form'}
+ for(i=0;i<n;i++)this.del[i]=rnd()*.8};
+Field.prototype.update=function(dt){this.t+=dt;var t=this.t,n=this.n,S=this.set,mode=this.mode,R=.3,R2=R*R;
+ if(mode==='form'&&this.sets.length>1&&t-this.modeT>2.8){this.idx++;this.set=S=this.sets[this.idx%this.sets.length];this.modeT=t;for(var q=0;q<n;q++)this.del[q]=rnd()*.8}
+ for(var i=0;i<n;i++){var x=this.x[i],y=this.y[i],vx=this.vx[i],vy=this.vy[i],ax=0,ay=0,damp=1.5,amp=.05;
+  var nx=Math.sin(y*2.3+t*.45)+Math.cos(x*1.7-t*.31),ny=Math.cos(x*2.1+t*.38)-Math.sin(y*1.9-t*.27);
+  if(mode==='drift'||mode==='scatter'){var k=mode==='drift'?.7:.25;ax+=(this.hx[i]-x)*k;ay+=(this.hy[i]-y)*k;amp=.22;damp=mode==='drift'?1.6:1.2}
+  else if(mode==='gather'){var r=Math.hypot(x,y)||.01,ar=(this.rr[i]-r)*3;ax+=x/r*ar-y*1.5;ay+=y/r*ar+x*1.5;damp=1.3;amp=.08}
+  else{var m=clamp((t-this.modeT-this.del[i])/.55,0,1),kk=34*m*m;ax+=(S.x[i]-x)*kk+(this.hx[i]-x)*.4*(1-m);ay+=(S.y[i]-y)*kk+(this.hy[i]-y)*.4*(1-m);damp=1.4+6.5*m;amp=.05*(1-m)}
+  ax+=nx*amp;ay+=ny*amp;
+  if(this.ptr&&this.hover){var dx=x-this.ptr.x,dy=y-this.ptr.y,d2=dx*dx+dy*dy;if(d2<R2){var d=Math.sqrt(d2)||.001,f=1-d/R;ax+=dx/d*f*f*70;ay+=dy/d*f*f*70}}
+  vx+=ax*dt;vy+=ay*dt;var e=Math.exp(-damp*dt);vx*=e;vy*=e;this.x[i]=x+vx*dt;this.y[i]=y+vy*dt;this.vx[i]=vx;this.vy[i]=vy;
+  var bt=(mode==='drift'||mode==='scatter')?.3:(mode==='gather'?.6:S.w[i]);this.br[i]+=(bt-this.br[i])*Math.min(1,dt*3)}};
+Field.prototype.draw=function(){var ctx=this.ctx,W=this.W,H=this.H,sc=H/2*.9,cx=W/2,cy=H/2,dpr=this.dpr,S=this.set,n=this.n,sq=this.motif.look==='square';
+ ctx.clearRect(0,0,W,H);var P=[new Path2D(),new Path2D(),new Path2D(),new Path2D()],HL=new Path2D(),IN=new Path2D(),ix=0,iy=0,hasI=false;
+ var form=this.mode==='form',pf=clamp((this.t-this.pulseT)/.9,0,1),pul=pf<1?1+.8*Math.sin(pf*Math.PI):1;
+ for(var i=0;i<n;i++){var px=cx+this.x[i]*sc,py=cy+this.y[i]*sc;if(px<-4||py<-4||px>W+4||py>H+4)continue;
+  if(form&&S.c[i]){var rI=(this.motif.id==='vault'||this.motif.id==='heal'?1.6:3.2)*dpr*pul;if(this.motif.id==='heal')rI*=1;
+   if(sq||this.motif.id==='vault'||this.motif.id==='heal')IN.rect(px-rI*.5,py-rI*.5,rI,rI);else IN.arc(px,py,rI,0,TAU);
+   if(!hasI&&(this.motif.id!=='vault'&&this.motif.id!=='heal')){ix=px;iy=py;hasI=true}continue}
+  var l=Math.min(3,Math.floor(this.br[i]*4)),r=(.55+.25*l)*dpr;
+  if(sq)P[l].rect(px-r*.5,py-r*.5,r*1.3,r*1.3);else{P[l].moveTo(px+r,py);P[l].arc(px,py,r,0,TAU);if(l===3){HL.moveTo(px+r*2.4,py);HL.arc(px,py,r*2.4,0,TAU)}}}
+ ctx.fillStyle=COL.fg;
+ if(!sq){ctx.globalAlpha=.09;ctx.fill(HL)}
+ for(var k=0;k<4;k++){ctx.globalAlpha=.3+.22*k;ctx.fill(P[k])}
+ ctx.globalAlpha=1;ctx.fillStyle=COL.ac;ctx.fill(IN);
+ if(pf<1&&hasI){ctx.strokeStyle=COL.ac;ctx.globalAlpha=(1-pf)*.7;ctx.lineWidth=1.5*dpr;ctx.beginPath();ctx.arc(ix,iy,pf*.55*sc,0,TAU);ctx.stroke();ctx.globalAlpha=1}};
+
+/* ---------- loop ---------- */
+var fields=[],last=performance.now();
+function frame(now){var dt=Math.min(.033,(now-last)/1000);last=now;
+ for(var i=0;i<fields.length;i++){var f=fields[i];if(!f.vis)continue;f.update(dt);f.draw()}
+ requestAnimationFrame(frame)}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){var f=e.target._f;f.vis=e.isIntersecting;if(f.vis&&!f.started){f.started=true;if(f.auto===undefined&&f.autoForm){f.setMode('form','Form')}}})},{threshold:.05});
+function reg(f){f.cv._f=f;fields.push(f);io.observe(f.cv)}
+var ro=window.ResizeObserver?new ResizeObserver(function(es){es.forEach(function(e){if(e.target._f)e.target._f.resize()})}):null;
+
+/* ---------- hero ---------- */
+var hero=new Field(document.getElementById('hero'),{n:4200,motif:MOTIFS[0]});hero.snap=RM;reg(hero);if(ro)ro.observe(hero.cv);
+var stateLbl=document.getElementById('stateLbl'),motifLbl=document.getElementById('motifLbl');
+function show(){stateLbl.textContent=hero.label;motifLbl.textContent=hero.motif.name}
+var STATES=[['Drift','drift'],['Gather','gather'],['Form','form'],['Approve','approve'],['Scatter','scatter'],['Heal','form']];
+var sb=document.getElementById('stateBtns'),mb=document.getElementById('motifBtns'),auto=!RM,autoBtn;
+STATES.forEach(function(s){var b=document.createElement('button');b.textContent=s[0];b.disabled=RM;b.onclick=function(){stop();hero.setMode(s[1],s[0]);show()};sb.appendChild(b)});
+autoBtn=document.createElement('button');autoBtn.textContent='Auto play';autoBtn.setAttribute('aria-pressed',String(auto));autoBtn.disabled=RM;sb.appendChild(autoBtn);
+function stop(){auto=false;autoBtn.setAttribute('aria-pressed','false');clearTimeout(tm)}
+var mbtn=[];MOTIFS.forEach(function(m,k){var b=document.createElement('button');b.textContent=m.name;b.onclick=function(){stop();mi=k;hero.setMotif(m);show();mark()};mb.appendChild(b);mbtn.push(b)});
+function mark(){mbtn.forEach(function(b,k){b.setAttribute('aria-pressed',String(MOTIFS[k]===hero.motif))})}
+var mi=0,si=0,tm;var STEPS=[['Drift','drift',2200],['Gather','gather',1400],['Form','form',3000],['Approve','approve',1700],['Scatter','scatter',1100],['Heal','form',2700]];
+function tick(){if(!auto)return;var s=STEPS[si];
+ if(s[0]==='Form'){mi=(mi+1)%MOTIFS.length;hero.motif=MOTIFS[mi];hero.idx=0;hero.sets=hero.motif.gen(hero.n,hero.A);hero.set=hero.sets[0];}
+ hero.setMode(s[1],s[0]);show();mark();tm=setTimeout(function(){si=(si+1)%STEPS.length;tick()},s[2])}
+autoBtn.onclick=function(){if(auto){stop();return}auto=true;autoBtn.setAttribute('aria-pressed','true');si=0;tick()};
+mark();show();
+if(RM){document.getElementById('rmNote').hidden=false;hero.setMode('form','Form');hero.snapNow();hero.cv.parentNode.setAttribute('data-static','1')}
+else{hero.started=true;setTimeout(tick,600)}
+
+/* ---------- cards ---------- */
+var cards=document.getElementById('cards');
+MOTIFS.forEach(function(m){var c=document.createElement('div');c.className='card';
+ c.innerHTML='<div class="stage"><canvas aria-label="'+m.name+' motif made of particles" role="img"></canvas></div><h3><span class="look">'+(m.look==='square'?'square pixels':'round particles')+'</span>'+m.name+'</h3><p>'+m.mean+'</p><span class="use" style="margin:0 6px;display:block">Used for: '+m.use+'</span>';
+ cards.appendChild(c);var f=new Field(c.querySelector('canvas'),{n:1100,motif:m});f.autoForm=true;f.snap=RM;reg(f);if(ro)ro.observe(f.cv);if(RM){f.setMode('form','Form');f.snapNow()}});
+window.addEventListener('resize',function(){fields.forEach(function(f){f.resize()})});
+document.fonts&&document.fonts.ready&&document.fonts.ready.then(function(){fields.forEach(function(f){f.resize()})});
+requestAnimationFrame(function(t){last=t;frame(t)});
+})();
+</script>
+</body>
+</html>

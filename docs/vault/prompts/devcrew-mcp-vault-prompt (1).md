@@ -1,7 +1,7 @@
-# Prompt: Build the DevCrew MCP Server Catalog (Ingest, Vet, Index, Map)
+# Prompt: Build the Krevu MCP Server Catalog (Ingest, Vet, Index, Map)
 
 ## Context
-The DevCrew Vault already holds a curated set of agent skills, indexed in `registry.db`, with a generated Obsidian map layer. Extend it to **MCP servers** in the same spirit: pull real servers from real registries, validate them, vet them for safety, index them in real time, and map them in Obsidian next to the skills they pair with.
+The Krevu Vault already holds a curated set of agent skills, indexed in `registry.db`, with a generated Obsidian map layer. Extend it to **MCP servers** in the same spirit: pull real servers from real registries, validate them, vet them for safety, index them in real time, and map them in Obsidian next to the skills they pair with.
 
 **Key difference from skills.** A skill is a text file. An MCP server is **running code with access to credentials and live systems**. Therefore this build is a **catalog of metadata and pinned install instructions only**:
 - **Never** install, run, or execute an MCP server, its package, or any of its code during this task.

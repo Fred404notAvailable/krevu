@@ -17,7 +17,7 @@ from tools.db import init_db
 
 
 def test_vault_consistency_live():
-    """Verify that the current DevCrew vault passes 100% of consistency checks."""
+    """Verify that the current Krevu vault passes 100% of consistency checks."""
     config = load_config()
     report = verify_vault(config)
 

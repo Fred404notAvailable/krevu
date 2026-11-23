@@ -1,5 +1,5 @@
 """
-watcher.py — DevCrew AI Skill Vault
+watcher.py — Krevu Skill Vault
 =====================================
 Real-time file watcher that keeps the SQLite FTS5 registry in sync with the
 skills directory.
@@ -794,7 +794,7 @@ def cmd_mcp_pairs(config: dict, skill_slug: str) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Entry point for the watcher CLI."""
     parser = argparse.ArgumentParser(
-        description="DevCrew Skill Vault — file watcher & registry",
+        description="Krevu Skill Vault — file watcher & registry",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", metavar="PATH", help="Path to devcrew.config.yaml")

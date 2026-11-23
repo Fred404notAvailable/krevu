@@ -1,5 +1,5 @@
 """
-sync_skills.py — DevCrew AI Skill Vault skill synchronisation tool.
+sync_skills.py — Krevu Skill Vault skill synchronisation tool.
 
 Syncs skills from configured remote sources into the local vault.
 
@@ -709,7 +709,7 @@ def _print_summary(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sync_skills",
-        description="Sync skills from configured remote sources into the DevCrew Vault.",
+        description="Sync skills from configured remote sources into the Krevu Vault.",
     )
     parser.add_argument(
         "--source",

@@ -1,5 +1,5 @@
 """
-conftest.py — Shared fixtures for DevCrew Vault pytest suite.
+conftest.py — Shared fixtures for Krevu Vault pytest suite.
 """
 from __future__ import annotations
 

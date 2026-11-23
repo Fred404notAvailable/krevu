@@ -75,7 +75,7 @@ After each numbered section, run `npm run build` and fix any errors before movin
 - Remove `three` and `@types/three` from `package.json` (the engine uses raw WebGL and Three is never imported). Run `npm install` and confirm the bundle is unchanged or smaller.
 - Check `package.json` versions (`typescript ~7.0.2`, `vite ^8`, `react ^19.3`) install cleanly on a fresh machine. If any do not resolve, pin to the latest versions that do.
 - Rename "Register Workspace" to **"Create account"** everywhere: tab label, headings, aria-labels, README.
-- Check that the login page has a `<title>` ("DevCrew AI – Sign in") and a favicon.
+- Check that the login page has a `<title>` ("Krevu – Sign in") and a favicon.
 
 ---
 

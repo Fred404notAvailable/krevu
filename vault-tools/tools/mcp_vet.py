@@ -722,7 +722,7 @@ def write_master_mcp_report(
     total_selected_count = len(selected_servers) + len(general_utilities)
 
     lines = [
-        "# DevCrew MCP Server Catalog Report (Ingest, Vet, Index, Map)",
+        "# Krevu MCP Server Catalog Report (Ingest, Vet, Index, Map)",
         "",
         "> [!IMPORTANT]",
         "> **Safety Assurance:** No MCP server code was installed, executed, or run at any point during this build. No tokens, secrets, or credentials have been collected or stored. All generated client configuration files are strictly examples containing environment variable placeholders (`${VAR}`). Nothing becomes `approved` without an explicit human decision recorded in `catalog.yaml`.",

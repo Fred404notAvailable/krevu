@@ -1,5 +1,5 @@
 """
-validate_skills.py — DevCrew AI Skill Vault
+validate_skills.py — Krevu Skill Vault
 ============================================
 Validates SKILL.md packages against the spec.
 
@@ -525,7 +525,7 @@ def _write_report(results: list[ValidationResult], output_path: Path) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Entry point for the CLI."""
     parser = argparse.ArgumentParser(
-        description="Validate DevCrew AI Skill Vault SKILL.md packages",
+        description="Validate Krevu Skill Vault SKILL.md packages",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--fix", action="store_true", help="Apply safe normalizations")

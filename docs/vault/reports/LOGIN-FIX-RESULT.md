@@ -1,4 +1,4 @@
-# DevCrew AI — Particle Login Page Quality & Layering Fix Report
+# Krevu — Particle Login Page Quality & Layering Fix Report
 
 **Date:** 2026-11-10  
 **Target Codebase:** [`D:/UPS_workspace/devcrew-login`](file:///D:/UPS_workspace/devcrew-login)  

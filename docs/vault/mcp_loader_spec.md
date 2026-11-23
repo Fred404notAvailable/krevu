@@ -1,7 +1,7 @@
-# DevCrew AI — Safe MCP Loader Specification
+# Krevu — Safe MCP Loader Specification
 
 ## 1. Scope & Purpose
-This document provides a language-neutral specification for loading, verifying, gating, and managing Model Context Protocol (MCP) servers in DevCrew AI. Implementations (such as the reference Python implementation `tools/mcp_loader.py` or a compiled .NET runtime orchestrator) must adhere strictly to these validation and execution invariants.
+This document provides a language-neutral specification for loading, verifying, gating, and managing Model Context Protocol (MCP) servers in Krevu. Implementations (such as the reference Python implementation `tools/mcp_loader.py` or a compiled .NET runtime orchestrator) must adhere strictly to these validation and execution invariants.
 
 ---
 

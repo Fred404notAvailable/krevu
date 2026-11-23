@@ -1,4 +1,4 @@
-"""Obsidian Map Layer Generator for DevCrew Skill Vault.
+"""Obsidian Map Layer Generator for Krevu Skill Vault.
 
 Builds a structured, human-readable graph view in Obsidian for the ~100 selected
 skills, organized by module, technology, source, and license, while candidate
@@ -630,11 +630,11 @@ class MapBuilder:
             "---",
             "type: home-dashboard",
             "generated: true",
-            'title: "DevCrew Skill Vault — Map Hub"',
+            'title: "Krevu Skill Vault — Map Hub"',
             "---",
-            "# DevCrew AI Skill Vault",
+            "# Krevu Skill Vault",
             "",
-            "Welcome to the **DevCrew AI Skill Vault** map layer. This knowledge graph connects the 100 selected enterprise agent skills and curated live MCP servers across 7 core architecture modules, technologies, upstream sources, and licenses.",
+            "Welcome to the **Krevu Skill Vault** map layer. This knowledge graph connects the 100 selected enterprise agent skills and curated live MCP servers across 7 core architecture modules, technologies, upstream sources, and licenses.",
             "",
             "## Architecture Modules & Hubs",
         ]
@@ -676,7 +676,7 @@ class MapBuilder:
             "type: vault-dashboard",
             "generated: true",
             "---",
-            "# DevCrew Vault — Operational Dashboard",
+            "# Krevu Vault — Operational Dashboard",
             "",
             "## Module Coverage & Target Fulfillment",
             "",
@@ -871,7 +871,7 @@ class MapBuilder:
             "---",
             f"# Technology: {tag}",
             "",
-            f"Selected skills in the DevCrew vault tagged with **{tag}**, grouped by architecture module:",
+            f"Selected skills in the Krevu vault tagged with **{tag}**, grouped by architecture module:",
             "",
         ]
         by_mod: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -1095,7 +1095,7 @@ class MapBuilder:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate the Obsidian map layer for the DevCrew Vault.")
+    parser = argparse.ArgumentParser(description="Generate the Obsidian map layer for the Krevu Vault.")
     parser.add_argument("--dry-run", action="store_true", help="Print summary without writing files.")
     parser.add_argument("--clean", action="store_true", help="Remove all generated map files.")
     parser.add_argument("--check", action="store_true", help="Check if map is up to date and valid.")
@@ -1120,7 +1120,7 @@ def main() -> int:
             return 1
 
     print("=" * 60)
-    print("DevCrew Vault — Building Obsidian Map Layer")
+    print("Krevu Vault — Building Obsidian Map Layer")
     print("=" * 60)
 
     summary = builder.build(dry_run=args.dry_run)

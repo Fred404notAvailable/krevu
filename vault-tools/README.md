@@ -1,4 +1,4 @@
-# DevCrew AI Skill Vault
+# Krevu Skill Vault
 
 A local-first, real-time-indexed vault of open-source AI agent skills organized into 7 professional modules.
 
@@ -6,7 +6,7 @@ A local-first, real-time-indexed vault of open-source AI agent skills organized 
 
 ## Overview
 
-The DevCrew Vault ingests, validates, classifies, and indexes [SKILL.md](https://agentskills.io)-format skill packages from verified open-source repositories. Skills are organized into 7 modules covering the full modern engineering stack, with a target of **100 curated skills**.
+The Krevu Vault ingests, validates, classifies, and indexes [SKILL.md](https://agentskills.io)-format skill packages from verified open-source repositories. Skills are organized into 7 modules covering the full modern engineering stack, with a target of **100 curated skills**.
 
 | # | Module | Target |
 |---|--------|--------|
@@ -138,7 +138,7 @@ python tools/watcher.py tech PostgreSQL
 
 ### 9. MCP Server Catalog Workflow (Ingest, Vet, Approve, Configure)
 
-The DevCrew Vault extends beyond static skills to curated live **Model Context Protocol (MCP)** servers, connecting live tool capabilities with the skills that teach them:
+The Krevu Vault extends beyond static skills to curated live **Model Context Protocol (MCP)** servers, connecting live tool capabilities with the skills that teach them:
 
 ```bash
 # 1. Preview and sync real servers from official registry and reference implementations
@@ -243,7 +243,7 @@ The `catalog.yaml` file contains:
 
 ## MCP Server Configuration & Safe Loader
 
-DevCrew AI generates and enforces schema-validated MCP configurations for agent runtimes (LangGraph state machines, human approval gates, Docker sandboxes).
+Krevu generates and enforces schema-validated MCP configurations for agent runtimes (LangGraph state machines, human approval gates, Docker sandboxes).
 
 ### Approved Servers (catalog.yaml)
 1. `io.github.modelcontextprotocol/filesystem` (`2.2.0`): Local filesystem operations scoped strictly to `d:/UPS_workspace`. Mutating tools (`write_file`, `edit_file`, etc.) require explicit human approval.
@@ -270,7 +270,7 @@ DevCrew AI generates and enforces schema-validated MCP configurations for agent 
    python tools/mcp_config.py --crew devcrew
    ```
    Generates:
-   - `DevCrew-Vault/mcp/configs/devcrew/mcp_servers.json` (DevCrew schema-validated runtime config)
+   - `DevCrew-Vault/mcp/configs/devcrew/mcp_servers.json` (Krevu schema-validated runtime config)
    - `DevCrew-Vault/mcp/configs/devcrew/exports/claude-desktop.json` (Claude Desktop format)
    - `DevCrew-Vault/mcp/configs/devcrew/exports/cursor.json` (Cursor IDE format)
 

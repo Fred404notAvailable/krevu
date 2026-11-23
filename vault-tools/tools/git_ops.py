@@ -1,5 +1,5 @@
 """
-git_ops.py — DevCrew AI Skill Vault Git operations helper.
+git_ops.py — Krevu Skill Vault Git operations helper.
 
 Provides shared Git utilities used by sync_skills and other tools.
 

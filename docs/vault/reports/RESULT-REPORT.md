@@ -1,4 +1,4 @@
-# DevCrew Vault Master Report (Round 3 Comprehensive Audit & Sync Verification)
+# Krevu Vault Master Report (Round 3 Comprehensive Audit & Sync Verification)
 
 > [!IMPORTANT]
 > **Operational Guarantees & Safety Verification:**
@@ -19,7 +19,7 @@
 
 This Round 3 audit completely resolves all issues specified in `devcrew-fix-round3-prompt.md`. We finished full registry ingestion to cursor exhaustion, established the `mcp_sync_runs` tracking audit, enforced the strict MCP server license gate, eliminated duplicate slot assignments, demoted test/hosted servers, and restored authentic enterprise skills.
 
-| Dimension | Skills Vault Layer | MCP Server Layer | Entire DevCrew Graph |
+| Dimension | Skills Vault Layer | MCP Server Layer | Entire Krevu Graph |
 |---|:---:|:---:|:---:|
 | **Catalog Universe** | 4,000+ raw packages | **59,521** registry records across **596** pages | **59,528** unique packages |
 | **Ingested Candidates** | 99 selected (1 unfilled) | **59,528** candidates in SQLite | **59,627** cataloged assets |
@@ -283,7 +283,7 @@ The following 27 skills are selected to meet module curriculum targets where pin
 | **5** | AI Architecture, LLM & Prompt Engineering | **15 / 15** | **15** | 15 | 0 (met) | 100% |
 | **6** | Testing, QA & Reliability Engineering | **7 / 10** | **10** | 10 | 0 (met) | 100% |
 | **7** | DevOps, Containers & Cloud Automation | **4 / 15** | **14** | 15 | -1 | 93% |
-| **Total** | **DevCrew AI Engineering Vault** | **71 / 100** | **99** | **100** | **-1** | **99.0%** |
+| **Total** | **Krevu Engineering Vault** | **71 / 100** | **99** | **100** | **-1** | **99.0%** |
 
 ---
 

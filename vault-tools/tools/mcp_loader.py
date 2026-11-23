@@ -1,5 +1,5 @@
 """
-mcp_loader.py — DevCrew AI Safe MCP Client Configuration Loader
+mcp_loader.py — Krevu Safe MCP Client Configuration Loader
 ===============================================================
 Reference implementation of the safe MCP loader specification (docs/mcp_loader_spec.md).
 
@@ -59,7 +59,7 @@ class SecurityError(Exception):
 
 
 class MCPSafeLoader:
-    """Safe runtime loader and policy gatekeeper for DevCrew MCP servers."""
+    """Safe runtime loader and policy gatekeeper for Krevu MCP servers."""
 
     def __init__(
         self,
@@ -460,7 +460,7 @@ class MCPSafeLoader:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="DevCrew AI Safe MCP Client Configuration Loader")
+    parser = argparse.ArgumentParser(description="Krevu Safe MCP Client Configuration Loader")
     parser.add_argument("--crew", type=str, default="devcrew", help="Crew identifier (default: devcrew).")
     parser.add_argument("--validate", action="store_true", help="Validate config, catalog approvals, and workspace.")
     parser.add_argument("--launch", type=str, default=None, help="Test launch a server by name.")

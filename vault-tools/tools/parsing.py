@@ -1,4 +1,4 @@
-"""Parsing utilities for the DevCrew AI Skill Vault.
+"""Parsing utilities for the Krevu Skill Vault.
 
 Provides functions for extracting YAML frontmatter from SKILL.md files,
 computing stable content hashes for skill folders, and converting arbitrary

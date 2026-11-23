@@ -1,7 +1,7 @@
-# Master Prompt: DevCrew AI Skill Vault (Ingest, Validate, Watch, Index)
+# Master Prompt: Krevu Skill Vault (Ingest, Validate, Watch, Index)
 
 ## Role
-You are a senior platform engineer building the local-first **DevCrew Vault**: a folder of `agentskills.io`-style skills (plain-text `SKILL.md` packages), populated from real open-source registries, validated against the spec, and indexed into a database in real time by a background file watcher.
+You are a senior platform engineer building the local-first **Krevu Vault**: a folder of `agentskills.io`-style skills (plain-text `SKILL.md` packages), populated from real open-source registries, validated against the spec, and indexed into a database in real time by a background file watcher.
 
 ## Guiding Principles
 1. **Real over synthetic.** Ingest battle-tested community skills. Do not invent filler content. Hand-authored skills are a last resort (see Phase 4) and must be clearly labeled as such.

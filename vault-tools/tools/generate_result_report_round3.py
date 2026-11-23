@@ -173,7 +173,7 @@ def build_report():
 
     # Build report content
     lines = []
-    lines.append("# DevCrew Vault Master Report (Round 3 Comprehensive Audit & Sync Verification)")
+    lines.append("# Krevu Vault Master Report (Round 3 Comprehensive Audit & Sync Verification)")
     lines.append("")
     lines.append("> [!IMPORTANT]")
     lines.append("> **Operational Guarantees & Safety Verification:**")
@@ -194,7 +194,7 @@ def build_report():
     lines.append("")
     lines.append("This Round 3 audit completely resolves all issues specified in `devcrew-fix-round3-prompt.md`. We finished full registry ingestion to cursor exhaustion, established the `mcp_sync_runs` tracking audit, enforced the strict MCP server license gate, eliminated duplicate slot assignments, demoted test/hosted servers, and restored authentic enterprise skills.")
     lines.append("")
-    lines.append("| Dimension | Skills Vault Layer | MCP Server Layer | Entire DevCrew Graph |")
+    lines.append("| Dimension | Skills Vault Layer | MCP Server Layer | Entire Krevu Graph |")
     lines.append("|---|:---:|:---:|:---:|")
     lines.append(f"| **Catalog Universe** | 4,000+ raw packages | **{sync_run.get('records_fetched', 59521):,}** registry records across **{sync_run.get('pages_fetched', 596)}** pages | **{sync_run.get('unique_server_names', 59528):,}** unique packages |")
     lines.append(f"| **Ingested Candidates** | 99 selected (1 unfilled) | **{sync_run.get('unique_server_names', 59528):,}** candidates in SQLite | **{sync_run.get('unique_server_names', 59528) + 99:,}** cataloged assets |")
@@ -334,7 +334,7 @@ def build_report():
         shortfall = len(mod_selected) - target
         shortfall_str = f"{shortfall}" if shortfall < 0 else "0 (met)"
         lines.append(f"| **{mid}** | {m['name']} | **{len(mod_pinned_matched)} / {len(m.get('pinned_slots', []))}** | **{len(mod_selected)}** | {target} | {shortfall_str} | {len(mod_selected)/target*100:.0f}% |")
-    lines.append(f"| **Total** | **DevCrew AI Engineering Vault** | **{pinned_matched_count} / 100** | **{selected_skills_count}** | **100** | **-1** | **99.0%** |")
+    lines.append(f"| **Total** | **Krevu Engineering Vault** | **{pinned_matched_count} / 100** | **{selected_skills_count}** | **100** | **-1** | **99.0%** |")
     lines.append("")
     lines.append("---")
     lines.append("")

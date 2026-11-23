@@ -1,4 +1,4 @@
-# DevCrew Skill Vault — Governance Decisions Needed
+# Krevu Skill Vault — Governance Decisions Needed
 
 This document records the licensing, provenance, and operational policy decisions that require user authorization, the default behavior applied during the audit, and the concrete slot impact for each choice.
 

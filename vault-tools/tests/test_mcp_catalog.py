@@ -1,5 +1,5 @@
 """
-test_mcp_catalog.py — Test suite for DevCrew MCP Catalog
+test_mcp_catalog.py — Test suite for Krevu MCP Catalog
 =========================================================
 Covers:
 - Registry record parsing and schema validation (valid, invalid, missing fields)

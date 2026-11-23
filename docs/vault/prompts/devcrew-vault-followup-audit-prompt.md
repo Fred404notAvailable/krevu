@@ -1,4 +1,4 @@
-# Follow-Up Prompt: Audit, Correct, and Harden the DevCrew Vault
+# Follow-Up Prompt: Audit, Correct, and Harden the Krevu Vault
 
 ## Context
 The vault expansion is done and `RESULT-REPORT.md` claims 100/100 selected skills, 4,155 indexed packages, 501 quarantined, and 31 passing tests. An independent review found several inconsistencies and risks in that report. Your job is to **verify the claims against the actual data, fix what is wrong, and rewrite the report so it matches reality.**

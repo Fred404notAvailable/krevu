@@ -1,5 +1,5 @@
 """
-catalog.py — DevCrew AI Skill Vault
+catalog.py — Krevu Skill Vault
 =====================================
 Module classification, ranking, deduplication, and coverage reporting.
 
@@ -745,7 +745,7 @@ def generate_coverage_report(config: dict) -> Path:
     counts = module_counts(conn)
 
     lines = [
-        "# DevCrew Vault — Coverage Report\n\n",
+        "# Krevu Vault — Coverage Report\n\n",
         f"Generated: `{__import__('datetime').datetime.now(__import__('datetime').timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`\n\n",
         "| Module | Selected | Target | Shortfall | Candidates | Alternates |\n",
         "|--------|----------|--------|-----------|------------|------------|\n",

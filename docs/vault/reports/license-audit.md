@@ -1,7 +1,7 @@
-# DevCrew Skill Vault — Per-Skill License Audit
+# Krevu Skill Vault — Per-Skill License Audit
 
 > [!NOTE]
-> Verified license audit conducted across all selected skills in the DevCrew AI Skill Vault.
+> Verified license audit conducted across all selected skills in the Krevu Skill Vault.
 > Audits distinguish between folder-level `LICENSE*` files, frontmatter `license:` declarations, and repository-level licenses.
 
 **Audit Timestamp:** 2026-11-08 14:51:22 UTC

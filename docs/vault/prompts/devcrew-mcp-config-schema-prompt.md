@@ -1,7 +1,7 @@
-# Prompt: Define the `mcp_servers.json` Schema, Generator, and Safe Loader for DevCrew AI
+# Prompt: Define the `mcp_servers.json` Schema, Generator, and Safe Loader for Krevu
 
 ## Context
-The DevCrew Vault catalog is settled. The user has approved exactly four MCP servers in `DevCrew-Vault/catalog.yaml`:
+The Krevu Vault catalog is settled. The user has approved exactly four MCP servers in `DevCrew-Vault/catalog.yaml`:
 ```yaml
 approvals:
   "io.github.modelcontextprotocol/filesystem": "2.2.0"
@@ -9,7 +9,7 @@ approvals:
   "io.github.microsoft/playwright-mcp": "0.0.84"
   "io.github.upstash/context7": "4.5.1"
 ```
-DevCrew AI is a local-first multi-agent platform (LangGraph state machines, human-in-the-loop gates, Docker sandbox for generated code). Its runtime reads `mcp_servers.json` to connect agents to MCP servers (stdio and remote streamable-http). Your job: define that file format, generate it from the vault, and specify and implement a safe loader that the runtime (or any language) can use.
+Krevu is a local-first multi-agent platform (LangGraph state machines, human-in-the-loop gates, Docker sandbox for generated code). Its runtime reads `mcp_servers.json` to connect agents to MCP servers (stdio and remote streamable-http). Your job: define that file format, generate it from the vault, and specify and implement a safe loader that the runtime (or any language) can use.
 
 Work in the existing project. Do not rebuild the catalog, watcher, or map layer. Read `catalog.yaml`, `registry.db`, `tools/mcp_config.py`, and the stored registry snapshots first.
 

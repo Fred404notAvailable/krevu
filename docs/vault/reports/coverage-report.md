@@ -1,4 +1,4 @@
-# DevCrew Vault — Coverage Report
+# Krevu Vault — Coverage Report
 
 Generated: `2026-11-07T19:24:31Z`
 

@@ -220,7 +220,7 @@ def test_map_builder_relation_rules(map_env):
 
 
 def test_map_builder_check_live():
-    """Verify the live DevCrew Vault map layer is 100% link-consistent with 0 errors."""
+    """Verify the live Krevu Vault map layer is 100% link-consistent with 0 errors."""
     builder = MapBuilder()
     is_valid, errors = builder.check()
 

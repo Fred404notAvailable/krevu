@@ -1,5 +1,5 @@
 """
-scaffold.py — DevCrew AI Skill Vault scaffold tool.
+scaffold.py — Krevu Skill Vault scaffold tool.
 
 Creates the vault folder structure safely (idempotent — never overwrites
 existing files/folders).
@@ -180,7 +180,7 @@ def scaffold_vault(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="scaffold",
-        description="Create the DevCrew AI Skill Vault folder structure.",
+        description="Create the Krevu Skill Vault folder structure.",
     )
     parser.add_argument(
         "--dry-run",

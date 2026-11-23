@@ -1,7 +1,7 @@
-# DevCrew AI Skill Vault — Obsidian Map Layer Report
+# Krevu Skill Vault — Obsidian Map Layer Report
 
 **Date:** November 8, 2026  
-**Auditor:** DevCrew Autonomous Verification Agent  
+**Auditor:** Krevu Autonomous Verification Agent  
 **Vault Path:** `d:\UPS_project\DevCrew-Vault`  
 **Registry Database:** `d:\UPS_project\DevCrew-Vault\registry.db`  
 **Catalog Spec:** `d:\UPS_project\DevCrew-Vault\catalog.yaml`  

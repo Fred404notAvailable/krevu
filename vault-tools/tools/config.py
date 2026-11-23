@@ -1,4 +1,4 @@
-"""Configuration loader for the DevCrew AI Skill Vault.
+"""Configuration loader for the Krevu Skill Vault.
 
 Provides utilities to locate, parse, and validate ``devcrew.config.yaml``,
 resolving all relative vault/source paths to absolute paths anchored at the
@@ -104,7 +104,7 @@ def find_config_file() -> Path:
             return candidate
     raise FileNotFoundError(
         f"Could not find '{CONFIG_FILENAME}' in '{current}' or any parent directory. "
-        "Make sure you are running from within a DevCrew project."
+        "Make sure you are running from within a Krevu project."
     )
 
 

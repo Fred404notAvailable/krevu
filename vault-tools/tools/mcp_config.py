@@ -1,5 +1,5 @@
 """
-mcp_config.py — DevCrew AI Safe MCP Client Configuration Generator
+mcp_config.py — Krevu Safe MCP Client Configuration Generator
 ===================================================================
 Generates schema-validated mcp_servers.json and client export configs for approved
 MCP servers.
@@ -655,7 +655,7 @@ def print_plain_summary(main_config: dict[str, Any]) -> None:
     servers = main_config.get("servers", {})
     ws_root = main_config.get("workspaceRoot")
     print("\n" + "=" * 76)
-    print(" DevCrew AI Safe MCP Configuration Summary")
+    print(" Krevu Safe MCP Configuration Summary")
     print("=" * 76)
     print(f"Workspace Root Directory (Sandbox): {ws_root}")
     print(f"Total Approved Servers: {len(servers)}\n")
@@ -688,7 +688,7 @@ def print_plain_summary(main_config: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate safe MCP server configs for DevCrew AI.")
+    parser = argparse.ArgumentParser(description="Generate safe MCP server configs for Krevu.")
     parser.add_argument("--crew", type=str, default="devcrew", help="Crew identifier (default: devcrew).")
     parser.add_argument("--only", type=str, default=None, help="Generate only for specified server name/slug.")
     parser.add_argument("--dry-run", action="store_true", help="Print generated config without writing to disk.")

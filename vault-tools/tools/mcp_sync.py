@@ -1,5 +1,5 @@
 """
-mcp_sync.py — DevCrew MCP Server Catalog Sync Tool
+mcp_sync.py — Krevu MCP Server Catalog Sync Tool
 ==================================================
 Fetches MCP servers from official registry and reference implementations,
 caches raw responses, validates schemas, enriches with repo metadata,

@@ -158,7 +158,7 @@ def verify_vault(
 def main() -> int:
     """CLI entry point for python tools/verify_vault.py."""
     print("=" * 60)
-    print("DevCrew Skill Vault Consistency Check")
+    print("Krevu Skill Vault Consistency Check")
     print("=" * 60)
 
     try:

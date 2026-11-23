@@ -1,4 +1,4 @@
-"""Database layer for the DevCrew AI Skill Vault.
+"""Database layer for the Krevu Skill Vault.
 
 Manages a SQLite database that stores parsed skill metadata together with an
 FTS5 virtual table for full-text search.  All public functions accept an open

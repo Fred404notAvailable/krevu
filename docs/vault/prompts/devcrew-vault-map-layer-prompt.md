@@ -1,4 +1,4 @@
-# Prompt: Build the Obsidian Map Layer for the DevCrew Vault
+# Prompt: Build the Obsidian Map Layer for the Krevu Vault
 
 ## Context
 The vault works but is unreadable in Obsidian's graph view: thousands of unlinked skill files form a huge ring of loose dots around a dense knot of internal reference links. Only the ~100 **selected** skills matter day to day. Build a generated "map layer" so the graph shows the selected skills organized by module, technology, source, and license, while the ~4,000 candidate skills stay in the vault but **hidden** from Obsidian's graph, search, and link suggestions.

@@ -1,4 +1,4 @@
-# DevCrew AI — Particle Login & Registration Implementation Report
+# Krevu — Particle Login & Registration Implementation Report
 
 **Date:** 2026-11-09  
 **Reference Prompt:** [`d:/UPS_project/devcrew-login-particles-prompt.md`](file:///d:/UPS_project/devcrew-login-particles-prompt.md)  
@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary
 
-In response to the requirements specified in `devcrew-login-particles-prompt.md`, a complete interactive, cinematic login and registration experience for **DevCrew AI** was built and verified.
+In response to the requirements specified in `devcrew-login-particles-prompt.md`, a complete interactive, cinematic login and registration experience for **Krevu** was built and verified.
 
 The application replaces static authentication screens with a real-time particle dynamics engine that opens on pure black, evolves through 5 distinct experiential phases, morphs across symbolic shapes (hands, face profile, cyborg figure), and reveals a split-screen desktop / stacked mobile authentication workflow without layout jank or reliance on static video/image backgrounds.
 
@@ -99,7 +99,7 @@ The procedural fallbacks have been integrated with the four exact user-provided 
 
 ### Procedural Fallbacks ([`shapes.ts`](file:///D:/UPS_workspace/devcrew-login/src/particles/shapes.ts))
 The system requires **zero mandatory image assets**. If PNGs are absent from `/public/shapes/`, the engine generates target points algorithmically:
-- `hands-reach` & `landscape-duo`: Offscreen rasterized "DevCrew AI" typography.
+- `hands-reach` & `landscape-duo`: Offscreen rasterized "Krevu" typography.
 - `hands-rise`: 3D procedural double helix.
 - `face-profile`: Concentric golden rings.
 - `wave`: 3D sinusoidal flow landscape.
@@ -142,7 +142,7 @@ The system requires **zero mandatory image assets**. If PNGs are absent from `/p
 | Check / Test | Command | Status | Details |
 |---|---|---|---|
 | **Vite Production Build** | `npm run build` | **PASS** | Built in 249ms, 0 TypeScript errors |
-| **DevCrew Vault Test Suite** | `pytest` | **PASS** | 93/93 tests passed in 10.26s |
+| **Krevu Vault Test Suite** | `pytest` | **PASS** | 93/93 tests passed in 10.26s |
 | **MCP Config Approval Check** | `python tools/mcp_config.py --crew devcrew --check` | **PASS** | Strict adherence to catalog approvals |
 | **MCP Loader Sandbox Validation** | `python tools/mcp_loader.py --crew devcrew --validate` | **PASS** | Workspace boundary and secret checks |
 | **Skill Vault Consistency** | `python tools/verify_vault.py` | **PASS** | 100% license and naming consistency |

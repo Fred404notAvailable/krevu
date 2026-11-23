@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "DevCrewMCPServersConfig",
-  "description": "DevCrew AI safe MCP client servers configuration schema.",
+  "description": "Krevu safe MCP client servers configuration schema.",
   "type": "object",
   "required": ["schemaVersion", "crew", "generatedFrom", "workspaceRoot", "servers"],
   "additionalProperties": false,

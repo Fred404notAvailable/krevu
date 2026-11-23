@@ -39,7 +39,7 @@ The registry reports 58,646 records over 587 pages (about 100 per page). Only 1,
 
 ## Item 3: Three things marked fixed are not fixed
 1. `modelcontextprotocol-everything-mcp` is described as demoted but is still `selected` in Module 6. Demote it to `candidate` (it is a protocol test server, not a development tool).
-2. `microsoft-playwright-cloud-browsers-mcp` is still `selected`. It is a hosted service, while DevCrew AI is local-first, and the local `microsoft-playwright-mcp` is already selected. Mark the hosted one `candidate` with the reason `hosted service; local equivalent selected`.
+2. `microsoft-playwright-cloud-browsers-mcp` is still `selected`. It is a hosted service, while Krevu is local-first, and the local `microsoft-playwright-mcp` is already selected. Mark the hosted one `candidate` with the reason `hosted service; local equivalent selected`.
 3. `firecrawl-mcp-server-mcp` is the only server in Module 7 (DevOps) but it is a web-scraping server. Move it to `General / Utilities` or a more accurate module, based on its tags and description. Re-check every server's module placement against its description and report any that remain doubtful. Modules with no credible server stay at 0 and are reported as shortfalls.
 4. Add tests: `everything` is never selected; hosted-only servers are not selected when a local equivalent is selected; placement is checked against description keywords.
 

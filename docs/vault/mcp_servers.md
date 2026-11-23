@@ -1,7 +1,7 @@
-# DevCrew AI — `mcp_servers.json` Configuration Specification
+# Krevu — `mcp_servers.json` Configuration Specification
 
 ## 1. Overview
-`mcp_servers.json` defines the runtime MCP server connectivity and tool execution policies for DevCrew AI agents. It serves as a contract between the static catalog/vault and the runtime orchestrator (LangGraph state machines, human approval interrupts, and Docker sandbox).
+`mcp_servers.json` defines the runtime MCP server connectivity and tool execution policies for Krevu agents. It serves as a contract between the static catalog/vault and the runtime orchestrator (LangGraph state machines, human approval interrupts, and Docker sandbox).
 
 ## 2. Core Safety Guarantees
 1. **Approval Authority:** Only servers explicitly pinned in `DevCrew-Vault/catalog.yaml` under `approvals:` may appear in this file. Unapproved servers are strictly excluded.
@@ -69,7 +69,7 @@
 - **Fallback:** If `${CONTEXT7_API_KEY}` is missing from the environment, `enabled` is set to `false`.
 
 ## 5. Client Exports
-In addition to the primary `mcp_servers.json` format, DevCrew generates exports for standard MCP hosts:
+In addition to the primary `mcp_servers.json` format, Krevu generates exports for standard MCP hosts:
 - `DevCrew-Vault/mcp/configs/devcrew/exports/claude-desktop.json`
 - `DevCrew-Vault/mcp/configs/devcrew/exports/cursor.json`
 Both exports parameterize secrets and carry the header comment `_generated: "Review before copying into your client config"`.

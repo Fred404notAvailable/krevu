@@ -95,10 +95,10 @@ def generate():
     register_rows.sort(key=sort_slot)
 
     lines = [
-        "# DevCrew Skill Vault — Per-Skill License Audit",
+        "# Krevu Skill Vault — Per-Skill License Audit",
         "",
         "> [!NOTE]",
-        "> Verified license audit conducted across all selected skills in the DevCrew AI Skill Vault.",
+        "> Verified license audit conducted across all selected skills in the Krevu Skill Vault.",
         "> Audits distinguish between folder-level `LICENSE*` files, frontmatter `license:` declarations, and repository-level licenses.",
         "",
         f"**Audit Timestamp:** {datetime.now(tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",

@@ -1,7 +1,7 @@
-# Continuation Prompt: Expand DevCrew Vault to 100 Skills (7 Modules)
+# Continuation Prompt: Expand Krevu Vault to 100 Skills (7 Modules)
 
 ## Context
-The base DevCrew Vault project is already built and working. It contains `tools/scaffold.py`, `tools/sync_skills.py`, `tools/validate_skills.py`, `tools/watcher.py`, `devcrew.config.yaml`, `DevCrew-Vault/skills/`, `DevCrew-Vault/_quarantine/`, and the SQLite `registry.db` (with FTS5).
+The base Krevu Vault project is already built and working. It contains `tools/scaffold.py`, `tools/sync_skills.py`, `tools/validate_skills.py`, `tools/watcher.py`, `devcrew.config.yaml`, `DevCrew-Vault/skills/`, `DevCrew-Vault/_quarantine/`, and the SQLite `registry.db` (with FTS5).
 
 **Do not rebuild or rewrite any of that.** First read the existing code and config, then extend it. Keep the existing conventions (Python 3.11+, `pathlib`, type hints, `pytest`, idempotent scripts, provenance in `.source.json`, license gating, quarantine on validation failure).
 

@@ -1,8 +1,8 @@
-# Build Prompt: DevCrew AI Animated Particle Login Page
+# Build Prompt: Krevu Animated Particle Login Page
 
 ## 0. Role and goal
 
-You are a senior creative frontend engineer. Build the **login / register experience** for **DevCrew AI** (an autonomous multi-agent software delivery platform). The page opens as a black screen where **white particles** appear, drift, and rearrange into a series of images (hands, a face, a human figure). The particles react to the cursor. Only after the particle intro finishes does the **login UI** appear. The particles stay alive behind and beside the form.
+You are a senior creative frontend engineer. Build the **login / register experience** for **Krevu** (an autonomous multi-agent software delivery platform). The page opens as a black screen where **white particles** appear, drift, and rearrange into a series of images (hands, a face, a human figure). The particles react to the cursor. Only after the particle intro finishes does the **login UI** appear. The particles stay alive behind and beside the form.
 
 This replaces the current static login screen (centered card with a pre-filled `admin@devcrew.ai` / `••••••••`). Remove any pre-filled credentials.
 
@@ -85,7 +85,7 @@ Shape registry (put assets in `/public/shapes/`, white subject on black backgrou
 | `landscape-duo` | two figures on a particle terrain (Ref 1) | soft round glow, depth-varied sizes |
 | `wave` | procedural flow-field landscape | soft round glow |
 
-**Procedural fallbacks** (used if an image fails to load or no assets are supplied): generate points from text (`DevCrew AI` in a bold font), a ring, a double helix, and the `wave`. The page must still work with zero image assets.
+**Procedural fallbacks** (used if an image fails to load or no assets are supplied): generate points from text (`Krevu` in a bold font), a ring, a double helix, and the `wave`. The page must still work with zero image assets.
 
 ### 4.4 Render styles
 Support two particle looks, switchable per shape through a uniform:
@@ -124,14 +124,14 @@ Split screen, like Ref 6:
 Two tabs at the top of the panel: **Sign in** and **Create account** (rename "Register Workspace"). Switching tabs must not reload the canvas. Trigger a brief particle ripple on tab change.
 
 ### 5.3 Sign in form
-- Title: **Welcome back**. Subtitle: *Sign in to your DevCrew workspace.*
+- Title: **Welcome back**. Subtitle: *Sign in to your Krevu workspace.*
 - **Continue with Google** and **Continue with GitHub** buttons (two columns, outline style), then an "Or" divider.
 - **Email** input (autocomplete `email`, `type="email"`), placeholder `you@company.com`.
 - **Password** input with **show/hide eye toggle** (autocomplete `current-password`).
 - Row: **Remember me** checkbox, **Forgot password?** link.
 - Primary button: **Sign in** (white background, black text, full width, 44 px tall, pill or 10 px radius). Loading state shows a spinner and disables the button.
 - Below: "Don't have an account? **Create account**".
-- **Local mode:** a secondary text button, **Continue in local mode**, for single-user use without an account (DevCrew is local-first). Show a one-line note: "Your data stays on this machine."
+- **Local mode:** a secondary text button, **Continue in local mode**, for single-user use without an account (Krevu is local-first). Show a one-line note: "Your data stays on this machine."
 
 ### 5.4 Create account form
 - Fields: **First name**, **Last name** (two columns), **Email**, **Password**, and an optional **Workspace name**.
@@ -145,7 +145,7 @@ Two tabs at the top of the panel: **Sign in** and **Create account** (rename "Re
 - Server error banner above the form: "Incorrect email or password." On error, shake the form (200 ms) and trigger a brief particle scatter.
 - Disable the submit button while loading, and prevent double submits.
 - **Success:** particles implode toward the center, flash, then route to `/app` (about 700 ms).
-- Handle network failure with a retryable message and a state for "Server unreachable. Is the DevCrew backend running?".
+- Handle network failure with a retryable message and a state for "Server unreachable. Is the Krevu backend running?".
 - Rate-limit feedback: after 5 failed attempts show "Too many attempts. Try again in 60 s." with a countdown.
 
 ### 5.6 Auth integration (frontend contract)
@@ -176,7 +176,7 @@ Two tabs at the top of the panel: **Sign in** and **Create account** (rename "Re
 - **Headline / display:** a monospace face with character, for example *Space Mono*, *JetBrains Mono* or *Geist Mono* (Ref 1 uses a mono display).
 - **UI text:** *Inter* or *Geist Sans*, 14 px body, 13 px labels.
 - Choose one headline face and one UI face. Do not use all-caps tracked-out labels on every element, keep that only for the tiny footer meta text if used.
-- Footer line, small and muted: `© 2026 DevCrew AI`, with links: Docs, Privacy, Terms.
+- Footer line, small and muted: `© 2026 Krevu`, with links: Docs, Privacy, Terms.
 
 ---
 

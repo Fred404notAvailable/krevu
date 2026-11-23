@@ -92,6 +92,29 @@ Limits: 100 MiB and 1,000 pages per file, upload within 120 s, parsing within 12
 
 - **Unconfirmed:** the exact content-block shape for a document in the OpenAI Chat Completions format. The parsing page shows the Anthropic `document` block in full; the Chat Completions example sits behind a tab I could not read as text [8].
 
+## Through OrcaRouter
+
+The same model is available through OrcaRouter, an OpenAI-compatible router,
+read on 2026-11-23 [9], [10]:
+
+| Item | Value |
+|---|---|
+| Base URL | `https://api.orcarouter.ai/v1` (Chat Completions at `/chat/completions`, also `/responses` and `/messages`) |
+| Model ID | `deepseek/deepseek-v4.1-flash` (tracks the latest V4.1 Flash) or `deepseek/deepseek-v4.1-flash-1017` (pinned to the 17 Oct snapshot, which DeepSeek serves as `deepseek-flash`) |
+| Not this one | `deepseek/deepseek-v4-flash` is the older V4: text only, $0.22 / $0.66 |
+| Input | Text and images; tools, JSON and structured output, reasoning |
+| Price | Same as DeepSeek, zero markup: $0.15 input, $0.60 output, $0.003 cache read per 1M off-peak; ×2 in 01:00–04:00 and 06:00–10:00 UTC |
+| Key | An OrcaRouter key (not a DeepSeek key), as `Authorization: Bearer` |
+
+- **Unconfirmed:** whether OrcaRouter applies the peak windows on weekends; its model card lists the windows with no weekday rule, so the smoke script treats every day as peak in those hours (it can only overestimate).
+- **Unconfirmed:** how to switch thinking off through OrcaRouter. Its card lists `reasoning` and `reasoning_effort`, not DeepSeek's `thinking` switch, so the smoke script sends no thinking setting through a router and leaves room for reasoning tokens.
+- **Unconfirmed:** whether OrcaRouter returns DeepSeek's `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`; without them the script bills all prompt tokens as cache misses.
+- Data goes through one more company on its way to DeepSeek. OrcaRouter offers Zero Data Retention routing [10].
+
+Smoke test through OrcaRouter: set `KREVU_MODEL_BASE_URL=https://api.orcarouter.ai/v1`,
+`KREVU_MODEL_ID=deepseek/deepseek-v4.1-flash` and the OrcaRouter key in
+`KREVU_MODEL_API_KEY` (or `KREVU_DEEPSEEK_API_KEY`).
+
 ## What Krevu should use
 
 - OpenAI-format Chat Completions with `deepseek-flash`; thinking on for planning and healing, off for cheap classification.
@@ -108,3 +131,5 @@ Limits: 100 MiB and 1,000 pages per file, upload within 120 s, parsing within 12
 6. Chat Completions API reference (request and `usage` fields): https://api-docs.deepseek.com/api/create-chat-completion/
 7. Files API: https://api-docs.deepseek.com/guides/files_api/
 8. File Parsing: https://api-docs.deepseek.com/guides/document_parsing/
+9. OrcaRouter model card, V4 Flash (base URL, code sample, comparison): https://www.orcarouter.ai/models/deepseek/deepseek-v4-flash
+10. OrcaRouter model data, V4.1 Flash 1017: https://www.orcarouter.ai/api/public/models/deepseek/deepseek-v4.1-flash-1017

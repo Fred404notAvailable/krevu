@@ -123,11 +123,15 @@ for judging the model. When the allowance is used up OrcaRouter answers HTTP 402
 
 ## Through NVIDIA NIM
 
-Base URL `https://integrate.api.nvidia.com/v1`, model
-`deepseek-ai/deepseek-v4.1-flash`, with an NVIDIA API key (build.nvidia.com,
-trial terms) [12]. **Unconfirmed:** NVIDIA's catalog lists the model, but I found
-no example request for it on that base URL; other DeepSeek models use the same
-base URL. Prices: none on file (trial credits).
+**Not usable for Krevu (checked 2026-11-23).** NVIDIA's model page for
+`deepseek-ai/deepseek-v4.1-flash` lists *Free Endpoint: Deprecated*, *Partner
+Endpoint: Not available*, *Download Available: Available* [12]. So the hosted
+API (`https://integrate.api.nvidia.com/v1`) no longer serves it; it can only be
+downloaded as a NIM container and run on your own GPUs (552B parameters, so
+data-centre hardware). The older `deepseek-ai/deepseek-v4-flash` is the same:
+free endpoint deprecated, available only through paid partner endpoints, text
+only [13]. The settings below would work again only if NVIDIA brings a hosted
+endpoint back.
 
 ## Choosing the provider (smoke test)
 
@@ -144,7 +148,7 @@ still work as fallbacks.
 |---|---|---|---|
 | OrcaRouter, free | `https://api.orcarouter.ai/v1` | `orcarouter/free` | orcarouter.ai |
 | OrcaRouter, paid | `https://api.orcarouter.ai/v1` | `deepseek/deepseek-v4.1-flash` | orcarouter.ai |
-| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | `deepseek-ai/deepseek-v4.1-flash` | build.nvidia.com |
+| NVIDIA NIM (hosted endpoint deprecated, see above) | `https://integrate.api.nvidia.com/v1` | `deepseek-ai/deepseek-v4.1-flash` | build.nvidia.com |
 | DeepSeek direct | `https://api.deepseek.com` | `deepseek-flash` | platform.deepseek.com |
 
 Each provider needs its own key; switch all three variables together.
@@ -168,4 +172,5 @@ Each provider needs its own key; switch all three variables together.
 9. OrcaRouter model card, V4 Flash (base URL, code sample, comparison): https://www.orcarouter.ai/models/deepseek/deepseek-v4-flash
 10. OrcaRouter model data, V4.1 Flash 1017: https://www.orcarouter.ai/api/public/models/deepseek/deepseek-v4.1-flash-1017
 11. OrcaRouter Free: https://www.orcarouter.ai/models/orcarouter/free
-12. NVIDIA build catalog, DeepSeek V4.1 Flash: https://build.nvidia.com/deepseek-ai/deepseek-v4.1-flash/modelcard
+12. NVIDIA build catalog, DeepSeek V4.1 Flash (Model Availability box): https://build.nvidia.com/deepseek-ai/deepseek-v4.1-flash
+13. NVIDIA build catalog, DeepSeek V4 Flash: https://build.nvidia.com/deepseek-ai/deepseek-v4-flash

@@ -19,7 +19,7 @@ Providers (set all three variables together, each needs its own key):
 
     OrcaRouter, free   https://api.orcarouter.ai/v1          orcarouter/free
     OrcaRouter, paid   https://api.orcarouter.ai/v1          deepseek/deepseek-v4.1-flash
-    NVIDIA NIM         https://integrate.api.nvidia.com/v1   deepseek-ai/deepseek-v4.1-flash
+    NVIDIA NIM         https://integrate.api.nvidia.com/v1   deepseek-ai/deepseek-v4.1-flash  (hosted endpoint deprecated, see docs/model.md)
     DeepSeek direct    https://api.deepseek.com              deepseek-flash
 
     python scripts/model-smoke.py [--model ID] [--base-url URL] [--thinking]

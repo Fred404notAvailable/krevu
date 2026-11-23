@@ -1,24 +1,31 @@
-"""Smoke test for the model connection (DeepSeek V4.1 Flash).
+"""Smoke test for the model connection.
 
-Three calls: a text prompt, a tool-call prompt and a small image prompt. For
-each it prints the model id the API returned, the tokens used and the
-estimated cost. See docs/model.md for where the prices come from.
+Three calls: a text prompt, a tool-call prompt and a small image prompt. Each
+prints the HTTP status, the model the API returned, the tokens used and the
+estimated cost. A refused call (for example images on a text-only model) is
+reported and the next call still runs. See docs/model.md for models and prices.
 
-Works with DeepSeek directly (the default) or through an OpenAI-compatible
-router such as OrcaRouter. Everything comes from environment variables; the
-key is never read from or written to a file. Standard library only.
+Configuration comes only from environment variables; the key is never read
+from or written to a file. Standard library only.
 
-    KREVU_MODEL_API_KEY    the key (KREVU_DEEPSEEK_API_KEY is accepted too)
-    KREVU_MODEL_BASE_URL   default https://api.deepseek.com
-                           OrcaRouter: https://api.orcarouter.ai/v1
-    KREVU_MODEL_ID         default deepseek-flash
-                           OrcaRouter: deepseek/deepseek-v4.1-flash
+    LLM_BASE_URL   default https://api.orcarouter.ai/v1
+    LLM_MODEL      default orcarouter/free
+    LLM_API_KEY    the key for that provider
 
-    python scripts/model-smoke.py
+    Older names still work as fallbacks: KREVU_MODEL_BASE_URL, KREVU_MODEL_ID,
+    KREVU_MODEL_API_KEY, KREVU_DEEPSEEK_API_KEY.
 
-Options: --thinking turns thinking mode on (DeepSeek direct only; off by
-default there to keep the test cheap); --model and --base-url override the
-environment.
+Providers (set all three variables together, each needs its own key):
+
+    OrcaRouter, free   https://api.orcarouter.ai/v1          orcarouter/free
+    OrcaRouter, paid   https://api.orcarouter.ai/v1          deepseek/deepseek-v4.1-flash
+    NVIDIA NIM         https://integrate.api.nvidia.com/v1   deepseek-ai/deepseek-v4.1-flash
+    DeepSeek direct    https://api.deepseek.com              deepseek-flash
+
+    python scripts/model-smoke.py [--model ID] [--base-url URL] [--thinking]
+
+Exit code 0 when the text call returned HTTP 200, 1 when it did not, 2 when
+no key is set.
 """
 
 from __future__ import annotations
@@ -34,17 +41,36 @@ import urllib.error
 import urllib.request
 import zlib
 
+DEFAULT_BASE_URL = "https://api.orcarouter.ai/v1"
+DEFAULT_MODEL = "orcarouter/free"
 DEEPSEEK_URL = "https://api.deepseek.com"
-BASE_URL = os.environ.get("KREVU_MODEL_BASE_URL", "").strip().rstrip("/") or DEEPSEEK_URL
-MODEL = os.environ.get("KREVU_MODEL_ID", "").strip() or "deepseek-flash"
-KEY_ENVS = ("KREVU_MODEL_API_KEY", "KREVU_DEEPSEEK_API_KEY")
 
-# USD per 1M tokens at peak; off-peak is half (docs/model.md, Models & Pricing).
-# OrcaRouter lists the same V4.1 Flash prices at zero markup.
-PEAK = {"hit": 0.006, "miss": 0.30, "out": 1.20}
-# Peak: 01:00-04:00 and 06:00-10:00 UTC. DeepSeek: Monday to Friday only, and
-# Chinese public holidays are off-peak (not listed, so on a holiday this
-# overestimates). OrcaRouter lists the same windows without a weekday rule.
+BASE_URL_ENVS = ("LLM_BASE_URL", "KREVU_MODEL_BASE_URL")
+MODEL_ENVS = ("LLM_MODEL", "KREVU_MODEL_ID")
+KEY_ENVS = ("LLM_API_KEY", "KREVU_MODEL_API_KEY", "KREVU_DEEPSEEK_API_KEY")
+
+
+def first_env(names: tuple[str, ...]) -> tuple[str, str]:
+    """(value, variable name) of the first variable that is set, or ("", "")."""
+    for n in names:
+        v = os.environ.get(n, "").strip()
+        if v:
+            return v, n
+    return "", ""
+
+
+# USD per 1M tokens at peak (cache hit, cache miss, output); off-peak is half.
+# Peak is 01:00-04:00 and 06:00-10:00 UTC (DeepSeek: Monday to Friday only;
+# OrcaRouter lists no weekday rule). Models not listed have no price on file.
+V41_FLASH = {"hit": 0.006, "miss": 0.30, "out": 1.20}
+FREE = {"hit": 0.0, "miss": 0.0, "out": 0.0}
+PRICES = {
+    "deepseek-flash": V41_FLASH,
+    "deepseek/deepseek-v4.1-flash": V41_FLASH,
+    "deepseek/deepseek-v4.1-flash-1017": V41_FLASH,
+    "orcarouter/free": FREE,
+    "deepseek/deepseek-v4-flash-free": FREE,
+}
 PEAK_HOURS = set(range(1, 4)) | set(range(6, 10))
 
 
@@ -52,23 +78,25 @@ def is_direct(base: str) -> bool:
     return base.rstrip("/") == DEEPSEEK_URL
 
 
-def is_peak(now: dt.datetime, base: str = DEEPSEEK_URL) -> bool:
+def is_peak(now: dt.datetime, base: str) -> bool:
     weekday_ok = now.weekday() < 5 if is_direct(base) else True
     return weekday_ok and now.hour in PEAK_HOURS
 
 
-def cost(usage: dict, now: dt.datetime, base: str = DEEPSEEK_URL) -> float:
+def cost(usage: dict, now: dt.datetime, base: str, model: str) -> float | None:
+    price = PRICES.get(model)
+    if price is None:
+        return None
     factor = 1.0 if is_peak(now, base) else 0.5
     hit = usage.get("prompt_cache_hit_tokens", 0)
-    miss = usage.get("prompt_cache_miss_tokens", usage.get("prompt_tokens", 0) - hit)
-    out = usage.get("completion_tokens", 0)
-    return factor * (hit * PEAK["hit"] + miss * PEAK["miss"] + out * PEAK["out"]) / 1_000_000
+    miss = usage.get("prompt_cache_miss_tokens", (usage.get("prompt_tokens") or 0) - hit)
+    out = usage.get("completion_tokens") or 0
+    return factor * (hit * price["hit"] + miss * price["miss"] + out * price["out"]) / 1_000_000
 
 
 def tiny_png(w: int = 64, h: int = 64, rgb: tuple[int, int, int] = (220, 30, 30)) -> bytes:
     """A solid-colour PNG, built here so the script needs no image file."""
-    row = b"\x00" + bytes(rgb) * w
-    raw = row * h
+    raw = (b"\x00" + bytes(rgb) * w) * h
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
@@ -77,7 +105,8 @@ def tiny_png(w: int = 64, h: int = 64, rgb: tuple[int, int, int] = (220, 30, 30)
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
-def call(key: str, body: dict, base: str = BASE_URL) -> dict:
+def call(base: str, key: str, body: dict) -> tuple[int, dict | str]:
+    """POST /chat/completions. Returns (HTTP status, parsed JSON) or (status, error text); 0 = no response."""
     req = urllib.request.Request(
         base + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
@@ -85,68 +114,82 @@ def call(key: str, body: dict, base: str = BASE_URL) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.loads(r.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:500]
-        raise SystemExit(f"HTTP {e.code} from {base}: {detail}") from None
+        return e.code, e.read().decode("utf-8", "replace")[:600]
     except urllib.error.URLError as e:
-        raise SystemExit(f"Could not reach {base}: {e.reason}") from None
+        return 0, f"could not reach {base}: {e.reason}"
+    except TimeoutError:
+        return 0, f"no answer from {base} within 180 s"
 
 
-def report(name: str, res: dict, now: dt.datetime, base: str = BASE_URL) -> float:
+def report(name: str, status: int, res: dict | str, now: dt.datetime, base: str, model: str) -> float:
+    print(f"\n== {name} ==")
+    print(f"  HTTP status    : {status if status else 'no response'}")
+    if not isinstance(res, dict):
+        print(f"  error          : {res}")
+        return 0.0
     u = res.get("usage") or {}
     msg = (res.get("choices") or [{}])[0].get("message") or {}
-    c = cost(u, now, base)
-    print(f"\n== {name} ==")
+    c = cost(u, now, base, model)
     print(f"  model returned : {res.get('model')}")
-    print(f"  tokens         : prompt {u.get('prompt_tokens')} (cache hit {u.get('prompt_cache_hit_tokens', 0)}, miss {u.get('prompt_cache_miss_tokens', 0)}), "
-          f"completion {u.get('completion_tokens')}, total {u.get('total_tokens')}")
+    print(f"  tokens         : prompt {u.get('prompt_tokens')}, completion {u.get('completion_tokens')}, total {u.get('total_tokens')}")
     reasoning = (u.get("completion_tokens_details") or {}).get("reasoning_tokens")
     if reasoning:
-        print(f"  reasoning      : {reasoning} tokens (see docs/model.md: whether these are inside completion_tokens is unconfirmed)")
-    print(f"  estimated cost : ${c:.6f} ({'peak' if is_peak(now, base) else 'off-peak'} rates)")
-    if msg.get("tool_calls"):
-        for t in msg["tool_calls"]:
-            print(f"  tool call      : {t['function']['name']}({t['function']['arguments']})")
+        print(f"  reasoning      : {reasoning} tokens")
+    if c is None:
+        print(f"  estimated cost : unknown (no price on file for {model}; see docs/model.md)")
+    else:
+        print(f"  estimated cost : ${c:.6f} ({'free model' if PRICES.get(model) is FREE else ('peak' if is_peak(now, base) else 'off-peak') + ' rates'})")
+    for t in msg.get("tool_calls") or []:
+        print(f"  tool call      : {t['function']['name']}({t['function']['arguments']})")
     if msg.get("content"):
         print(f"  answer         : {msg['content'].strip()[:200]}")
-    return c
+    return c or 0.0
 
 
 def main() -> int:
+    env_base, base_from = first_env(BASE_URL_ENVS)
+    env_model, model_from = first_env(MODEL_ENVS)
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--thinking", action="store_true", help="turn thinking mode on (DeepSeek direct; default off)")
-    ap.add_argument("--model", default=MODEL, help=f"model id (default {MODEL})")
-    ap.add_argument("--base-url", default=BASE_URL, help=f"API base URL (default {BASE_URL})")
+    ap.add_argument("--base-url", default=env_base or DEFAULT_BASE_URL, help="API base URL (else LLM_BASE_URL, else %(default)s)")
+    ap.add_argument("--model", default=env_model or DEFAULT_MODEL, help="model id (else LLM_MODEL, else %(default)s)")
+    ap.add_argument("--thinking", action="store_true", help="turn DeepSeek thinking mode on (DeepSeek direct only; off by default there)")
     args = ap.parse_args()
-    base = args.base_url.rstrip("/")
+    base, model = args.base_url.rstrip("/"), args.model
 
-    key = next((os.environ[k].strip() for k in KEY_ENVS if os.environ.get(k, "").strip()), "")
+    key, key_from = first_env(KEY_ENVS)
     if not key:
-        print(f"Set {' or '.join(KEY_ENVS)} first (see docs/model.md). Nothing was sent.", file=sys.stderr)
+        print(f"Set {KEY_ENVS[0]} (or {', '.join(KEY_ENVS[1:])}) first. Nothing was sent.", file=sys.stderr)
         return 2
 
-    # DeepSeek's own switch for thinking mode. A router may not pass it on, so
-    # it is only sent to DeepSeek directly; through a router thinking stays at
-    # the model's default (on), so the token limits are higher to leave room
-    # for the reasoning before the answer.
+    # DeepSeek's own thinking switch is only sent to DeepSeek directly. Through
+    # a router or NIM the model keeps its default, so the token limits leave
+    # room for reasoning before the answer.
     direct = is_direct(base)
     thinking = {"thinking": {"type": "enabled" if args.thinking else "disabled"}} if direct else {}
     room = 0 if (direct and not args.thinking) else 2000
-    now = dt.datetime.now(dt.timezone.utc)
-    total = 0.0
-    print(f"Calling {base} with model {args.model}" + ("" if direct else " (through a router; thinking at its default)"))
+    src = lambda v, n: f"{v} (from {n})" if n else f"{v} (default)"
+    print(f"Base URL : {src(base, base_from if base == env_base.rstrip('/') else '')}")
+    print(f"Model    : {src(model, model_from if model == env_model else '')}")
+    print(f"Key      : from {key_from}")
 
-    def ask(body: dict) -> dict:
-        body = {"model": args.model, **thinking, **body}
+    now = dt.datetime.now(dt.timezone.utc)
+    total, statuses = 0.0, {}
+
+    def ask(name: str, body: dict) -> dict | str:
+        body = {"model": model, **thinking, **body}
         body["max_tokens"] += room
-        return call(key, body, base)
+        status, res = call(base, key, body)
+        statuses[name] = status
+        nonlocal total
+        total += report(name, status, res, now, base, model)
+        return res
 
     # 1. Text
-    res = ask({"max_tokens": 200, "messages": [
+    ask("1. Text", {"max_tokens": 200, "messages": [
         {"role": "user", "content": "Reply with one short sentence: what is 17 times 3?"}]})
-    total += report("1. Text", res, now, base)
 
     # 2. Tool call: the model should call get_weather; we do not answer it.
     tools = [{"type": "function", "function": {
@@ -154,23 +197,23 @@ def main() -> int:
         "description": "Get the current weather for a city.",
         "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
     }}]
-    res = ask({"max_tokens": 300, "tools": tools, "messages": [
+    res = ask("2. Tool call", {"max_tokens": 300, "tools": tools, "messages": [
         {"role": "user", "content": "What is the weather in Lisbon right now? Use the tool."}]})
-    total += report("2. Tool call", res, now, base)
-    calls = ((res.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or []
-    if not any(c["function"]["name"] == "get_weather" for c in calls):
-        print("  WARNING: the model did not call get_weather")
+    if isinstance(res, dict):
+        calls = ((res.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or []
+        if not any(c["function"]["name"] == "get_weather" for c in calls):
+            print("  WARNING: the model did not call get_weather")
 
     # 3. Image: a 64x64 red square, sent inline as base64.
     b64 = base64.b64encode(tiny_png()).decode("ascii")
-    res = ask({"max_tokens": 100, "messages": [{"role": "user", "content": [
+    ask("3. Image", {"max_tokens": 100, "messages": [{"role": "user", "content": [
         {"type": "text", "text": "What single colour fills this image? Answer in one word."},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}", "detail": "low"}},
     ]}]})
-    total += report("3. Image", res, now, base)
 
-    print(f"\nTotal estimated cost: ${total:.6f}")
-    return 0
+    print("\nSummary: " + ", ".join(f"{n} -> {s if s else 'no response'}" for n, s in statuses.items()))
+    print(f"Total estimated cost: ${total:.6f}" + ("" if PRICES.get(model) is not None else " (unknown prices not counted)"))
+    return 0 if statuses.get("1. Text") == 200 else 1
 
 
 if __name__ == "__main__":

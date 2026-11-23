@@ -111,9 +111,43 @@ read on 2026-11-23 [9], [10]:
 - **Unconfirmed:** whether OrcaRouter returns DeepSeek's `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`; without them the script bills all prompt tokens as cache misses.
 - Data goes through one more company on its way to DeepSeek. OrcaRouter offers Zero Data Retention routing [10].
 
-Smoke test through OrcaRouter: set `KREVU_MODEL_BASE_URL=https://api.orcarouter.ai/v1`,
-`KREVU_MODEL_ID=deepseek/deepseek-v4.1-flash` and the OrcaRouter key in
-`KREVU_MODEL_API_KEY` (or `KREVU_DEEPSEEK_API_KEY`).
+### OrcaRouter free tier (`orcarouter/free`)
+
+`orcarouter/free` is one endpoint over the workspace's free models, priced at $0
+and limited by request rate per account, not by balance [11]. On 2026-11-23 it
+routed to a single model, `deepseek/deepseek-v4-flash-free`: the **older V4
+Flash, text only**. So through it the image call is refused, and the model is
+not the V4.1 Flash Krevu is meant to use. Good for checking the connection, not
+for judging the model. When the allowance is used up OrcaRouter answers HTTP 402
+`free_quota_exhausted`.
+
+## Through NVIDIA NIM
+
+Base URL `https://integrate.api.nvidia.com/v1`, model
+`deepseek-ai/deepseek-v4.1-flash`, with an NVIDIA API key (build.nvidia.com,
+trial terms) [12]. **Unconfirmed:** NVIDIA's catalog lists the model, but I found
+no example request for it on that base URL; other DeepSeek models use the same
+base URL. Prices: none on file (trial credits).
+
+## Choosing the provider (smoke test)
+
+`scripts/model-smoke.py` reads three environment variables; the older names
+still work as fallbacks.
+
+| Variable | Default | Fallbacks |
+|---|---|---|
+| `LLM_BASE_URL` | `https://api.orcarouter.ai/v1` | `KREVU_MODEL_BASE_URL` |
+| `LLM_MODEL` | `orcarouter/free` | `KREVU_MODEL_ID` |
+| `LLM_API_KEY` | none | `KREVU_MODEL_API_KEY`, `KREVU_DEEPSEEK_API_KEY` |
+
+| Provider | `LLM_BASE_URL` | `LLM_MODEL` | Key from |
+|---|---|---|---|
+| OrcaRouter, free | `https://api.orcarouter.ai/v1` | `orcarouter/free` | orcarouter.ai |
+| OrcaRouter, paid | `https://api.orcarouter.ai/v1` | `deepseek/deepseek-v4.1-flash` | orcarouter.ai |
+| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | `deepseek-ai/deepseek-v4.1-flash` | build.nvidia.com |
+| DeepSeek direct | `https://api.deepseek.com` | `deepseek-flash` | platform.deepseek.com |
+
+Each provider needs its own key; switch all three variables together.
 
 ## What Krevu should use
 
@@ -133,3 +167,5 @@ Smoke test through OrcaRouter: set `KREVU_MODEL_BASE_URL=https://api.orcarouter.
 8. File Parsing: https://api-docs.deepseek.com/guides/document_parsing/
 9. OrcaRouter model card, V4 Flash (base URL, code sample, comparison): https://www.orcarouter.ai/models/deepseek/deepseek-v4-flash
 10. OrcaRouter model data, V4.1 Flash 1017: https://www.orcarouter.ai/api/public/models/deepseek/deepseek-v4.1-flash-1017
+11. OrcaRouter Free: https://www.orcarouter.ai/models/orcarouter/free
+12. NVIDIA build catalog, DeepSeek V4.1 Flash: https://build.nvidia.com/deepseek-ai/deepseek-v4.1-flash/modelcard

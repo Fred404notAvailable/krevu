@@ -279,3 +279,48 @@ def reports_dir_for(vault: Path | str, project_root: Path | str | None = None) -
     out = (root / str(rel)).resolve()
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Workspace and forbidden roots (where agents and MCP servers may work)
+# ---------------------------------------------------------------------------
+
+#: The user's project folder when the config sets none. Never inside the repo.
+DEFAULT_WORKSPACE_ROOT = "D:/krevu-projects"
+
+
+def repo_root(project_root: Path | str) -> Path:
+    """The git repo that holds *project_root* (the folder with ``.git``), or *project_root* itself."""
+    start = Path(project_root).resolve()
+    for d in (start, *start.parents):
+        if (d / ".git").exists():
+            return d
+    return start
+
+
+def workspace_root(config: dict[str, Any]) -> str:
+    """The configured workspace root (``mcp.workspace_root``), or :data:`DEFAULT_WORKSPACE_ROOT`."""
+    mcp = config.get("mcp") or {}
+    return str(mcp.get("workspace_root") or DEFAULT_WORKSPACE_ROOT)
+
+
+def forbidden_roots(config: dict[str, Any]) -> list[str]:
+    """Roots no workspace or filesystem/git server may equal, sit inside or contain.
+
+    Always the Krevu repo and the vault data folder, plus whatever
+    ``mcp.forbidden_roots`` lists, so a config can add roots but never drop those two.
+    """
+    mcp = config.get("mcp") or {}
+    roots: list[str] = [str(r) for r in (mcp.get("forbidden_roots") or [])]
+    project_root = config.get("_project_root")
+    if project_root is not None:
+        roots.append(str(repo_root(project_root)))
+        roots.append(str(config.get("_vault_dir") or vault_dir(project_root)))
+    seen: set[str] = set()
+    out: list[str] = []
+    for r in roots:
+        key = Path(r).resolve().as_posix().lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(r).resolve().as_posix())
+    return out

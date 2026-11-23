@@ -36,4 +36,27 @@ the vault data folder).
 
 ## Workspace root and forbidden roots
 
-See "Workspace and forbidden roots" below (Step 4 of Phase 0).
+The old config set `workspace_root` to `d:/UPS_workspace` and forbade
+`d:/UPS_project`, while the generated approvals report told the user to point
+the filesystem server at `d:\UPS_project`. Fixed as follows.
+
+- **Workspace root** (`mcp.workspace_root` in `vault-tools/devcrew.config.yaml`): the user's
+  project folder, where agents and the filesystem and git MCP servers may work.
+  Default `D:/krevu-projects` (`DEFAULT_WORKSPACE_ROOT` in `tools/config.py`).
+  It is a git repo (`git init`), because the git MCP server refuses a folder
+  without `.git`.
+- **Forbidden roots** (`mcp.forbidden_roots`): `D:/krevu`, `D:/krevu-vault`, and the
+  old `D:/UPS_project` and `D:/UPS_workspace`. `forbidden_roots(config)` always
+  adds the Krevu repo (the folder with `.git` above `vault-tools`) and the vault
+  data folder, so a config can add roots but never drop those two.
+- **Rule** (`validate_workspace` in `tools/mcp_config.py`, `verify_workspace_safety` in
+  `tools/mcp_loader.py`): a workspace may not be a drive root, the home folder,
+  or equal, sit inside or contain a forbidden root. Paths compare
+  case-insensitively on Windows. A rejected workspace is never created.
+- **Reports**: `write_approvals_needed_report` and `write_master_mcp_report` in
+  `tools/mcp_vet.py` take the configured workspace root and show it as the
+  filesystem server's `args`. The two stored reports in `docs/vault/reports/`
+  were corrected the same way.
+- **Tests**: `vault-tools/tests/test_workspace_safety.py` fails if a generated report or
+  MCP client config names a forbidden root as a server argument, and if a
+  workspace inside, equal to or containing a forbidden root is accepted.

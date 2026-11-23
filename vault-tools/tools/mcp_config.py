@@ -8,7 +8,7 @@ Guarantees:
 - Reads approvals from catalog.yaml strictly; never modifies catalog.yaml.
 - Re-verifies every approved server against SQLite registry records and license policy.
 - Strictly bounds filesystem and git servers to workspaceRoot.
-- Rejects forbidden roots (d:/UPS_project, DevCrew-Vault, root, home directory).
+- Rejects forbidden roots (the Krevu repo, the vault data folder, any configured root, a drive root, the home directory).
 - Uses only ${VAR} placeholders; never literal secrets.
 - Marks servers with missing env variables as enabled: false.
 - Validates output against schemas/mcp_servers.schema.json before atomic write.
@@ -37,7 +37,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from config import load_config
+from config import forbidden_roots, load_config, workspace_root
 from db import get_connection
 
 SECRET_PATTERN = re.compile(
@@ -192,12 +192,14 @@ def normalize_path(p: str | Path) -> str:
 
 
 def validate_workspace(workspace_root_raw: str, forbidden_roots_raw: list[str]) -> str:
-    """Validate workspaceRoot according to safety rules. Create if missing."""
-    ws_path = Path(workspace_root_raw).resolve()
-    if not ws_path.exists():
-        ws_path.mkdir(parents=True, exist_ok=True)
+    """Validate workspaceRoot according to safety rules. Create it if missing, but only once it passes.
 
+    Paths compare case-insensitively on Windows, where ``d:/KREVU`` and ``D:/krevu`` are one folder.
+    """
+    ws_path = Path(workspace_root_raw).resolve()
     ws_norm = normalize_path(ws_path)
+    fold = (lambda s: s.casefold()) if os.name == "nt" else (lambda s: s)
+    ws_cmp = fold(ws_norm)
 
     # Check drive root or root
     if ws_path.parent == ws_path or ws_norm in ("/", "C:/", "D:/", "c:/", "d:/"):
@@ -205,19 +207,24 @@ def validate_workspace(workspace_root_raw: str, forbidden_roots_raw: list[str]) 
 
     # Check user home
     home_norm = normalize_path(Path.home())
-    if ws_norm == home_norm:
+    if ws_cmp == fold(home_norm):
         raise ValueError(f"workspace_root cannot be the user home directory: '{ws_norm}'")
 
     # Check forbidden roots
     for f in forbidden_roots_raw:
         f_norm = normalize_path(Path(f).resolve())
+        f_cmp = fold(f_norm)
         # Refuse if ws equals f, or ws sits inside f, or f sits inside ws
-        if ws_norm == f_norm:
+        if ws_cmp == f_cmp:
             raise ValueError(f"workspace_root '{ws_norm}' matches forbidden root '{f_norm}'")
-        if ws_norm.startswith(f_norm + "/"):
+        if ws_cmp.startswith(f_cmp + "/"):
             raise ValueError(f"workspace_root '{ws_norm}' is located inside forbidden root '{f_norm}'")
-        if f_norm.startswith(ws_norm + "/"):
+        if f_cmp.startswith(ws_cmp + "/"):
             raise ValueError(f"forbidden root '{f_norm}' is located inside workspace_root '{ws_norm}'")
+
+    # Only a workspace that passed every check is created.
+    if not ws_path.exists():
+        ws_path.mkdir(parents=True, exist_ok=True)
 
     return ws_norm
 
@@ -458,10 +465,7 @@ def generate_configs_for_crew(
     schema_path = project_root / "schemas" / "mcp_servers.schema.json"
 
     mcp_cfg = config.get("mcp") or {}
-    ws_root = validate_workspace(
-        mcp_cfg.get("workspace_root", "d:/UPS_workspace"),
-        mcp_cfg.get("forbidden_roots", ["d:/UPS_project", "d:/UPS_project/DevCrew-Vault"]),
-    )
+    ws_root = validate_workspace(workspace_root(config), forbidden_roots(config))
 
     env_file_rel = mcp_cfg.get("env_file", ".env.mcp")
     env_file_path = project_root / env_file_rel

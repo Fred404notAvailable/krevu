@@ -36,7 +36,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from config import load_config
+from config import forbidden_roots, load_config, workspace_root
 from db import get_connection
 
 SECRET_PATTERN = re.compile(
@@ -87,10 +87,8 @@ class MCPSafeLoader:
         self.schema_path = self.project_root / "schemas" / "mcp_servers.schema.json"
 
         mcp_cfg = self.devcrew_cfg.get("mcp") or {}
-        self.workspace_root_cfg = mcp_cfg.get("workspace_root", "d:/UPS_workspace")
-        self.forbidden_roots_cfg = mcp_cfg.get(
-            "forbidden_roots", ["d:/UPS_project", "d:/UPS_project/DevCrew-Vault"]
-        )
+        self.workspace_root_cfg = workspace_root(self.devcrew_cfg)
+        self.forbidden_roots_cfg = forbidden_roots(self.devcrew_cfg)
         self.env_file_cfg = self.project_root / mcp_cfg.get("env_file", ".env.mcp")
         self.audit_log_path = self.project_root / mcp_cfg.get("audit_log", "logs/mcp-audit.jsonl")
 
@@ -100,7 +98,9 @@ class MCPSafeLoader:
         self.processes: dict[str, subprocess.Popen] = {}
 
     def _normalize(self, p: str | Path) -> str:
-        return str(Path(p).resolve()).replace("\\", "/")
+        """Canonical form for comparing paths: forward slashes, and case-folded on Windows."""
+        out = str(Path(p).resolve()).replace("\\", "/")
+        return out.casefold() if os.name == "nt" else out
 
     def _load_env_file(self) -> dict[str, str]:
         env_vars: dict[str, str] = {}

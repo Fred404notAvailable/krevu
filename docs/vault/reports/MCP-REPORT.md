@@ -100,5 +100,5 @@ Pairing requires **at least 2 shared tech tags** OR **1 tag from the strong-sign
 ## 7. Open Human Decisions
 
 1. **Review Pending Approvals in `MCP-APPROVALS-NEEDED.md`:** Decide which vetted servers to approve for client generation.
-2. **Filesystem Scoping:** Confirm workspace directory path (`args: ["d:\UPS_project"]`) before running filesystem tools.
+2. **Filesystem Scoping:** Confirm the workspace directory (`args: ["D:/krevu-projects"]`, the configured `mcp.workspace_root`) before running filesystem tools. _(Corrected in Phase 0: this line used to name the old vault folder, a forbidden root.)_
 3. **MPL-2.0 Decision:** Decide whether to allow MPL-2.0 in `devcrew.config.yaml` to unlock Terraform skills and MCP servers.

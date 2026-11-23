@@ -34,7 +34,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from config import load_config, reports_dir_for
+from config import DEFAULT_WORKSPACE_ROOT, load_config, reports_dir_for, workspace_root
 from db import (
     clear_mcp_links,
     get_connection,
@@ -574,14 +574,25 @@ def format_secrets_display(requires_secrets: int, flagged_secrets: list[str] | N
     return "unverified"
 
 
+def _ws_arg(workspace: str | None) -> str:
+    """The workspace root as it appears in a filesystem server's ``args`` (forward slashes)."""
+    return Path(workspace or DEFAULT_WORKSPACE_ROOT).as_posix()
+
+
 def write_approvals_needed_report(
     report_path: Path,
     selected_servers: list[dict[str, Any]],
     general_utilities: list[dict[str, Any]] | None = None,
+    workspace: str | None = None,
 ) -> None:
-    """Generate MCP-APPROVALS-NEEDED.md listing selected servers with verified pins and explicit combination risk notes."""
+    """Generate MCP-APPROVALS-NEEDED.md listing selected servers with verified pins and explicit combination risk notes.
+
+    *workspace* is the configured ``mcp.workspace_root``; the report tells the
+    user to point the filesystem server there and nowhere else.
+    """
     if general_utilities is None:
         general_utilities = []
+    ws = _ws_arg(workspace)
     all_selected = selected_servers + general_utilities
 
     lines = [
@@ -616,7 +627,8 @@ def write_approvals_needed_report(
         "",
         "3. **`filesystem` Directory Scoping:**",
         "   The filesystem server operates with `read-write` capabilities. It must be strictly bounded to the workspace directory only",
-        "   (e.g. `args: [\"d:\\UPS_project\"]`) to prevent arbitrary directory traversal.",
+        f"   (`args: [\"{ws}\"]`, the configured `mcp.workspace_root`) to prevent arbitrary directory traversal.",
+        "   Never point it at the Krevu repo or the vault data folder; the config loader refuses both.",
         "",
         "4. **Financial & Destructive Mutating Tools:**",
         "   Servers marked `read-write` (Stripe, Cloudflare, Neon, ClickHouse, Firebase, Supabase) can mutate cloud infrastructure or initiate transactions.",
@@ -694,6 +706,7 @@ def write_master_mcp_report(
     dropped_servers: list[tuple[str, str]] | None = None,
     pair_distribution: dict[int, int] | None = None,
     funnel_stats: dict[str, int] | None = None,
+    workspace: str | None = None,
 ) -> None:
     """Generate comprehensive MCP-REPORT.md with candidate funnel, evidence-based labels, and honest shortfalls."""
     if general_utilities is None:
@@ -817,7 +830,7 @@ def write_master_mcp_report(
         "## 7. Open Human Decisions",
         "",
         "1. **Review Pending Approvals in `MCP-APPROVALS-NEEDED.md`:** Decide which vetted servers to approve for client generation.",
-        "2. **Filesystem Scoping:** Confirm workspace directory path (`args: [\"d:\\UPS_project\"]`) before running filesystem tools.",
+        f"2. **Filesystem Scoping:** Confirm the workspace directory (`args: [\"{_ws_arg(workspace)}\"]`, the configured `mcp.workspace_root`) before running filesystem tools.",
         "3. **MPL-2.0 Decision:** Decide whether to allow MPL-2.0 in `devcrew.config.yaml` to unlock Terraform skills and MCP servers.",
     ])
 
@@ -1055,6 +1068,7 @@ def run_vetting(config: dict[str, Any], dry_run: bool = False) -> dict[str, Any]
             reports_dir_for(vault_dir) / "MCP-APPROVALS-NEEDED.md",
             selected_servers,
             general_utilities,
+            workspace=workspace_root(config),
         )
         write_master_mcp_report(
             reports_dir_for(vault_dir) / "MCP-REPORT.md",
@@ -1068,6 +1082,7 @@ def run_vetting(config: dict[str, Any], dry_run: bool = False) -> dict[str, Any]
             dropped_servers,
             pair_distribution,
             funnel_stats,
+            workspace=workspace_root(config),
         )
 
     conn.commit()

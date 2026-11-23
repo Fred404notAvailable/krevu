@@ -29,7 +29,9 @@
 
 3. **`filesystem` Directory Scoping:**
    The filesystem server operates with `read-write` capabilities. It must be strictly bounded to the workspace directory only
-   (e.g. `args: ["d:\UPS_project"]`) to prevent arbitrary directory traversal.
+   (`args: ["D:/krevu-projects"]`, the configured `mcp.workspace_root`) to prevent arbitrary directory traversal.
+   Never point it at the Krevu repo or the vault data folder; the config loader refuses both.
+   _(Corrected in Phase 0: this line used to name the old vault folder, a forbidden root.)_
 
 4. **Financial & Destructive Mutating Tools:**
    Servers marked `read-write` (Stripe, Cloudflare, Neon, ClickHouse, Firebase, Supabase) can mutate cloud infrastructure or initiate transactions.

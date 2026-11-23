@@ -189,10 +189,16 @@ watcher:
     - ".obsidian"
 
 mcp:
-  workspace_root: "d:/UPS_workspace"      # where agents may read/write generated projects
-  forbidden_roots:                         # filesystem/git servers must never be pointed at these or any parent
-    - "d:/UPS_project"
-    - "d:/UPS_project/DevCrew-Vault"
+  # The user's project folder: the only place agents and the filesystem/git MCP
+  # servers may read and write. Never inside the Krevu repo or the vault data folder.
+  workspace_root: "D:/krevu-projects"
+  # A workspace may not equal, sit inside or contain any of these. The Krevu repo
+  # and vault.data_dir are always added by the loader, even if removed here.
+  forbidden_roots:
+    - "D:/krevu"
+    - "D:/krevu-vault"
+    - "D:/UPS_project"          # the old vault folder (kept until Phase 0 is verified)
+    - "D:/UPS_workspace"        # the old web app folder
   env_file: ".env.mcp"                     # git-ignored; values for ${VAR} placeholders
   audit_log: "logs/mcp-audit.jsonl"
 

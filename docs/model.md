@@ -1,0 +1,110 @@
+# Model: DeepSeek V4.1 Flash
+
+Read from DeepSeek's API documentation on 2026-11-23. Each fact cites the page
+it came from (see Sources). Anything the docs did not state clearly is marked
+**unconfirmed**. Prices change; check the pricing page before relying on them.
+
+## Summary
+
+| Item | Value | Source |
+|---|---|---|
+| Model ID to send | **`deepseek-flash`** (confirmed; your note was right) | [1] |
+| Model version behind it | `DeepSeek-V4.1-Flash-1017` | [1] |
+| Legacy names | `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` are still accepted; both are served by V4.1 Flash and billed at the Flash price | [1], [3] |
+| Base URL (OpenAI format) | `https://api.deepseek.com` (Chat Completions: `POST /chat/completions`) | [1], [6] |
+| Base URL (Anthropic format) | `https://api.deepseek.com/anthropic` | [1] |
+| Context length | 1M tokens | [1] |
+| Max output | 384K tokens | [1] |
+| Thinking mode | On by default (effort `high`). Turn off with `{"thinking": {"type": "disabled"}}` (OpenAI format, in `extra_body` with the OpenAI SDK); effort with `reasoning_effort`: `low`, `high`, `max` | [2] |
+| Tool calls | Yes, OpenAI `tools` format, in thinking and non-thinking mode | [1], [4] |
+| JSON output | Yes, `response_format: {"type": "json_object"}` | [1], [5] |
+| Image input | Yes (V4.1 Flash only; V4 Pro has no vision) | [1], [3] |
+| PDF input | **Yes, but only through the Files API**: upload with `purpose` `text_recognition` or `rich_layout_recognition`, then reference the `file_id`. Not inline, not by URL | [7], [8] |
+| Concurrency limit | 2,500 | [1] |
+
+## Price per million tokens (USD)
+
+Off-peak is half of peak. Peak hours are 01:00 to 04:00 and 06:00 to 10:00 UTC,
+Monday to Friday, except Chinese public holidays; every other hour is off-peak,
+including weekends and Chinese public holidays [1].
+
+| | Peak | Off-peak |
+|---|---:|---:|
+| Input, cache hit | $0.006 | $0.003 |
+| Input, cache miss | $0.30 | $0.15 |
+| Output | $1.20 | $0.60 |
+
+Cost = tokens × price, from the `usage` object of each response:
+`prompt_cache_hit_tokens`, `prompt_cache_miss_tokens` and `completion_tokens`
+(`prompt_tokens` = hit + miss) [6]. `completion_tokens_details.reasoning_tokens`
+counts the thinking tokens [6].
+
+- **Unconfirmed:** whether `reasoning_tokens` are already inside `completion_tokens`. The reference says `safety_tokens` are "already included in completion_tokens" but does not say the same of `reasoning_tokens` [6]. The smoke script bills `completion_tokens` only, and prints `reasoning_tokens` separately.
+- **Unconfirmed:** the list of Chinese public holidays that count as off-peak. The smoke script uses the weekday and hour rule only, so on a holiday it overestimates.
+- Other per-use prices on the same page: document parsing and OCR $0.225 per 1,000 pages; Search and Fetch API $0.75 per 1,000 requests [1].
+
+## Tool calling format
+
+OpenAI Chat Completions format [4]:
+
+- Request: `tools: [{"type": "function", "function": {"name", "description", "parameters": <JSON Schema>}}]`.
+- Response: `choices[0].message.tool_calls[]`, each with `id`, `type: "function"`, `function.name` and `function.arguments` (a JSON string).
+- Reply with a message `{"role": "tool", "tool_call_id": <id>, "content": <result>}` and call again.
+- **Thinking mode with tools:** every later request must send back the `reasoning_content` of all previous assistant turns, or the API returns 400 [2].
+- **Strict mode (beta):** base URL `https://api.deepseek.com/beta` and `"strict": true` on every function; every object needs all properties `required` and `additionalProperties: false`; `minLength`, `maxLength`, `minItems` and `maxItems` are not supported [4].
+- Chat Completions cannot insert tool calls the model did not make; the Anthropic and Responses APIs can [4].
+
+## JSON output mode
+
+`response_format: {"type": "json_object"}` [5]. The prompt must contain the
+word "json" and should show an example of the shape. Set `max_tokens` high
+enough. If the output is not valid JSON the API replaces it with spaces, so
+the content can come back blank even with `finish_reason: "stop"`; handle that
+and retry [5]. For a fixed schema, strict tool calls are the documented
+alternative [4].
+
+## Image input limits
+
+From [3]:
+
+| Limit | Value |
+|---|---|
+| Formats | JPEG, PNG, GIF, WebP (detected from the content, not the name) |
+| How to send | `content` array with `{"type": "image_url", "image_url": {"url": "data:image/png;base64,..." or "https://..."}}`, or a Files API `file_id` |
+| Request body | 48 MiB |
+| One image, inline or URL | 32 MiB (URL at most 8,192 characters, downloaded within 60 s) |
+| One image, Files API | 64 MiB |
+| Images per request | 600 |
+| Total image size per request | 64 MiB without `file_id` images; up to 200 MiB with them |
+| Dimensions | 8,192 px per side; 4,096 px per side when a request has 15 or more images |
+| Tokens per image | At most 1,024 (images are resized to about 1300×1300 pixels' worth, small ones up to about 544×544) |
+| `detail` | `low` (downscaled to 512×512), `high`, `original`, `auto` (= original) |
+| Where | `user`, `system` and `tool` messages; an image in an `assistant` message returns 400 |
+
+## PDF and documents
+
+Supported, through the Files API only [7], [8]:
+
+1. `POST /files` with `purpose=text_recognition` (text only) or `rich_layout_recognition` (text and cropped figures), sent before the `file` field. The response arrives only after parsing.
+2. Reference the `file_id` in a user message of a `deepseek-flash` request.
+
+Limits: 100 MiB and 1,000 pages per file, upload within 120 s, parsing within 120 s, 20 documents and 8 MiB of text per request, 15 uploads in progress per account. Billed once per page at upload ($0.225 per 1,000 pages), then as input tokens in each chat that references it [8].
+
+- **Unconfirmed:** the exact content-block shape for a document in the OpenAI Chat Completions format. The parsing page shows the Anthropic `document` block in full; the Chat Completions example sits behind a tab I could not read as text [8].
+
+## What Krevu should use
+
+- OpenAI-format Chat Completions with `deepseek-flash`; thinking on for planning and healing, off for cheap classification.
+- Keys only from the environment: `KREVU_DEEPSEEK_API_KEY`. Never in a file.
+- Local first still holds for everything except the model call itself: prompts, code excerpts and images leave the machine when they are sent to DeepSeek.
+
+## Sources
+
+1. Models & Pricing: https://api-docs.deepseek.com/quick_start/pricing/
+2. Thinking Mode: https://api-docs.deepseek.com/guides/thinking_mode/
+3. Vision: https://api-docs.deepseek.com/guides/vision/
+4. Tool Calls: https://api-docs.deepseek.com/guides/tool_calls/
+5. JSON Output: https://api-docs.deepseek.com/guides/json_mode/
+6. Chat Completions API reference (request and `usage` fields): https://api-docs.deepseek.com/api/create-chat-completion/
+7. Files API: https://api-docs.deepseek.com/guides/files_api/
+8. File Parsing: https://api-docs.deepseek.com/guides/document_parsing/

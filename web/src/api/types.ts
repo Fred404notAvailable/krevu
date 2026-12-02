@@ -6,23 +6,38 @@
  * (session, settings, chats) are local to the web app for now.
  */
 
-import type { AgentId } from './generated/contracts.ts';
+import type { AgentId, DeveloperSubagent } from './generated/contracts.ts';
 
 export type {
-  AgentId, Project, ProjectFile, RunPhase, RunSummary, StartBlock, StartRunResult, TestResult,
+  AgentId, Attachment, DeveloperSubagent, Plan, PlanTask, Project, ProjectFile, RunPhase, RunSummary, StartBlock,
+  StartRunResult, TestResult,
 } from './generated/contracts.ts';
 
+/** The crew, in the order a run reaches them. Healing is a loop QA and the Developer run, not an agent. */
 export const AGENTS: ReadonlyArray<{ id: AgentId; label: string }> = [
+  { id: 'prompt_optimizer', label: 'Prompt optimizer' },
   { id: 'architect', label: 'Architect' },
-  { id: 'apiDev', label: 'API dev' },
-  { id: 'dbDev', label: 'DB dev' },
-  { id: 'authDev', label: 'Auth dev' },
-  { id: 'tests', label: 'Tests' },
+  { id: 'developer', label: 'Developer' },
+  { id: 'qa', label: 'QA' },
+  { id: 'security', label: 'Security' },
   { id: 'review', label: 'Review' },
+  { id: 'devops', label: 'DevOps' },
 ];
 
-export const agentLabel = (id: AgentId | 'user'): string =>
-  id === 'user' ? 'You' : AGENTS.find((a) => a.id === id)?.label ?? id;
+/** The Developer's parts, each run as a subagent. */
+export const SUBAGENTS: ReadonlyArray<{ id: DeveloperSubagent; label: string }> = [
+  { id: 'db', label: 'DB developer' },
+  { id: 'api_backend', label: 'API developer' },
+  { id: 'frontend', label: 'Frontend developer' },
+  { id: 'test_engineer', label: 'Test engineer' },
+];
+
+/** "Architect", or for the Developer the subagent's own name ("API developer"); "You" for the person. */
+export const agentLabel = (id: AgentId | 'user', subagent?: DeveloperSubagent): string => {
+  if (id === 'user') return 'You';
+  if (id === 'developer' && subagent) return SUBAGENTS.find((s) => s.id === subagent)?.label ?? 'Developer';
+  return AGENTS.find((a) => a.id === id)?.label ?? id;
+};
 
 export interface Session {
   userId: string;

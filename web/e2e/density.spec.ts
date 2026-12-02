@@ -62,7 +62,7 @@ test('the layout follows the run state, with at most 3 rims and calm type', asyn
 
   // Building: the editor follows the file being written; terminal still a bar.
   await approvePlan(page);
-  await expect(page.locator('[data-step="build"]')).toHaveAttribute('data-state', 'running');
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
   await expect(selectedTab(page, 'Editor views')).toHaveText(/Editor/);
   await expect(page.getByTestId('code-editor')).toHaveAttribute('data-path', /src\//);
   await expect(page.getByTestId('terminal-bar')).toBeVisible();
@@ -92,7 +92,7 @@ test('the layout follows the run state, with at most 3 rims and calm type', asyn
   await expect(done).toBeVisible();
   await expect(selectedTab(page, 'Editor views')).toHaveText(/Diff/);
   await expect(page.getByTestId('terminal-bar')).toContainText('5 of 5 tests passing');
-  await expect(page.getByTestId('pipeline-strip')).toContainText(/6 of 6 steps done · \d+ s/);
+  await expect(page.getByTestId('pipeline-strip')).toContainText(/7 of 7 steps done · \d+ s/);
   await expect(page.getByRole('button', { name: /^Activity/ })).toHaveAttribute('aria-expanded', 'false');
   await page.waitForTimeout(600);
   expect(await visibleRims(page)).toBeLessThanOrEqual(3);

@@ -42,13 +42,13 @@ test('2. a run from an example prompt plays the whole story', async ({ page }) =
 
   await recordHealTitles(page);
   await approvePlan(page);
-  // The three devs run in parallel: the strip shows Build running, the graph (G) shows each dev.
-  await expect(page.locator('[data-step="build"]')).toHaveAttribute('data-state', 'running');
+  // The Developer's subagents run in parallel: the strip shows Developer running, the graph (G) lists each subagent.
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('g');
   await expect(page.getByTestId('pipeline-graph')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => ['apiDev', 'dbDev', 'authDev'].map((a) => document.querySelector(`[data-agent="${a}"]`)?.getAttribute('data-state'))), { intervals: [50] })
-    .toEqual(['running', 'running', 'running']);
+  await expect.poll(() => page.evaluate(() => ['db', 'api_backend'].map((a) => document.querySelector(`[data-subagent="${a}"]`)?.getAttribute('data-state'))), { intervals: [50] })
+    .toEqual(['running', 'running']);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('pipeline-graph')).toHaveCount(0);
   await page.screenshot({ path: path.join(shots, 'workspace-mid-run-1440.png') });
@@ -62,7 +62,7 @@ test('2. a run from an example prompt plays the whole story', async ({ page }) =
   await expect(gate(page)).toContainText('Approve the changes?', { timeout: 30_000 });
   // The heal card showed both attempts before the tests passed.
   expect(await healTitles(page)).toEqual(expect.arrayContaining(['Healing, attempt 1 of 5', 'Healing, attempt 2 of 5']));
-  await expect(page.locator('[data-step="tests"]')).toHaveAttribute('data-state', 'done');
+  await expect(page.locator('[data-step="qa"]')).toHaveAttribute('data-state', 'done');
   await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
   const done = page.getByTestId('finished-card');
   await expect(done).toContainText('Done');
@@ -151,8 +151,8 @@ test('5. editing a file mid-run pauses it, records the edit, and Resume continue
   await page.getByTestId('paused-card').getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByRole('list', { name: 'Activity' }).getByText('Continuing from your edit to src/server.ts.')).toBeVisible();
   await expect(gate(page)).toContainText('Approve the changes?', { timeout: 60_000 });
-  // The API dev kept your version instead of writing src/server.ts: open its steps in the feed.
-  const collapsedApi = page.getByRole('list', { name: 'Activity' }).getByRole('button', { name: /^API dev/, expanded: false });
+  // The API developer kept your version instead of writing src/server.ts: open its steps in the feed.
+  const collapsedApi = page.getByRole('list', { name: 'Activity' }).getByRole('button', { name: /^API developer/, expanded: false });
   for (let i = 0; i < 6 && (await collapsedApi.count()) > 0; i++) await collapsedApi.first().click();
   await expect(page.getByRole('list', { name: 'Activity' }).getByText('Kept your version of src/server.ts.')).toBeVisible();
   await page.getByRole('tab', { name: 'Editor', exact: true }).click();
@@ -164,7 +164,7 @@ test('6. reload mid-run: the chat is in Recent chats, opens with its state, and 
   await ready(page, 0.6);
   await startExample(page);
   await approvePlan(page);
-  await expect(page.locator('[data-step="build"]')).toHaveAttribute('data-state', 'running');
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
   await page.reload();
   await page.goto('/chats');
   const row = page.getByTestId('chat-row').filter({ hasText: 'Build a REST API with auth' });
@@ -297,7 +297,7 @@ test('10b. 390×844: no horizontal scroll, panes usable, at most 3,000 live part
   expect(await noHorizontalScroll(page)).toBe(true);
   await page.screenshot({ path: path.join(shots, 'workspace-gate-open-390.png') });
   await approvePlan(page);
-  await expect(page.locator('[data-step="build"]')).toBeVisible();
+  await expect(page.locator('[data-step="developer"]')).toBeVisible();
   await page.getByRole('tab', { name: 'Code' }).click();
   await page.screenshot({ path: path.join(shots, 'workspace-mid-run-390.png') });
   await page.getByRole('tab', { name: 'Run' }).click();

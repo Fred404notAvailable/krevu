@@ -10,7 +10,7 @@ import type { Session, Settings } from './types.ts';
 export type * from './interfaces.ts';
 export type * from './types.ts';
 export type * from './events.ts';
-export { AGENTS, agentLabel, STATUS_WORD, MODEL_CHOICES } from './types.ts';
+export { AGENTS, SUBAGENTS, agentLabel, STATUS_WORD, MODEL_CHOICES } from './types.ts';
 
 export const ApiContext = createContext<Api | null>(null);
 

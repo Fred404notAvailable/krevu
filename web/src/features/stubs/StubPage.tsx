@@ -37,7 +37,7 @@ export function RunDetailStub() {
 }
 
 export function CrewsStub() {
-  return <StubPage empty="No custom crews yet. The default crew (Architect, API dev, DB dev, Auth dev, Tests, Review) runs every chat." />;
+  return <StubPage empty="No custom crews yet. The default crew (Prompt optimizer, Architect, Developer, QA, Security, Review, DevOps) runs every chat." />;
 }
 
 export function VaultStub() {

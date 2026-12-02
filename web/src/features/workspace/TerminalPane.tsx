@@ -13,7 +13,7 @@ import { terminalSummary } from './terminalSummary';
  * run's summary line is bone.
  */
 function Line({ l }: { l: LogLine }) {
-  const prefix = l.agent ? <span className="text-mute">[{agentLabel(l.agent)}] </span> : null;
+  const prefix = l.agent ? <span className="text-mute">[{agentLabel(l.agent, l.subagent)}] </span> : null;
   if (l.stream === 'stderr') {
     const [first, second, ...rest] = l.text.split('\n');
     return (

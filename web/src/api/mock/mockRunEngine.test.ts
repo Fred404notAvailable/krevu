@@ -44,10 +44,11 @@ describe('run simulator', () => {
     expect(api.chats.get(chat.id)?.status).toBe('needs-you');
 
     api.runs.approve(runId, v.gate!.gateId);
-    // Parallel build: the three devs are running at the same time.
+    // Parallel build: the Developer's DB and API subagents are running at the same time.
     vi.advanceTimersByTime(1200);
     v = view(runId);
-    expect([v.nodes.apiDev, v.nodes.dbDev, v.nodes.authDev]).toEqual(['running', 'running', 'running']);
+    expect(v.nodes.developer).toBe('running');
+    expect([v.subagents.db, v.subagents.api_backend]).toEqual(['running', 'running']);
 
     settle();
     v = view(runId);

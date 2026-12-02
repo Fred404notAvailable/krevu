@@ -1,9 +1,8 @@
-import type { AgentId } from '../../../api';
+import { AGENTS, SUBAGENTS, type AgentId, type DeveloperSubagent } from '../../../api';
 import type { NodeState, RunView } from '../../runs/runView';
 
-export const DEVS: AgentId[] = ['apiDev', 'dbDev', 'authDev'];
-
-export type StepId = 'architect' | 'build' | 'tests' | 'review';
+/** One step per agent, in the order a run reaches them. */
+export type StepId = AgentId;
 export type StepState = NodeState | 'healing';
 
 export interface Step {
@@ -11,35 +10,29 @@ export interface Step {
   label: string;
   state: StepState;
   word: string;
-  /** The agents behind this step (Build is the three devs). */
-  agents: AgentId[];
+  /** For the Developer: the subagents that have started, with their states. */
+  subagents: Array<{ id: DeveloperSubagent; label: string; state: NodeState }>;
 }
 
 const WORD: Record<StepState, string> = {
   waiting: 'Waiting', running: 'Running', done: 'Done', gate: 'Needs you', failed: 'Failed', healing: 'Healing',
 };
 
-/** The four steps of the strip, from the run view. */
+/** The seven steps of the strip, from the run view. QA shows Healing while the heal loop runs. */
 export function stepsFor(v: RunView | null): Step[] {
-  const n = (a: AgentId): NodeState => (v ? v.nodes[a] : 'waiting');
-  const devs = DEVS.map(n);
-  const build: NodeState = devs.includes('failed') ? 'failed'
-    : devs.includes('running') ? 'running'
-    : devs.every((s) => s === 'done') ? 'done'
-    : 'waiting';
-  const testsFailed = v?.failedNode === 'tests';
-  const tests: StepState = testsFailed ? (v?.status === 'healing' ? 'healing' : 'failed') : n('tests');
-  const steps: Array<Omit<Step, 'word'>> = [
-    { id: 'architect', label: 'Architect', state: n('architect'), agents: ['architect'] },
-    { id: 'build', label: 'Build · 3', state: build, agents: DEVS },
-    { id: 'tests', label: 'Tests', state: tests, agents: ['tests'] },
-    { id: 'review', label: 'Review', state: n('review'), agents: ['review'] },
-  ];
-  return steps.map((s) => ({ ...s, word: WORD[s.state] }));
+  return AGENTS.map(({ id, label }) => {
+    let state: StepState = v ? v.nodes[id] : 'waiting';
+    if (id === 'qa' && v?.failedNode === 'qa') state = v.status === 'healing' ? 'healing' : 'failed';
+    const subagents = id === 'developer'
+      ? SUBAGENTS.filter((s) => v?.subagents[s.id]).map((s) => ({ id: s.id, label: s.label, state: v!.subagents[s.id] as NodeState }))
+      : [];
+    const shown = id === 'developer' && subagents.length > 1 ? `${label} · ${subagents.length}` : label;
+    return { id, label: shown, state, word: WORD[state], subagents };
+  });
 }
 
-/** "6 of 6 steps done": the six agents of the crew. */
+/** "7 of 7 steps done": the seven agents of the crew. */
 export function agentsDone(v: RunView | null): { done: number; total: number } {
   const all = Object.values(v?.nodes ?? {});
-  return { done: all.filter((s) => s === 'done').length, total: all.length || 6 };
+  return { done: all.filter((s) => s === 'done').length, total: all.length || AGENTS.length };
 }

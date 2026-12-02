@@ -78,6 +78,33 @@
     },
     {
       "$ref": "#/$defs/CostUpdatedEvent"
+    },
+    {
+      "$ref": "#/$defs/SkillsSelectedEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolRequestedEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolDecidedEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolResultEvent"
+    },
+    {
+      "$ref": "#/$defs/AttachmentAddedEvent"
+    },
+    {
+      "$ref": "#/$defs/SecurityFindingsEvent"
+    },
+    {
+      "$ref": "#/$defs/ReviewVerdictEvent"
+    },
+    {
+      "$ref": "#/$defs/CommitCreatedEvent"
+    },
+    {
+      "$ref": "#/$defs/RunStoppedEvent"
     }
   ],
   "discriminator": {
@@ -110,7 +137,16 @@
         "budget.reached",
         "run.finished",
         "run.failed",
-        "cost.updated"
+        "cost.updated",
+        "skills.selected",
+        "tool.requested",
+        "tool.decided",
+        "tool.result",
+        "attachment.added",
+        "security.findings",
+        "review.verdict",
+        "commit.created",
+        "run.stopped"
       ]
     },
     "RunStartedEvent": {
@@ -215,6 +251,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "plan": {
+          "$ref": "plan.schema.json#/$defs/Plan",
+          "description": "The plan in its strict form; the Markdown is for people."
         }
       }
     },
@@ -376,6 +416,9 @@
         },
         "step": {
           "type": "string"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
         }
       }
     },
@@ -423,6 +466,9 @@
         },
         "tool": {
           "type": "string"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
         }
       }
     },
@@ -467,6 +513,9 @@
         },
         "summary": {
           "type": "string"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
         }
       }
     },
@@ -518,6 +567,9 @@
         },
         "text": {
           "type": "string"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
         }
       }
     },
@@ -581,6 +633,9 @@
               "const": "user"
             }
           ]
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
         }
       }
     },
@@ -1291,6 +1346,537 @@
         "tokens": {
           "type": "integer",
           "minimum": 0
+        },
+        "cap": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The run's cost cap in US dollars."
+        },
+        "remaining": {
+          "type": "number",
+          "description": "cap minus cost; below zero when the cap was passed."
+        }
+      }
+    },
+    "SkillsSelectedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "skills.selected"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/SkillsSelectedPayload"
+        }
+      }
+    },
+    "SkillsSelectedPayload": {
+      "type": "object",
+      "required": [
+        "skills"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SelectedSkill"
+          }
+        }
+      },
+      "description": "The Prompt Optimizer chose these vault skills for the run."
+    },
+    "ToolRequestedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tool.requested"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/ToolRequestedPayload"
+        }
+      }
+    },
+    "ToolRequestedPayload": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "agent",
+        "tool",
+        "arguments"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "agent": {
+          "$ref": "common.schema.json#/$defs/AgentId"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "$ref": "tool.schema.json#/$defs/JsonObject"
+        }
+      }
+    },
+    "ToolDecidedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tool.decided"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/ToolDecidedPayload"
+        }
+      }
+    },
+    "ToolDecidedPayload": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "decision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "decision": {
+          "enum": [
+            "allowed",
+            "denied",
+            "needs_approval"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "gateId": {
+          "$ref": "common.schema.json#/$defs/Id",
+          "description": "With needs_approval: the gate the person answers."
+        }
+      }
+    },
+    "ToolResultEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tool.result"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/ToolResultPayload"
+        }
+      }
+    },
+    "ToolResultPayload": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "ok"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "description": "What happened, in a line (the full result stays with the worker)."
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "AttachmentAddedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "attachment.added"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/AttachmentAddedPayload"
+        }
+      }
+    },
+    "AttachmentAddedPayload": {
+      "type": "object",
+      "required": [
+        "attachment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attachment": {
+          "$ref": "attachment.schema.json#/$defs/Attachment"
+        }
+      }
+    },
+    "SecurityFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "severity",
+        "title",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "SecurityFindingsEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "security.findings"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/SecurityFindingsPayload"
+        }
+      }
+    },
+    "SecurityFindingsPayload": {
+      "type": "object",
+      "required": [
+        "findings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecurityFinding"
+          }
+        }
+      },
+      "description": "The Security agent's findings; an empty list means it found nothing."
+    },
+    "ReviewComment": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "ReviewVerdictEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "review.verdict"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/ReviewVerdictPayload"
+        }
+      }
+    },
+    "ReviewVerdictPayload": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "summary",
+        "comments"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": {
+          "enum": [
+            "approve",
+            "request_changes"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReviewComment"
+          }
+        }
+      },
+      "description": "The Review agent's verdict on the change, before the person's review gate."
+    },
+    "CommitCreatedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "commit.created"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/CommitCreatedPayload"
+        }
+      }
+    },
+    "CommitCreatedPayload": {
+      "type": "object",
+      "required": [
+        "sha",
+        "message",
+        "branch",
+        "files"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,64}$"
+        },
+        "message": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "The DevOps agent committed the approved change."
+    },
+    "RunStoppedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.stopped"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunStoppedPayload"
+        }
+      }
+    },
+    "RunStoppedPayload": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "user",
+            "cost_cap"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "description": "The run was stopped: by the person, or at the cost cap."
+    },
+    "SelectedSkill": {
+      "type": "object",
+      "required": [
+        "name",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The skill's name in the vault."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the Prompt Optimizer chose it."
         }
       }
     }

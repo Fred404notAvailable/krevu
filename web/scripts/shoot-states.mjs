@@ -50,8 +50,8 @@ for (const [w, h] of [[1440, 900], [1920, 1080]]) {
   await shot('gate');
 
   await gate.getByRole('button', { name: /^Approve plan/ }).click();
-  // The Build step of the pipeline strip (or the dbDev node of the M1 pipeline column).
-  await page.waitForFunction(() => (document.querySelector('[data-step="build"]') ?? document.querySelector('[data-agent="dbDev"]'))?.getAttribute('data-state') === 'running', null, { timeout: 30000 });
+  // The Developer step of the pipeline strip (the Build step before Phase 1).
+  await page.waitForFunction(() => (document.querySelector('[data-step="developer"]') ?? document.querySelector('[data-step="build"]'))?.getAttribute('data-state') === 'running', null, { timeout: 30000 });
   await page.waitForTimeout(1200);
   await shot('building');
 

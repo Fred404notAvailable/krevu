@@ -19,8 +19,12 @@
       "minLength": 1
     },
     "AgentId": {
-      "description": "A crew member.",
-      "enum": ["architect", "apiDev", "dbDev", "authDev", "tests", "review"]
+      "description": "A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.",
+      "enum": ["prompt_optimizer", "architect", "developer", "security", "qa", "review", "devops"]
+    },
+    "DeveloperSubagent": {
+      "description": "Which part of the build a Developer task belongs to.",
+      "enum": ["db", "api_backend", "frontend", "test_engineer"]
     },
     "GateKind": {
       "description": "Where a run stops for the person: the plan, a file write, or the final review.",

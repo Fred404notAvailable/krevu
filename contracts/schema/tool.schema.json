@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/tool.schema.json",
+  "title": "ToolMessage",
+  "description": "Tool calls: the worker asks the API to run a tool (read a file, run the tests, call an MCP server); the API answers with a result, an error, or 'needs approval'. The API decides; the worker never runs a tool itself.",
+  "oneOf": [
+    { "$ref": "#/$defs/ToolRequest" },
+    { "$ref": "#/$defs/ToolResult" },
+    { "$ref": "#/$defs/ToolError" },
+    { "$ref": "#/$defs/ToolNeedsApproval" }
+  ],
+  "discriminator": { "propertyName": "type" },
+  "$defs": {
+    "JsonObject": {
+      "description": "Any JSON object.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "ToolRequest": {
+      "type": "object",
+      "required": ["contractVersion", "type", "requestId", "runId", "agent", "tool", "arguments"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
+        "type": { "const": "tool_request" },
+        "requestId": { "$ref": "common.schema.json#/$defs/Id" },
+        "runId": { "$ref": "common.schema.json#/$defs/Id" },
+        "agent": { "$ref": "common.schema.json#/$defs/AgentId" },
+        "subagent": { "$ref": "common.schema.json#/$defs/DeveloperSubagent" },
+        "tool": { "type": "string", "description": "e.g. read_file, write_file, run_tests, or server/tool for an MCP tool." },
+        "arguments": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "ToolResponse": {
+      "description": "The API's answer to one ToolRequest.",
+      "oneOf": [
+        { "$ref": "#/$defs/ToolResult" },
+        { "$ref": "#/$defs/ToolError" },
+        { "$ref": "#/$defs/ToolNeedsApproval" }
+      ],
+      "discriminator": { "propertyName": "type" }
+    },
+    "ToolResult": {
+      "type": "object",
+      "required": ["contractVersion", "type", "requestId", "runId", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
+        "type": { "const": "tool_result" },
+        "requestId": { "$ref": "common.schema.json#/$defs/Id" },
+        "runId": { "$ref": "common.schema.json#/$defs/Id" },
+        "result": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "ToolError": {
+      "type": "object",
+      "required": ["contractVersion", "type", "requestId", "runId", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
+        "type": { "const": "tool_error" },
+        "requestId": { "$ref": "common.schema.json#/$defs/Id" },
+        "runId": { "$ref": "common.schema.json#/$defs/Id" },
+        "code": { "enum": ["denied", "not_found", "invalid_arguments", "failed", "timeout"] },
+        "message": { "type": "string" }
+      }
+    },
+    "ToolNeedsApproval": {
+      "type": "object",
+      "required": ["contractVersion", "type", "requestId", "runId", "gateId", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
+        "type": { "const": "tool_needs_approval" },
+        "requestId": { "$ref": "common.schema.json#/$defs/Id" },
+        "runId": { "$ref": "common.schema.json#/$defs/Id" },
+        "gateId": { "$ref": "common.schema.json#/$defs/Id", "description": "The gate the person answers; a ResumeRun for it settles the request." },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

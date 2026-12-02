@@ -173,7 +173,7 @@ function Group({ entry, running }: { entry: Extract<FeedEntry, { kind: 'group' }
         <ParticleIcon name="chevron" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${open ? '' : '-rotate-90'}`} />
         <span className="min-w-0 flex-1">
           <span className="block text-[12px] leading-4 text-mute">
-            <span className="text-bone">{agentLabel(entry.agent)}</span> · {steps} step{steps === 1 ? '' : 's'} · <span className="font-mono text-[11px]">{when(entry.at)}</span>
+            <span className="text-bone">{agentLabel(entry.agent, entry.subagent)}</span> · {steps} step{steps === 1 ? '' : 's'} · <span className="font-mono text-[11px]">{when(entry.at)}</span>
           </span>
           {!open && <span className="block truncate text-[13px] leading-5 text-bone">{latest.text}</span>}
         </span>

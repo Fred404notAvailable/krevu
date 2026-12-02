@@ -17,6 +17,71 @@ sections record the design and the generator choices.
 | What the schema covers | Data that crosses between web, API and worker: run events, run summaries, start results, projects and files. The `useApi()` method signatures stay TypeScript (JSON Schema describes data, not methods). Sign-in, settings and chats are local to the web app today and stay hand-written until a later phase decides what the API stores | Do not invent messages nothing sends yet |
 | Unions | `oneOf` plus an annotation `"discriminator": {"propertyName": "type"}`. The annotation is an OpenAPI keyword that JSON Schema validators ignore; the Python and C# generators use it to build discriminated unions | Every language picks the member by `type`, without guessing |
 
+## The contract after Step 3
+
+Schema files: `common`, `run-event`, `run-summary`, `project`, `plan`,
+`attachment`, `command`, `tool`.
+
+**The crew.** `AgentId` is `prompt_optimizer`, `architect`, `developer`,
+`security`, `qa`, `review`, `devops`. `DeveloperSubagent` is `db`,
+`api_backend`, `frontend`, `test_engineer`. `agent.started`, `agent.progress`,
+`agent.finished`, `log.line` and `file.changed` carry an optional `subagent`.
+Healing is a loop (QA reruns, the Developer patches), not an agent.
+
+| Before | Now | In the simulated run |
+|---|---|---|
+| (none) | Prompt optimizer | Reads the prompt first, picks vault skills |
+| Architect | Architect | Unchanged |
+| API dev | Developer · `api_backend` ("API developer") | Writes auth and routes; patches during healing |
+| DB dev | Developer · `db` ("DB developer") | Writes the schema, in parallel with the API developer |
+| Auth dev | removed | Its file (`auth.ts`) is the API developer's |
+| Tests (writing) | Developer · `test_engineer` ("Test engineer") | Writes the tests |
+| Tests (running) | QA | Runs the tests; shows Healing while the heal loop runs |
+| (none) | Security | Checks the change after the tests pass |
+| Review | Review | Unchanged |
+| (none) | DevOps | Commits after you approve the review |
+
+The screens show the seven agents in run order (Prompt optimizer, Architect,
+Developer, QA, Security, Review, DevOps); the schema keeps the order given in
+the Phase 1 prompt. Events saved by older versions, with the old agent names,
+are mapped to the new ones when the mock loads them.
+
+**The plan.** `Plan` has `summary`, `risks[]` and `tasks[]`; each `PlanTask`
+has `id`, `title`, `description`, `subagent`, `files_allowed[]`,
+`depends_on[]` and `acceptance[]`. `plan.proposed` carries it as an optional
+`plan` next to the Markdown. One rule JSON Schema cannot express is checked in
+code: task IDs are unique, `depends_on` names existing tasks without cycles,
+and no two tasks that can run in parallel (neither depends on the other,
+directly or not) list the same file. Code: `web/src/api/planRules.ts`,
+`krevu_worker.plan_rules`, `Krevu.Contracts.PlanRules`.
+
+**New events (9):** `skills.selected`, `tool.requested`, `tool.decided`
+(`allowed`, `denied`, `needs_approval`), `tool.result`, `attachment.added`,
+`security.findings`, `review.verdict`, `commit.created`, `run.stopped`
+(`user` or `cost_cap`). `cost.updated` gains optional `cap` and `remaining`.
+
+**Commands from the API to the worker** (`WorkerCommand`, a union on `type`):
+`start_run` (run ID, prompt, attachments, a `ProjectRef` with a project ID and
+an optional revision, never a raw path, and settings: `max_heal_attempts`,
+absent means 5, and `cost_cap`), `resume_run` (run ID, gate ID, decision
+`approve`, `edit` or `reject`, an optional `edited_plan` and `comment`) and
+`stop_run`.
+
+**Tool calls** (`ToolMessage`): the worker sends `tool_request` (run ID,
+agent, optional subagent, tool name, arguments); the API answers with one of
+`tool_result`, `tool_error` (`denied`, `not_found`, `invalid_arguments`,
+`failed`, `timeout`) or `tool_needs_approval` (with the gate the person
+answers). Transport is left to Phase 2.
+
+**Decisions taken in Step 3**
+
+| Decision | Choice | Why |
+|---|---|---|
+| Field names | Existing messages keep camelCase (`runId`, `estimatedCost`). New concepts use the names the Phase 1 prompt gives, which are snake_case (`files_allowed`, `depends_on`, `max_heal_attempts`, `cost_cap`), and their other fields follow suit. The envelope (`contractVersion`, `type`, `runId`) is the same on every message, so a reader always checks the same keys | Follow the prompt's names exactly without renaming today's fields. **Needs your decision:** pick one case for the whole contract before Phase 2 builds on it |
+| Stopping | `run.stopped` is the new event that says a run was stopped and why. `run.failed` with reason `stopped` stays, so screens built on it keep working | "Keep the existing ones working" |
+| Tool results in events | `tool.result` carries `ok`, a one-line `summary` and an `error`, not the full result; the full result is in the worker's `tool_result` message | Events go to the screens and are stored; a file's whole content does not belong in every event |
+| Tool responses | Three message types (`tool_result`, `tool_error`, `tool_needs_approval`) in a union on `type`, rather than one message with a `status` field | The wire rule: unions use `type` |
+
 ## Before Phase 1 (read from the code)
 
 Read from `web/src/api/` on 2026-12-02: `events.ts` (the `RunEvent` union),

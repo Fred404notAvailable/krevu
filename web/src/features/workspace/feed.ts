@@ -1,17 +1,18 @@
-import type { AgentId, ChatMessage } from '../../api';
+import type { AgentId, ChatMessage, DeveloperSubagent } from '../../api';
 import type { ActivityItem } from '../runs/runView';
 
 export type FeedEntry =
   | { kind: 'user'; key: string; at: number; text: string }
   | { kind: 'system'; key: string; at: number; text: string }
-  | { kind: 'group'; key: string; at: number; agent: AgentId; items: ActivityItem[] };
+  | { kind: 'group'; key: string; at: number; agent: AgentId; subagent?: DeveloperSubagent; items: ActivityItem[] };
 
 /**
  * The activity feed, grouped (density brief, step 7):
  * - your messages stay as bubbles;
  * - crew and system lines ("Run started.", "Plan ready for your review.") are quiet one-liners;
- * - agent steps between two such lines are grouped by agent, in the order each agent first appears,
- *   so the three devs building in parallel read as three groups, not as a stream of interleaved lines.
+ * - agent steps between two such lines are grouped by agent (and, for the Developer, by subagent),
+ *   in the order each first appears, so subagents building in parallel read as separate groups,
+ *   not as a stream of interleaved lines.
  */
 export function buildFeed(messages: ReadonlyArray<ChatMessage>, activity: ReadonlyArray<ActivityItem>, only: AgentId | null = null): FeedEntry[] {
   type Raw = { at: number; order: number; msg?: ChatMessage; act?: ActivityItem };
@@ -21,7 +22,7 @@ export function buildFeed(messages: ReadonlyArray<ChatMessage>, activity: Readon
   ].sort((x, y) => x.at - y.at || x.order - y.order);
 
   const out: FeedEntry[] = [];
-  let segment = new Map<AgentId, Extract<FeedEntry, { kind: 'group' }>>();
+  let segment = new Map<string, Extract<FeedEntry, { kind: 'group' }>>();
   const cut = () => { segment = new Map(); };
 
   for (const r of raw) {
@@ -43,11 +44,12 @@ export function buildFeed(messages: ReadonlyArray<ChatMessage>, activity: Readon
       continue;
     }
     if (only && a.agent !== only) continue;
-    const g = segment.get(a.agent);
+    const who = `${a.agent}/${a.subagent ?? ''}`;
+    const g = segment.get(who);
     if (g) { g.items.push(a); g.at = a.at; }
     else {
-      const ng: Extract<FeedEntry, { kind: 'group' }> = { kind: 'group', key: `g${a.id}`, at: a.at, agent: a.agent, items: [a] };
-      segment.set(a.agent, ng);
+      const ng: Extract<FeedEntry, { kind: 'group' }> = { kind: 'group', key: `g${a.id}`, at: a.at, agent: a.agent, subagent: a.subagent, items: [a] };
+      segment.set(who, ng);
       out.push(ng);
     }
   }

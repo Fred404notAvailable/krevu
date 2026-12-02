@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AGENTS, type AgentId } from '../../../api';
+import { AGENTS, SUBAGENTS, type AgentId } from '../../../api';
 import { ParticleIcon, ParticleSurface } from '../../../particles/ParticleSurface';
 import type { Polyline } from '../../../particles/surfaceShapes';
 import type { NodeState, RunView } from '../../runs/runView';
 import { STATE_WORD } from '../constants';
 import { useWorkspace } from '../store';
 
-/** Columns, left to right: Architect → the three devs in parallel → Tests → Review. */
-const COLS: AgentId[][] = [['architect'], ['apiDev', 'dbDev', 'authDev'], ['tests'], ['review']];
-const EDGES: Array<[AgentId, AgentId]> = [
-  ['architect', 'apiDev'], ['architect', 'dbDev'], ['architect', 'authDev'],
-  ['apiDev', 'tests'], ['dbDev', 'tests'], ['authDev', 'tests'], ['tests', 'review'],
-];
+/**
+ * Columns, left to right, one per agent in the order a run reaches them. The
+ * Developer's subagents, which run in parallel, are listed under its node.
+ */
+const COLS: AgentId[][] = AGENTS.map((a) => [a.id]);
+const EDGES: Array<[AgentId, AgentId]> = AGENTS.slice(1).map((a, i) => [AGENTS[i].id, a.id]);
 const NODE = 36;
 const ROW = 96;
 
@@ -111,6 +111,15 @@ export function PipelineGraph({ view, onSelect, onClose }: { view: RunView | nul
                     <span className="text-[12px] leading-4 text-bone">{label}</span>
                     <span className="text-[12px] leading-4 text-mute">{word}</span>
                   </button>
+                  {id === 'developer' && view && (
+                    <ul className="m-0 mt-1 list-none p-0 text-center" aria-label="Developer subagents">
+                      {SUBAGENTS.filter((s) => view.subagents[s.id]).map((s) => (
+                        <li key={s.id} data-subagent={s.id} data-state={view.subagents[s.id]} className="text-[11px] leading-4 text-mute">
+                          {s.label}: {STATE_WORD[view.subagents[s.id] ?? 'waiting']}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               );
             })}

@@ -1,9 +1,11 @@
 /**
  * mockRunEngine.ts — a deterministic simulator of one Krevu run.
  *
- * Plays the lifecycle from the UX plan: plan → approve gate → build (API dev,
- * DB dev and Auth dev in parallel) → tests → one failing test → heal (2
- * attempts) → pass → review gate → finished. Every change goes out as a
+ * Plays the lifecycle from the UX plan with the crew from the contract:
+ * Prompt optimizer → Architect's plan → approve gate → Developer builds (DB and
+ * API developers in parallel, then the Test engineer) → QA runs the tests → one
+ * failing test → heal (2 attempts) → pass → Security checks → review gate →
+ * DevOps commits → finished. Every change goes out as a
  * RunEvent. The engine's position (phase + step) is saved after every step, so
  * a reload continues the run where it was.
  *
@@ -13,10 +15,11 @@
  */
 
 import { CONTRACT_VERSION, type GateKind, type RunEvent } from '../events.ts';
-import type { AgentId, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
+import { agentLabel } from '../types.ts';
+import type { AgentId, DeveloperSubagent, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
-  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN_FILES, TEST_NAMES,
+  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, TEST_NAMES,
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
@@ -30,9 +33,20 @@ const iso = (ms: number): string => new Date(ms).toISOString();
  */
 function upgradeEvent(e: RunEvent): RunEvent {
   const old = e as unknown as { at: unknown; contractVersion?: unknown };
-  if (typeof old.at === 'string' && old.contractVersion === CONTRACT_VERSION) return e;
-  return { ...e, contractVersion: CONTRACT_VERSION, at: typeof old.at === 'number' ? iso(old.at) : String(old.at) } as RunEvent;
+  const fresh = typeof old.at === 'string' && old.contractVersion === CONTRACT_VERSION;
+  const up = (fresh ? e : { ...e, contractVersion: CONTRACT_VERSION, at: typeof old.at === 'number' ? iso(old.at) : String(old.at) }) as RunEvent;
+  const payload = up.payload as { agent?: string; subagent?: DeveloperSubagent };
+  const renamed = payload.agent ? OLD_AGENTS[payload.agent] : undefined;
+  return renamed ? ({ ...up, payload: { ...payload, ...renamed } } as RunEvent) : up;
 }
+
+/** The crew before Phase 1, and who does that work now. */
+const OLD_AGENTS: Record<string, { agent: AgentId; subagent?: DeveloperSubagent }> = {
+  apiDev: { agent: 'developer', subagent: 'api_backend' },
+  dbDev: { agent: 'developer', subagent: 'db' },
+  authDev: { agent: 'developer', subagent: 'api_backend' },
+  tests: { agent: 'qa' },
+};
 
 export const MAX_HEAL = 5;
 
@@ -223,6 +237,9 @@ export class MockRunEngine {
       this.go(s, 'building', s.pc);
     } else {
       this.emit(s, 'agent.finished', { agent: 'review', summary: 'You approved the changes.' });
+      this.emit(s, 'agent.started', { agent: 'devops', step: 'Committing the change' });
+      this.emit(s, 'agent.progress', { agent: 'devops', message: `Committed ${Object.keys(s.files).length} files to the run branch`, tool: 'git commit' });
+      this.emit(s, 'agent.finished', { agent: 'devops', summary: 'Change committed.' });
       this.finish(s);
       return;
     }
@@ -243,7 +260,7 @@ export class MockRunEngine {
       this.next(runId, 400);
     } else if (g.kind === 'write' && g.path) {
       s.skippedWrites.push(g.path);
-      this.emit(s, 'agent.progress', { agent: BUILD_WRITES[writeKey(g.path)]?.agent ?? 'apiDev', message: `Skipped writing ${g.path}, as you asked.` });
+      this.emit(s, 'agent.progress', { agent: 'developer', subagent: BUILD_WRITES[writeKey(g.path)]?.subagent ?? 'api_backend', message: `Skipped writing ${g.path}, as you asked.` });
       this.go(s, 'building', s.pc + 1);
       this.next(runId, 400);
     } else {
@@ -300,7 +317,7 @@ export class MockRunEngine {
     s.healAttempt = 0;
     s.fixPending = 'hint';
     s.hint = hint;
-    this.emit(s, 'agent.progress', { agent: 'tests', message: `Retrying with your hint: "${hint}"` });
+    this.emit(s, 'agent.progress', { agent: 'qa', message: `Retrying with your hint: "${hint}"` });
     this.go(s, 'healing');
     this.next(runId, 300);
   }
@@ -352,12 +369,22 @@ export class MockRunEngine {
   private steps(s: EngineState): Step[] {
     const slow = this.dev().slowMode;
     const st = (ms: number, run: () => void): Step => ({ ms: ms * (slow ? 3 : 1), run });
-    const prog = (agent: AgentId, message: string, tool?: string) => this.emit(s, 'agent.progress', { agent, message, tool });
-    const log = (text: string, agent?: AgentId, stream: 'stdout' | 'stderr' | 'system' = 'stdout') => this.emit(s, 'log.line', { agent, stream, text });
+    const prog = (agent: AgentId, message: string, tool?: string, subagent?: DeveloperSubagent) => this.emit(s, 'agent.progress', { agent, subagent, message, tool });
+    const log = (text: string, agent?: AgentId, stream: 'stdout' | 'stderr' | 'system' = 'stdout', subagent?: DeveloperSubagent) => this.emit(s, 'log.line', { agent, subagent, stream, text });
+    const dev = (subagent: DeveloperSubagent, step: string) => this.emit(s, 'agent.started', { agent: 'developer', subagent, step });
+    const devDone = (subagent: DeveloperSubagent, summary: string) => this.emit(s, 'agent.finished', { agent: 'developer', subagent, summary });
 
     switch (s.phase) {
       case 'planning':
         return [
+          ...(s.planVersion === 1 ? [
+            st(500, () => this.emit(s, 'agent.started', { agent: 'prompt_optimizer', step: 'Reading your prompt' })),
+            st(900, () => {
+              prog('prompt_optimizer', 'Matched the prompt to skills in the vault', 'vault.search');
+              this.cost(s, 0.01, 1200);
+              this.emit(s, 'agent.finished', { agent: 'prompt_optimizer', summary: 'Prompt ready for the Architect.' });
+            }),
+          ] : []),
           st(600, () => {
             this.emit(s, 'agent.started', { agent: 'architect', step: s.planVersion > 1 ? 'Revising the plan' : 'Reading the project' });
             log(`$ krevu plan ${s.planVersion > 1 ? '--revise ' : ''}"${s.prompt}"`, 'architect', 'system');
@@ -367,7 +394,7 @@ export class MockRunEngine {
           st(1200, () => {
             const reason = s.rejects ? this.lastRejectReason(s) : undefined;
             const md = planMarkdown(s.prompt, s.planVersion, this.d.settings().costCap + s.extraCap, reason);
-            this.emit(s, 'plan.proposed', { version: s.planVersion, markdown: md, estimatedCost: ESTIMATED_COST, files: PLAN_FILES });
+            this.emit(s, 'plan.proposed', { version: s.planVersion, markdown: md, estimatedCost: ESTIMATED_COST, files: PLAN_FILES, plan: PLAN });
             this.emit(s, 'agent.finished', { agent: 'architect', summary: `Plan version ${s.planVersion} is ready.` });
             this.cost(s, 0.04, 5200);
             this.say(s, s.planVersion > 1 ? 'Revised plan ready for your review.' : 'Plan ready for your review.');
@@ -379,31 +406,29 @@ export class MockRunEngine {
           const w = BUILD_WRITES[key];
           if (s.skippedWrites.includes(w.path)) return;
           if (this.d.settings().approvals.gateBeforeWrite && !s.approvedWrites.includes(w.path)) {
-            this.openGate(s, 'write', `Write ${w.path}?`, `${agentName(w.agent)} wants to ${w.before === null ? 'create' : 'change'} ${w.path}.`, 0.02, w.path);
+            this.openGate(s, 'write', `Write ${w.path}?`, `${agentLabel(w.agent, w.subagent)} wants to ${w.before === null ? 'create' : 'change'} ${w.path}.`, 0.02, w.path);
             return;
           }
-          if (s.editedPaths.includes(w.path)) { prog(w.agent, `Kept your version of ${w.path}.`); return; }
-          this.writeFile(s, w.agent, w.path, w.after);
-          prog(w.agent, w.before === null ? `Created ${w.path}` : `Changed ${w.path}`, w.tool);
+          if (s.editedPaths.includes(w.path)) { prog(w.agent, `Kept your version of ${w.path}.`, undefined, w.subagent); return; }
+          this.writeFile(s, w.agent, w.path, w.after, w.subagent);
+          prog(w.agent, w.before === null ? `Created ${w.path}` : `Changed ${w.path}`, w.tool, w.subagent);
           this.cost(s, 0.03, 3900);
         };
         return [
           st(700, () => {
-            this.emit(s, 'agent.started', { agent: 'apiDev', step: 'Writing the routes' });
-            this.emit(s, 'agent.started', { agent: 'dbDev', step: 'Writing the schema' });
-            this.emit(s, 'agent.started', { agent: 'authDev', step: 'Writing the JWT check' });
-            log('$ krevu build --parallel 3', undefined, 'system');
+            dev('api_backend', 'Writing the auth and the routes');
+            dev('db', 'Writing the schema');
+            log('$ krevu build --parallel 2', undefined, 'system');
           }),
           st(1400, write('db')),
           st(1200, write('users')),
           st(1300, write('auth')),
-          st(1100, () => { prog('dbDev', 'Ran the migration in the sandbox', 'sandbox_exec npm run migrate'); log('migrate: created table users (id, email, password_hash)', 'dbDev'); this.cost(s, 0.02, 1800); }),
+          st(1100, () => { prog('developer', 'Ran the migration in the sandbox', 'sandbox_exec npm run migrate', 'db'); log('migrate: created table users (id, email, password_hash)', 'developer', 'stdout', 'db'); this.cost(s, 0.02, 1800); }),
           st(1200, write('server')),
-          st(800, () => this.emit(s, 'agent.finished', { agent: 'dbDev', summary: 'Schema and queries written.' })),
-          st(1200, () => { prog('authDev', 'Set tokens to expire after 15 minutes'); log('auth: signToken expiresIn=15m', 'authDev'); this.cost(s, 0.02, 2200); }),
-          st(800, () => this.emit(s, 'agent.finished', { agent: 'authDev', summary: 'JWT middleware written.' })),
+          st(800, () => devDone('db', 'Schema and queries written.')),
+          st(1200, () => { prog('developer', 'Set tokens to expire after 15 minutes', undefined, 'api_backend'); log('auth: signToken expiresIn=15m', 'developer', 'stdout', 'api_backend'); this.cost(s, 0.02, 2200); }),
           st(900, () => {
-            this.emit(s, 'agent.finished', { agent: 'apiDev', summary: 'Routes written and wired in.' });
+            devDone('api_backend', 'Auth and routes written and wired in.');
             this.go(s, 'testing', -1);
           }),
         ];
@@ -411,13 +436,18 @@ export class MockRunEngine {
       case 'testing':
         return [
           st(700, () => {
-            this.emit(s, 'agent.started', { agent: 'tests', step: s.healAttempt || s.fixPending ? 'Running the tests again' : 'Writing and running the tests' });
-            if (!s.files['tests/users.test.ts']) { this.writeFile(s, 'tests', 'tests/users.test.ts', BUILD_WRITES.tests.after); prog('tests', 'Created tests/users.test.ts', BUILD_WRITES.tests.tool); }
+            if (!s.files['tests/users.test.ts']) {
+              dev('test_engineer', 'Writing the tests');
+              this.writeFile(s, 'developer', 'tests/users.test.ts', BUILD_WRITES.tests.after, 'test_engineer');
+              prog('developer', 'Created tests/users.test.ts', BUILD_WRITES.tests.tool, 'test_engineer');
+              devDone('test_engineer', '5 tests written.');
+            }
+            this.emit(s, 'agent.started', { agent: 'qa', step: s.healAttempt || s.fixPending ? 'Running the tests again' : 'Running the tests' });
             this.emit(s, 'tests.started', { tests: TEST_NAMES });
-            log('$ npm test', 'tests', 'system');
+            log('$ npm test', 'qa', 'system');
           }),
           st(1600, () => {
-            for (const t of TEST_NAMES.filter((n) => n !== FAILING_TEST.name)) log(`  ✓ ${t}`, 'tests');
+            for (const t of TEST_NAMES.filter((n) => n !== FAILING_TEST.name)) log(`  ✓ ${t}`, 'qa');
             this.cost(s, 0.01, 900);
             this.retestOutcome(s, 0);
           }),
@@ -430,13 +460,13 @@ export class MockRunEngine {
             const exhaust = this.dev().healingExhausted && s.fixPending !== 'hint';
             const after = s.fixPending === 'hint' || (!exhaust && s.healAttempt >= 2) ? USERS_V3 : USERS_V2;
             const diff = unifiedDiff(HEAL_PATH, before, after);
-            if (before !== after) this.writeFile(s, 'tests', HEAL_PATH, after);
+            if (before !== after) this.writeFile(s, 'developer', HEAL_PATH, after, 'api_backend');
             this.emit(s, 'heal.attempt', { attempt: s.healAttempt, max: MAX_HEAL, path: HEAL_PATH, diff, hint: s.fixPending === 'hint' ? s.hint : undefined });
-            prog('tests', `Patched ${HEAL_PATH} (attempt ${s.healAttempt} of ${MAX_HEAL})`, `edit_file ${HEAL_PATH}`);
+            prog('developer', `Patched ${HEAL_PATH} (attempt ${s.healAttempt} of ${MAX_HEAL})`, `edit_file ${HEAL_PATH}`, 'api_backend');
             this.cost(s, 0.03, 3100);
           }),
           st(1300, () => {
-            log(`$ npm test -- users.delete   # attempt ${s.healAttempt} of ${MAX_HEAL}`, 'tests', 'system');
+            log(`$ npm test -- users.delete   # attempt ${s.healAttempt} of ${MAX_HEAL}`, 'qa', 'system');
             this.retestOutcome(s, s.healAttempt);
           }),
         ];
@@ -453,17 +483,20 @@ export class MockRunEngine {
       name, status: failing && name === FAILING_TEST.name ? 'fail' : 'pass', ms: name.length * 3,
     }));
     if (passes) {
-      this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `  ✓ ${FAILING_TEST.name}` });
-      this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `Tests: ${TEST_NAMES.length} passed, ${TEST_NAMES.length} total` });
+      this.emit(s, 'log.line', { agent: 'qa', stream: 'stdout', text: `  ✓ ${FAILING_TEST.name}` });
+      this.emit(s, 'log.line', { agent: 'qa', stream: 'stdout', text: `Tests: ${TEST_NAMES.length} passed, ${TEST_NAMES.length} total` });
       this.emit(s, 'tests.passed', { results: results(false) });
-      this.emit(s, 'agent.finished', { agent: 'tests', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
+      this.emit(s, 'agent.finished', { agent: 'qa', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
+      this.emit(s, 'agent.started', { agent: 'security', step: 'Checking the change' });
+      this.emit(s, 'agent.progress', { agent: 'security', message: `Checked ${Object.keys(s.files).length} changed files for secrets, injection and auth gaps`, tool: 'security.scan' });
+      this.emit(s, 'agent.finished', { agent: 'security', summary: 'No security issues found.' });
       s.fixPending = null;
       this.say(s, attempt ? `Tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'Tests pass.');
       this.openReview(s);
       return;
     }
-    this.emit(s, 'log.line', { agent: 'tests', stream: 'stderr', text: `  ✗ ${FAILING_TEST.name}\n${FAILING_TEST.quote}` });
-    this.emit(s, 'log.line', { agent: 'tests', stream: 'stdout', text: `Tests: 1 failed, ${TEST_NAMES.length - 1} passed, ${TEST_NAMES.length} total` });
+    this.emit(s, 'log.line', { agent: 'qa', stream: 'stderr', text: `  ✗ ${FAILING_TEST.name}\n${FAILING_TEST.quote}` });
+    this.emit(s, 'log.line', { agent: 'qa', stream: 'stdout', text: `Tests: 1 failed, ${TEST_NAMES.length - 1} passed, ${TEST_NAMES.length} total` });
     this.emit(s, 'tests.failed', { failed: FAILING_TEST, results: results(true) });
     if (attempt >= MAX_HEAL) {
       this.emit(s, 'heal.exhausted', { attempts: attempt, path: HEAL_PATH, lastDiff: unifiedDiff(HEAL_PATH, USERS_V1, s.files[HEAL_PATH] ?? USERS_V1) });
@@ -512,17 +545,17 @@ export class MockRunEngine {
     this.emit(s, 'gate.opened', { gateId: id, kind, title, detail, estimatedCost, path });
   }
 
-  private writeFile(s: EngineState, agent: AgentId, path: string, after: string) {
+  private writeFile(s: EngineState, agent: AgentId, path: string, after: string, subagent?: DeveloperSubagent) {
     const before = s.files[path] ?? this.d.baseFile(s.projectId, path);
     s.files[path] = after;
-    this.emit(s, 'file.changed', { path, before, after, agent });
+    this.emit(s, 'file.changed', { path, before, after, agent, subagent });
   }
 
   private cost(s: EngineState, usd: number, tokens: number) {
     s.cost = Math.round((s.cost + usd) * 100) / 100;
     s.tokens += tokens;
-    this.emit(s, 'cost.updated', { cost: s.cost, tokens: s.tokens });
     const cap = this.d.settings().costCap + s.extraCap;
+    this.emit(s, 'cost.updated', { cost: s.cost, tokens: s.tokens, cap, remaining: Math.round((cap - s.cost) * 100) / 100 });
     if (s.cost >= cap && !s.paused) {
       this.emit(s, 'budget.reached', { cost: s.cost, cap });
       s.pauseRequested = null;
@@ -616,8 +649,4 @@ export class MockRunEngine {
 
 function writeKey(path: string): string {
   return Object.keys(BUILD_WRITES).find((k) => BUILD_WRITES[k].path === path) ?? 'users';
-}
-
-function agentName(a: AgentId): string {
-  return { architect: 'The Architect', apiDev: 'API dev', dbDev: 'DB dev', authDev: 'Auth dev', tests: 'Tests', review: 'Review' }[a];
 }

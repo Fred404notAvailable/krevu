@@ -4,7 +4,7 @@
  * Deterministic: the same prompt always produces the same run.
  */
 
-import type { AgentId, ProjectFile } from '../types.ts';
+import type { AgentId, DeveloperSubagent, Plan, ProjectFile } from '../types.ts';
 
 export const DEMO_PROJECT = { name: 'krevu-demo', folder: '~/code/krevu-demo', branch: 'main' };
 
@@ -120,7 +120,7 @@ const USERS_TAIL = `  if (target.id !== req.user?.id) return res.status(403).jso
 });
 `;
 
-/** As the API dev first writes it: reads target.id before checking the user exists. */
+/** As the API developer first writes it: reads target.id before checking the user exists. */
 export const USERS_V1 = USERS_HEAD + USERS_TAIL;
 /** Heal attempt 1: guards the wrong thing (the session, not the target). */
 export const USERS_V2 = USERS_HEAD + `  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n` + USERS_TAIL;
@@ -164,9 +164,10 @@ export const FAILING_TEST = {
 
 export const HEAL_PATH = 'src/users.ts';
 
-/** What each build step writes. Order is the order the three devs finish, interleaved. */
+/** What each build step writes. Order is the order the Developer's subagents finish, interleaved. */
 export interface BuildWrite {
   agent: AgentId;
+  subagent?: DeveloperSubagent;
   path: string;
   before: string | null;
   after: string;
@@ -174,16 +175,36 @@ export interface BuildWrite {
 }
 
 export const BUILD_WRITES: Record<string, BuildWrite> = {
-  db: { agent: 'dbDev', path: 'src/db.ts', before: null, after: DB, tool: 'write_file src/db.ts' },
-  users: { agent: 'apiDev', path: 'src/users.ts', before: null, after: USERS_V1, tool: 'write_file src/users.ts' },
-  auth: { agent: 'authDev', path: 'src/auth.ts', before: null, after: AUTH, tool: 'write_file src/auth.ts' },
-  server: { agent: 'apiDev', path: 'src/server.ts', before: SERVER_BEFORE, after: SERVER_AFTER, tool: 'edit_file src/server.ts' },
-  tests: { agent: 'tests', path: 'tests/users.test.ts', before: null, after: TESTS_FILE, tool: 'write_file tests/users.test.ts' },
+  db: { agent: 'developer', subagent: 'db', path: 'src/db.ts', before: null, after: DB, tool: 'write_file src/db.ts' },
+  users: { agent: 'developer', subagent: 'api_backend', path: 'src/users.ts', before: null, after: USERS_V1, tool: 'write_file src/users.ts' },
+  auth: { agent: 'developer', subagent: 'api_backend', path: 'src/auth.ts', before: null, after: AUTH, tool: 'write_file src/auth.ts' },
+  server: { agent: 'developer', subagent: 'api_backend', path: 'src/server.ts', before: SERVER_BEFORE, after: SERVER_AFTER, tool: 'edit_file src/server.ts' },
+  tests: { agent: 'developer', subagent: 'test_engineer', path: 'tests/users.test.ts', before: null, after: TESTS_FILE, tool: 'write_file tests/users.test.ts' },
 };
 
 export const PLAN_FILES = ['src/server.ts', 'src/db.ts', 'src/auth.ts', 'src/users.ts', 'tests/users.test.ts'];
 
 export const ESTIMATED_COST = 0.38;
+
+/**
+ * The same plan in its strict form (contracts/schema/plan.schema.json). The DB
+ * and auth tasks run in parallel; their files do not overlap.
+ */
+export const PLAN: Plan = {
+  summary: 'A users API guarded by JWT auth, on a Postgres users table, with tests.',
+  risks: ['Deleting a user who does not exist must answer 404, not crash.', 'Tokens are signed with a development secret until JWT_SECRET is set.'],
+  tasks: [
+    { id: 'db', title: 'Users table and queries', description: 'A Postgres pool and two queries: find a user, delete a user row.',
+      subagent: 'db', files_allowed: ['src/db.ts'], depends_on: [], acceptance: ['findUser returns undefined for an unknown id'] },
+    { id: 'auth', title: 'JWT middleware', description: 'requireAuth checks the bearer token; signToken issues one for 15 minutes.',
+      subagent: 'api_backend', files_allowed: ['src/auth.ts'], depends_on: [], acceptance: ['A missing token gets 401'] },
+    { id: 'routes', title: 'Users routes', description: 'GET and DELETE /users/:id behind requireAuth, wired into the server.',
+      subagent: 'api_backend', files_allowed: ['src/users.ts', 'src/server.ts'], depends_on: ['db', 'auth'],
+      acceptance: ['DELETE /users/:id answers 404 for an unknown user', 'Users can only delete themselves'] },
+    { id: 'tests', title: 'Tests for users and auth', description: 'Five tests covering sign-in, reading and deleting users.',
+      subagent: 'test_engineer', files_allowed: ['tests/users.test.ts'], depends_on: ['routes'], acceptance: ['All five tests pass'] },
+  ],
+};
 
 /** A short chat title from the first prompt. */
 export function titleFromPrompt(prompt: string): string {
@@ -216,10 +237,10 @@ export function planMarkdown(prompt: string, version: number, cap: number, reaso
     '- `tests/users.test.ts` (new)',
     '',
     '## Crew',
-    '- API dev: routes in `src/users.ts` and `src/server.ts`',
-    '- DB dev: `src/db.ts`',
-    '- Auth dev: `src/auth.ts`',
-    '- Tests: 5 tests in `tests/users.test.ts`',
+    '- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`',
+    '- DB developer: `src/db.ts`',
+    '- Test engineer: 5 tests in `tests/users.test.ts`',
+    '- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it',
     '',
     '## Estimate',
     `About 42,000 tokens, $${ESTIMATED_COST.toFixed(2)}. Your cap is $${cap.toFixed(2)} per run.`,

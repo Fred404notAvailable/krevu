@@ -4,7 +4,8 @@
  * reload restores exactly what was on screen.
  */
 
-import type { AgentId, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
+import { AGENTS, agentLabel } from '../../api';
+import type { AgentId, DeveloperSubagent, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
 
@@ -13,6 +14,8 @@ export interface ActivityItem {
   at: number;
   kind: 'tool' | 'message' | 'user' | 'gate' | 'test' | 'system';
   agent?: AgentId | 'user';
+  /** For the Developer: which subagent. */
+  subagent?: DeveloperSubagent;
   text: string;
   tool?: string;
 }
@@ -21,6 +24,7 @@ export interface LogLine {
   id: number;
   at: number;
   agent?: AgentId;
+  subagent?: DeveloperSubagent;
   stream: 'stdout' | 'stderr' | 'system';
   text: string;
   /** Which test run the line belongs to (index into RunView.testRuns), if any. */
@@ -42,6 +46,7 @@ export interface FileState {
   previous: string | null;
   current: string;
   changedBy: AgentId | 'user';
+  changedBySubagent?: DeveloperSubagent;
   changedAt: number;
   /** The crew changed this file at some point in the run. */
   crewChanged: boolean;
@@ -68,6 +73,8 @@ export interface RunView {
   /** What the run is doing, in words ("Auth dev is writing the JWT check"). */
   doing: string;
   nodes: Record<AgentId, NodeState>;
+  /** The Developer's subagents that have started; the Developer node is done when all of them are. */
+  subagents: Partial<Record<DeveloperSubagent, NodeState>>;
   /** A step that failed: its node scatters until the tests pass. */
   failedNode: AgentId | null;
   plan: { version: number; markdown: string; estimatedCost: number } | null;
@@ -94,16 +101,15 @@ export interface RunView {
   lastAt: number;
 }
 
-const AGENT_IDS: AgentId[] = ['architect', 'apiDev', 'dbDev', 'authDev', 'tests', 'review'];
+const AGENT_IDS: AgentId[] = AGENTS.map((a) => a.id);
 
-const AGENT_NAME: Record<AgentId, string> = {
-  architect: 'The Architect', apiDev: 'API dev', dbDev: 'DB dev', authDev: 'Auth dev', tests: 'Tests', review: 'Review',
-};
+/** The name in "doing" lines: "The Architect", "API developer", "QA". */
+const agentName = (a: AgentId, subagent?: DeveloperSubagent): string => (a === 'architect' ? 'The Architect' : agentLabel(a, subagent));
 
 export function emptyRun(runId: string): RunView {
   return {
     runId, chatId: '', prompt: '', status: 'starting', doing: 'Starting the run',
-    nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>,
+    nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
     userEdits: [], review: null, finished: null, failure: null, startedAt: 0, lastAt: 0,
@@ -140,25 +146,35 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       n.status = 'planning';
       act({ kind: 'system', text: 'Run started.' });
       break;
-    case 'agent.started':
-      node(e.payload.agent, e.payload.agent === 'review' ? 'gate' : 'running');
-      n.doing = `${AGENT_NAME[e.payload.agent]}: ${e.payload.step}`;
-      if (e.payload.agent === 'architect') n.status = 'planning';
-      else if (e.payload.agent === 'tests') n.status = n.status === 'healing' ? 'healing' : 'testing';
-      else if (e.payload.agent !== 'review') n.status = 'building';
-      act({ kind: 'message', agent: e.payload.agent, text: e.payload.step });
+    case 'agent.started': {
+      const { agent, subagent } = e.payload;
+      if (agent === 'developer' && subagent) n.subagents = { ...n.subagents, [subagent]: 'running' };
+      node(agent, agent === 'review' ? 'gate' : 'running');
+      n.doing = `${agentName(agent, subagent)}: ${e.payload.step}`;
+      if (agent === 'architect' || agent === 'prompt_optimizer') n.status = 'planning';
+      else if (agent === 'qa') n.status = n.status === 'healing' ? 'healing' : 'testing';
+      else if (agent === 'developer') n.status = n.status === 'healing' ? 'healing' : 'building';
+      else if (agent === 'security') n.status = 'testing';
+      act({ kind: 'message', agent, subagent, text: e.payload.step });
       break;
+    }
     case 'agent.progress':
-      n.doing = `${AGENT_NAME[e.payload.agent]}: ${e.payload.message}`;
-      act({ kind: e.payload.tool ? 'tool' : 'message', agent: e.payload.agent, text: e.payload.message, tool: e.payload.tool });
+      n.doing = `${agentName(e.payload.agent, e.payload.subagent)}: ${e.payload.message}`;
+      act({ kind: e.payload.tool ? 'tool' : 'message', agent: e.payload.agent, subagent: e.payload.subagent, text: e.payload.message, tool: e.payload.tool });
       break;
-    case 'agent.finished':
-      node(e.payload.agent, 'done');
-      act({ kind: 'message', agent: e.payload.agent, text: e.payload.summary });
+    case 'agent.finished': {
+      const { agent, subagent } = e.payload;
+      if (agent === 'developer' && subagent) {
+        n.subagents = { ...n.subagents, [subagent]: 'done' };
+        // The Developer is done when every subagent it started is.
+        node('developer', Object.values(n.subagents).every((x) => x === 'done') ? 'done' : 'running');
+      } else node(agent, 'done');
+      act({ kind: 'message', agent, subagent, text: e.payload.summary });
       break;
+    }
     case 'log.line': {
-      const inTests = e.payload.agent === 'tests' && n.testRuns.length > 0 && n.testRuns[n.testRuns.length - 1].outcome === 'running';
-      n.logs = [...n.logs, { id: ++seq, at, agent: e.payload.agent, stream: e.payload.stream, text: e.payload.text, testRun: inTests ? n.testRuns.length - 1 : undefined }].slice(-MAX_LOG);
+      const inTests = e.payload.agent === 'qa' && n.testRuns.length > 0 && n.testRuns[n.testRuns.length - 1].outcome === 'running';
+      n.logs = [...n.logs, { id: ++seq, at, agent: e.payload.agent, subagent: e.payload.subagent, stream: e.payload.stream, text: e.payload.text, testRun: inTests ? n.testRuns.length - 1 : undefined }].slice(-MAX_LOG);
       break;
     }
     case 'plan.proposed':
@@ -187,6 +203,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
           previous: prev ? prev.current : e.payload.before,
           current: e.payload.after,
           changedBy: e.payload.agent,
+          changedBySubagent: e.payload.subagent,
           changedAt: at,
           crewChanged: (prev?.crewChanged ?? false) || e.payload.agent !== 'user',
         },
@@ -201,17 +218,17 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       startTestRun(v.testRuns.length ? 'Test run' : 'First test run');
       n.tests = e.payload.tests.map((name) => ({ name, status: 'pending' }));
       if (n.status !== 'healing') n.status = 'testing';
-      act({ kind: 'test', agent: 'tests', text: `Running ${e.payload.tests.length} tests` });
+      act({ kind: 'test', agent: 'qa', text: `Running ${e.payload.tests.length} tests` });
       break;
     case 'tests.failed':
       endTestRun('failed');
       n.tests = e.payload.results;
       n.failing = e.payload.failed;
-      n.failedNode = 'tests';
-      node('tests', 'failed');
+      n.failedNode = 'qa';
+      node('qa', 'failed');
       n.status = 'healing';
       n.doing = `${e.payload.failed.name} failed`;
-      act({ kind: 'test', agent: 'tests', text: `${e.payload.failed.name} failed: ${e.payload.failed.message}` });
+      act({ kind: 'test', agent: 'qa', text: `${e.payload.failed.name} failed: ${e.payload.failed.message}` });
       break;
     case 'heal.attempt':
       startTestRun(`Attempt ${e.payload.attempt} of ${e.payload.max}`);
@@ -237,8 +254,8 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       n.failing = null;
       n.failedNode = null;
       n.handback = null;
-      node('tests', 'done');
-      act({ kind: 'test', agent: 'tests', text: `All ${e.payload.results.length} tests pass` });
+      node('qa', 'done');
+      act({ kind: 'test', agent: 'qa', text: `All ${e.payload.results.length} tests pass` });
       break;
     case 'review.opened':
       n.review = { ...e.payload };

@@ -25,7 +25,7 @@ function useSelectStep(cur: Current) {
   return useCallback((agent: AgentId | null) => {
     ws.select(agent);
     if (!agent) return;
-    ws.setTermTab(agent === 'tests' ? 'tests' : 'terminal');
+    ws.setTermTab(agent === 'qa' ? 'tests' : 'terminal');
     if (agent === 'architect') { ws.setTab('plan'); return; }
     const mine = Object.entries(cur.view?.files ?? {})
       .filter(([, f]) => f.changedBy === agent || (agent === 'review' && f.crewChanged))

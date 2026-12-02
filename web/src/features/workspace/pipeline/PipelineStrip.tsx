@@ -64,7 +64,7 @@ export function PipelineStrip({ view, onSelect, compact = false }: { view: RunVi
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           aria-keyshortcuts="g"
-          aria-label={`Pipeline: ${summary ?? steps.map((s) => `${s.label.replace(' · 3', '')} ${s.word}`).join(', ')}. Show the graph`}
+          aria-label={`Pipeline: ${summary ?? steps.map((s) => `${s.label.replace(/ · \d+$/, '')} ${s.word}`).join(', ')}. Show the graph`}
           className="flex h-8 min-w-0 shrink-0 items-center gap-2.5 rounded-[8px] px-1 hover:bg-graphite"
           data-testid="pipeline-strip"
         >

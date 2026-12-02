@@ -56,6 +56,12 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
 
     private static StartRunResult Blocked(StartBlock reason) => new() { Ok = false, Reason = reason };
 
+    /// <summary>The Architect's path rule (agents/architect.py path_problems): relative, forward slashes, no "..".</summary>
+    public static List<string> EditedPlanProblems(Plan plan) =>
+        [.. plan.Tasks.SelectMany(t => t.FilesAllowed
+            .Where(p => p.Length == 0 || p.Contains('\\') || p.StartsWith('/') || (p.Length > 1 && p[1] == ':') || p.Split('/').Contains(".."))
+            .Select(p => $"task '{t.Id}': file '{p}' must be a relative path with forward slashes and no '..'."))];
+
     /// <summary>Answer an open gate: recorded at once (a second answer is refused), then sent to the worker.</summary>
     public async Task<IResult> ResolveGateAsync(string runId, string gateId, ResolveGateRequest req, CancellationToken ct = default)
     {
@@ -63,6 +69,9 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         var gate = await db.Gates.FindAsync([gateId], ct);
         if (gate is null || gate.RunId != runId) return Wire.NotFound($"gate {gateId} in run {runId}");
         if (gate.ResolvedAt is not null || gate.Decision is not null) return Wire.Error(409, ApiErrorError.Conflict, "This gate is already answered.");
+        // An edited plan passed the schema and the plan rules when it was read; its files must also stay in the project.
+        if (req.EditedPlan is { } edited && EditedPlanProblems(edited) is { Count: > 0 } problems)
+            return Wire.Error(400, ApiErrorError.InvalidBody, "Your edited plan was refused: " + string.Join(" ", problems), problems);
         gate.Decision = Wire.Enum(req.Decision);
         gate.Comment = req.Comment;
         await db.SaveChangesAsync(ct);

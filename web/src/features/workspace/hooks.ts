@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useApi } from '../../api';
 import { isTyping } from '../../lib/keys';
 import type { RunView } from '../runs/runView';
-import { useWorkspace } from './store';
+import { planDraft, useWorkspace } from './store';
 
 /** Debounce edits so a burst of keystrokes is one change on the run's timeline. */
 export function useDebouncedWrite(write: (path: string, content: string) => void, ms = 350) {
@@ -39,7 +39,7 @@ export function useGateShortcuts(view: RunView | null) {
         ws.setNarrowPane('run');
       } else if (k === 'e' && gate.kind === 'plan') {
         e.preventDefault();
-        if (view.plan) ws.startEditPlan(view.plan.markdown);
+        if (view.plan) ws.startEditPlan(planDraft(runs.planEditFormat, view.plan.markdown, view.plan.structured));
       }
     };
     window.addEventListener('keydown', onKey);

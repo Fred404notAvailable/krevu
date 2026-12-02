@@ -210,10 +210,17 @@ class GraphRun:
                     self.emit("run.failed", {"reason": "rejected", "message": message})
                     return {**base, "rejections": rejections, "status": "failed", "reason": message}
                 return {**base, "rejections": rejections, "revise_comment": reason or "Revise the plan."}
-            edited_plan = cmd.get("editedPlan") if decision == "edit" else None
-            if edited_plan is not None:
-                plan, problems = architect_agent.validate_plan(_json(edited_plan))
-                if plan is None:
+            edited_plan, edit_text = None, None
+            if decision == "edit":
+                # A structured editedPlan (API clients), or the screens' edited text, which must be the plan as JSON.
+                edited_plan = cmd.get("editedPlan")
+                if edited_plan is None and (cmd.get("comment") or "").strip():
+                    edit_text = cmd["comment"]
+            if edited_plan is not None or edit_text is not None:
+                plan, problems = architect_agent.validate_plan(edit_text if edit_text is not None else _json(edited_plan))
+                if plan is not None:
+                    edited_plan = plan
+                else:
                     message = "Your edited plan was refused: " + " ".join(problems)
                     self.emit("log.line", {"agent": "architect", "stream": "stderr", "text": message})
                     # The same gate opens again, with what was wrong; the Architect's plan stands.

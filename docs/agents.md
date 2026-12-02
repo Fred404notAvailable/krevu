@@ -43,3 +43,57 @@ Rules both agents follow:
 4. `skills.selected`, then `agent.finished` "Prompt ready for the Architect."
    When the vault has no candidates at all, `skills.selected` is empty and the
    Architect works without skills.
+
+## The Architect (`agents/architect.py`)
+
+1. `agent.started` ("Reading the project", or "Revising the plan"), then
+   `log.line` `$ krevu plan "<prompt>"`.
+2. **A short project summary**, built with `fs.list .` and `fs.read` of up to
+   5 top-level project files, 120 lines each. The files are `package.json`,
+   `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`,
+   `build.gradle`, `composer.json`, `Gemfile`, `tsconfig.json`, `Dockerfile`,
+   `README.md`, and `*.csproj`/`*.sln`/`*.slnx`/`*.fsproj`. Then
+   `agent.progress` "Read …".
+3. **The selected skills' text**, read with `vault.read_skill` and trimmed
+   together to a budget of about 3,000 tokens.
+4. **One model call**: `architect/plan`, or `architect/revise` with the
+   previous plan and the person's comment. Thinking is on, effort high,
+   `max_tokens` 6,000.
+5. **Validation.** The answer is one `Plan`, checked against the schema and
+   the plan rules:
+   - task IDs are unique
+   - `dependsOn` names existing tasks and has no cycle
+   - **two tasks that can run in parallel never list the same file**
+   - every file is a relative path with forward slashes and no `..`
+
+   Problems are fed back word for word, at most twice.
+6. **What the plan shows.**
+   - `plan.proposed` carries `version`, a Markdown rendering, `files` (changed
+     files first, then new ones, in task order; `fs.list` decides which
+     exist), `plan`, and `estimatedCost`.
+   - The estimate assumes 12,000 output tokens per task for the rest of the
+     run, at the current output rate.
+   - Then `agent.finished` "Plan version N is ready."
+
+## Gate 1
+
+`open_gate1` emits `gate.opened` (`plan`), and `gate1` waits, a LangGraph
+interrupt that survives restarts.
+
+- **Approve**: the run goes on.
+- **Edit**: the edited plan replaces the Architect's.
+  - The screens edit the plan as JSON (`runs.planEditFormat` is `json` with
+    the real backend) and send it as the comment. API clients can send a
+    structured `editedPlan`, which the API checks with the schema, the plan
+    rules and the path rule, refusing an invalid one with `400` and the
+    reasons.
+  - The worker validates the edit with the Architect's rules. A valid edit is
+    proposed as the next plan version ("Edited by you.").
+  - An invalid one leaves the Architect's plan in place, and the gate opens
+    again. Its detail starts with "Your edited plan was refused:" and lists
+    the problems.
+- **Reject with a comment**: the Architect revises using the comment. At most
+  3 plans are proposed; rejecting the third stops the run with `run.failed`
+  (`rejected`): "You rejected the plan 3 times; the run stops after 3 plans."
+- A second answer to the same gate is refused, in the API (`409`) and in the
+  worker.

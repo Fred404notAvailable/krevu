@@ -136,3 +136,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ selectedAgent: null, tab: 'plan', openFiles: [], activeFile: null, diffFile: null, editingPlan: false, rejecting: false, termTab: 'terminal' });
   },
 }));
+
+/** The text "Edit plan" starts from: the Markdown, or the plan as JSON when the backend edits plans that way. */
+export function planDraft(format: 'markdown' | 'json' | undefined, markdown: string, plan: unknown): string {
+  return format === 'json' && plan ? JSON.stringify(plan, null, 2) : markdown;
+}

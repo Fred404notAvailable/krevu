@@ -5,7 +5,7 @@ import { Markdown } from '../../components/Markdown';
 import { ParticleRim, ParticleSurface } from '../../particles/ParticleSurface';
 import { money } from '../../lib/format';
 import type { OpenGate, RunView } from '../runs/runView';
-import { useWorkspace } from './store';
+import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
 export function GateActions({ runId, gate, compact = false }: { runId: string; gate: OpenGate; compact?: boolean }) {
@@ -22,7 +22,7 @@ export function GateActions({ runId, gate, compact = false }: { runId: string; g
     if (gate.kind === 'plan') {
       if (ws.editingPlan) { ws.stopEditPlan(); return; }
       const md = runs.events(runId).filter((e) => e.type === 'plan.proposed').at(-1);
-      ws.startEditPlan(md?.type === 'plan.proposed' ? md.payload.markdown : '');
+      ws.startEditPlan(md?.type === 'plan.proposed' ? planDraft(runs.planEditFormat, md.payload.markdown, md.payload.plan) : '');
     } else {
       const files = Object.keys(runs.events(runId).reduce<Record<string, true>>((m, e) => (e.type === 'file.changed' ? { ...m, [e.payload.path]: true } : m), {}));
       if (files[0]) ws.openFile(files[0]);

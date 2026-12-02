@@ -77,7 +77,7 @@ export interface RunView {
   subagents: Partial<Record<DeveloperSubagent, NodeState>>;
   /** A step that failed: its node scatters until the tests pass. */
   failedNode: AgentId | null;
-  plan: { version: number; markdown: string; estimatedCost: number } | null;
+  plan: { version: number; markdown: string; estimatedCost: number; structured: unknown } | null;
   gate: OpenGate | null;
   files: Record<string, FileState>;
   logs: LogLine[];
@@ -189,7 +189,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     }
     case 'plan.proposed':
-      n.plan = { version: e.payload.version, markdown: e.payload.markdown, estimatedCost: e.payload.estimatedCost };
+      n.plan = { version: e.payload.version, markdown: e.payload.markdown, estimatedCost: e.payload.estimatedCost, structured: e.payload.plan };
       break;
     case 'gate.opened':
       n.gate = { ...e.payload };

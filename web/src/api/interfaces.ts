@@ -104,6 +104,11 @@ export interface RunsApi {
   userEdit(runId: string, path: string, content: string): void;
   steer(runId: string, text: string): void;
   raiseCap(runId: string, by: number): void;
+  /**
+   * What "Edit" at the plan gate edits: the plan's Markdown (the mock), or the plan itself as JSON
+   * (the real backend, which validates it with the Architect's rules). Markdown when not set.
+   */
+  planEditFormat?: 'markdown' | 'json';
   /** Resume an interrupted run from its checkpoint. Only the real backend has it. */
   recover?: (runId: string) => void;
 }

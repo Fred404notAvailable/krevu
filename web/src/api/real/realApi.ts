@@ -383,6 +383,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       return em.on(cb);
     },
     subscribeAll: (cb) => runsChanged.on(cb),
+    // The plan is edited as JSON; the worker validates it and reopens the gate with what was wrong.
+    planEditFormat: 'json',
     approve(id, gateId, editedPlan) {
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, editedPlan ? { decision: 'edit', comment: editedPlan } : { decision: 'approve' }));
     },

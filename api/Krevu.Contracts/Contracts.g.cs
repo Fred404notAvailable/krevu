@@ -127,6 +127,14 @@ public sealed record StartRunRequest
     public required string Prompt { get; init; }
 }
 
+/// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
+public sealed record RaiseCapRequest
+{
+    [JsonPropertyName("by")]
+    [JsonRequired]
+    public required double By { get; init; }
+}
+
 public sealed record RunList
 {
     [JsonPropertyName("runs")]
@@ -468,11 +476,63 @@ public sealed record StopRun : WorkerCommand
     public required string RunId { get; init; }
 }
 
-/// <summary>What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).</summary>
+/// <summary>Pause before the run's next step (the step in progress finishes). The worker answers with run.paused.</summary>
+public sealed record PauseRun : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+}
+
+/// <summary>Go on after pause_run. The worker answers with run.resumed.</summary>
+public sealed record ContinueRun : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+}
+
+/// <summary>Set the run's cost cap. A run stopped at its cap continues from where it stopped (run.resumed).</summary>
+public sealed record RaiseCap : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    /// <summary>The new cap in US dollars.</summary>
+    [JsonPropertyName("costCap")]
+    [JsonRequired]
+    public required double CostCap { get; init; }
+}
+
+/// <summary>After a worker or API restart, or to resume an interrupted run: continue from the run's checkpoint. A run waiting at a gate goes on waiting; one that was mid-step restarts from its last completed step.</summary>
+public sealed record RecoverRun : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+}
+
+/// <summary>What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(StartRun), "start_run")]
 [JsonDerivedType(typeof(ResumeRun), "resume_run")]
 [JsonDerivedType(typeof(StopRun), "stop_run")]
+[JsonDerivedType(typeof(PauseRun), "pause_run")]
+[JsonDerivedType(typeof(ContinueRun), "continue_run")]
+[JsonDerivedType(typeof(RaiseCap), "raise_cap")]
+[JsonDerivedType(typeof(RecoverRun), "recover_run")]
 public abstract record WorkerCommand;
 
 /// <summary>A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.</summary>
@@ -555,7 +615,7 @@ public sealed record RunSummaryStats
     public required double DurationMs { get; init; }
 }
 
-/// <summary>Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.</summary>
+/// <summary>Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone. agent-failed: an agent gave no valid answer after its retries, or the model kept failing; the message says which.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunFailReason>))]
 public enum RunFailReason
 {
@@ -563,6 +623,7 @@ public enum RunFailReason
     [JsonStringEnumMemberName("rejected")] Rejected,
     [JsonStringEnumMemberName("rolled-back")] RolledBack,
     [JsonStringEnumMemberName("interrupted")] Interrupted,
+    [JsonStringEnumMemberName("agent-failed")] AgentFailed,
 }
 
 public sealed record Plan

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://krevu.local/contracts/command.schema.json",
   "title": "WorkerCommand",
-  "description": "What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).",
+  "description": "What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).",
   "oneOf": [
     {
       "$ref": "#/$defs/StartRun"
@@ -12,6 +12,18 @@
     },
     {
       "$ref": "#/$defs/StopRun"
+    },
+    {
+      "$ref": "#/$defs/PauseRun"
+    },
+    {
+      "$ref": "#/$defs/ContinueRun"
+    },
+    {
+      "$ref": "#/$defs/RaiseCap"
+    },
+    {
+      "$ref": "#/$defs/RecoverRun"
     }
   ],
   "discriminator": {
@@ -152,6 +164,96 @@
         },
         "type": {
           "const": "stop_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "PauseRun": {
+      "type": "object",
+      "description": "Pause before the run's next step (the step in progress finishes). The worker answers with run.paused.",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "pause_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "ContinueRun": {
+      "type": "object",
+      "description": "Go on after pause_run. The worker answers with run.resumed.",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "continue_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "RaiseCap": {
+      "type": "object",
+      "description": "Set the run's cost cap. A run stopped at its cap continues from where it stopped (run.resumed).",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "costCap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "raise_cap"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "costCap": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The new cap in US dollars."
+        }
+      }
+    },
+    "RecoverRun": {
+      "type": "object",
+      "description": "After a worker or API restart, or to resume an interrupted run: continue from the run's checkpoint. A run waiting at a gate goes on waiting; one that was mid-step restarts from its last completed step.",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "recover_run"
         },
         "runId": {
           "$ref": "common.schema.json#/$defs/Id"

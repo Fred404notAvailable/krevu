@@ -117,11 +117,13 @@ class RunSummaryStats(BaseModel):
 
 
 class RunFailReason(
-    RootModel[Literal['stopped', 'rejected', 'rolled-back', 'interrupted']]
+    RootModel[
+        Literal['stopped', 'rejected', 'rolled-back', 'interrupted', 'agent-failed']
+    ]
 ):
     root: Annotated[
-        Literal['stopped', 'rejected', 'rolled-back', 'interrupted'],
+        Literal['stopped', 'rejected', 'rolled-back', 'interrupted', 'agent-failed'],
         Field(
-            description='Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.'
+            description='Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone. agent-failed: an agent gave no valid answer after its retries, or the model kept failing; the message says which.'
         ),
     ]

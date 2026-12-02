@@ -106,6 +106,14 @@ public static class Endpoints
         });
         app.MapPost("/api/runs/{id}/stop", async (string id, RunService runs, CancellationToken ct) => await runs.StopAsync(id, ct));
         app.Map("/api/runs/{id}/stream", Stream);
+        app.MapPost("/api/runs/{id}/pause", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, true, ct));
+        app.MapPost("/api/runs/{id}/continue", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, false, ct));
+        app.MapPost("/api/runs/{id}/recover", (string id, RunService runs, CancellationToken ct) => runs.RecoverAsync(id, ct));
+        app.MapPost("/api/runs/{id}/cap", async (string id, HttpRequest req, RunService runs, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<RaiseCapRequest>(req);
+            return body.Problem ?? await runs.RaiseCapAsync(id, body.Value!.By, ct);
+        });
 
         // --- settings and secrets ---
         app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(await s.GetAsync(ct)));

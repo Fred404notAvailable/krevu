@@ -97,14 +97,80 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
     private Task FailAsync(string runId, string reason, string message, CancellationToken ct) =>
         hub.AppendAsync(hub.Make("run.failed", runId, new JsonObject { ["reason"] = reason, ["message"] = message }), ct);
 
-    /// <summary>Every run still in progress becomes interrupted and keeps its events (API restart, worker crash).</summary>
+    /// <summary>
+    /// After an API restart or a worker crash. A run in the middle of a step becomes interrupted
+    /// (it keeps its events) and is marked to be recovered: when the worker is ready, it continues
+    /// from its last completed step. A run waiting at a gate or a hand-back is left as it is.
+    /// </summary>
     public async Task<int> InterruptActiveAsync(string message, CancellationToken ct = default)
     {
-        var active = await db.Runs.AsNoTracking().Where(r => !RunState.Finished.Contains(r.Phase)).Select(r => r.Id).ToListAsync(ct);
-        foreach (var id in active) await FailAsync(id, "interrupted", message, ct);
-        if (active.Count > 0) log.LogWarning("Marked {Count} runs interrupted", active.Count);
+        var active = await db.Runs.AsNoTracking()
+            .Where(r => !RunState.Finished.Contains(r.Phase) && !RunState.Waiting.Contains(r.Phase)).Select(r => r.Id).ToListAsync(ct);
+        foreach (var id in active)
+        {
+            await FailAsync(id, "interrupted", message, ct);
+            if (await db.Runs.FindAsync([id], ct) is { } row) row.RecoverPending = true;
+        }
+        await db.SaveChangesAsync(ct);
+        if (active.Count > 0) log.LogWarning("Marked {Count} runs interrupted; they resume when the worker is ready", active.Count);
         return active.Count;
     }
+
+    /// <summary>
+    /// The worker is ready (a new launch): runs waiting at a gate are loaded from their checkpoints,
+    /// and runs interrupted by the restart continue. Returns how many were sent.
+    /// </summary>
+    public async Task<int> RecoverAfterRestartAsync(CancellationToken ct = default)
+    {
+        var runs = await db.Runs.Where(r => r.RecoverPending || RunState.Waiting.Contains(r.Phase)).ToListAsync(ct);
+        var sent = 0;
+        foreach (var r in runs)
+        {
+            if (await SendAsync("recover_run", r.Id, null, ct)) { r.RecoverPending = false; sent++; }
+        }
+        await db.SaveChangesAsync(ct);
+        if (sent > 0) log.LogInformation("Asked the worker to recover {Count} runs", sent);
+        return sent;
+    }
+
+    /// <summary>POST /api/runs/{id}/recover: resume an interrupted run from its checkpoint.</summary>
+    public async Task<IResult> RecoverAsync(string runId, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        if (run.Phase != "interrupted") return Wire.Error(409, ApiErrorError.Conflict, "Only an interrupted run can be resumed this way.");
+        return await SendAsync("recover_run", runId, null, ct) ? Results.Accepted() : Unreachable();
+    }
+
+    /// <summary>POST /api/runs/{id}/pause and /continue: the worker pauses before the next step.</summary>
+    public async Task<IResult> PauseAsync(string runId, bool pause, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        if (RunState.Finished.Contains(run.Phase)) return Wire.Error(409, ApiErrorError.Conflict, "The run has already ended.");
+        return await SendAsync(pause ? "pause_run" : "continue_run", runId, null, ct) ? Results.Accepted() : Unreachable();
+    }
+
+    /// <summary>POST /api/runs/{id}/cap: raise the cost cap. A run stopped at its cap continues.</summary>
+    public async Task<IResult> RaiseCapAsync(string runId, double by, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        var stoppedAtCap = run.Phase == "failed" && run.ResumePhase is not null;
+        if (RunState.Finished.Contains(run.Phase) && !stoppedAtCap)
+            return Wire.Error(409, ApiErrorError.Conflict, "The run has ended; its cap can no longer change.");
+        var cap = Math.Round(run.CostCap + by, 2);
+        if (!await SendAsync("raise_cap", runId, new JsonObject { ["costCap"] = cap }, ct)) return Unreachable();
+        run.CostCap = cap;
+        await db.SaveChangesAsync(ct);
+        return Results.Accepted();
+    }
+
+    private async Task<bool> SendAsync(string type, string runId, JsonObject? extra, CancellationToken ct)
+    {
+        var body = new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = type, ["runId"] = runId };
+        foreach (var (k, v) in extra ?? []) body[k] = v?.DeepClone();
+        return await worker.SendAsync(KrevuJson.Read<WorkerCommand>(body.ToJsonString()), ct);
+    }
+
+    private static IResult Unreachable() => Wire.Error(503, ApiErrorError.Internal, "The worker is not reachable. Try again in a moment.");
 }
 
 /// <summary>Sends commands to the worker. The HTTP client in production; a recorder in tests.</summary>

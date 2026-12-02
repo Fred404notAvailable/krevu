@@ -88,17 +88,17 @@ export type GateKind = 'plan' | 'write' | 'review';
  */
 export type AgentId = 'prompt_optimizer' | 'architect' | 'developer' | 'security' | 'qa' | 'review' | 'devops';
 /**
- * Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.
+ * Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone. agent-failed: an agent gave no valid answer after its retries, or the model kept failing; the message says which.
  */
-export type RunFailReason = 'stopped' | 'rejected' | 'rolled-back' | 'interrupted';
+export type RunFailReason = 'stopped' | 'rejected' | 'rolled-back' | 'interrupted' | 'agent-failed';
 /**
  * An identifier. Always a string.
  */
 export type Id1 = string;
 /**
- * What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).
+ * What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).
  */
-export type WorkerCommand = StartRun | ResumeRun | StopRun;
+export type WorkerCommand = StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun;
 export type RunEventType =
   | 'run.started'
   | 'plan.proposed'
@@ -256,6 +256,12 @@ export interface AppendMessageRequest {
 export interface StartRunRequest {
   chatId: Id;
   prompt: string;
+}
+/**
+ * POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.
+ */
+export interface RaiseCapRequest {
+  by: number;
 }
 export interface RunList {
   runs: RunSummary[];
@@ -970,6 +976,42 @@ export interface Plan2 {
 export interface StopRun {
   contractVersion: ContractVersion;
   type: 'stop_run';
+  runId: Id;
+}
+/**
+ * Pause before the run's next step (the step in progress finishes). The worker answers with run.paused.
+ */
+export interface PauseRun {
+  contractVersion: ContractVersion;
+  type: 'pause_run';
+  runId: Id;
+}
+/**
+ * Go on after pause_run. The worker answers with run.resumed.
+ */
+export interface ContinueRun {
+  contractVersion: ContractVersion;
+  type: 'continue_run';
+  runId: Id;
+}
+/**
+ * Set the run's cost cap. A run stopped at its cap continues from where it stopped (run.resumed).
+ */
+export interface RaiseCap {
+  contractVersion: ContractVersion;
+  type: 'raise_cap';
+  runId: Id;
+  /**
+   * The new cap in US dollars.
+   */
+  costCap: number;
+}
+/**
+ * After a worker or API restart, or to resume an interrupted run: continue from the run's checkpoint. A run waiting at a gate goes on waiting; one that was mid-step restarts from its last completed step.
+ */
+export interface RecoverRun {
+  contractVersion: ContractVersion;
+  type: 'recover_run';
   runId: Id;
 }
 /**

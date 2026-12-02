@@ -22,6 +22,8 @@ public class FakeWorkerTests
             ["Krevu:Worker:Python"] = KrevuFactory.Python,
             ["Krevu:Worker:WorkingDir"] = Path.Combine(KrevuFactory.RepoRoot, "worker"),
             ["Krevu:Worker:Env:KREVU_WORKER_SPEED"] = "0",
+            // The Phase 2 scripted engine: these runs must match the mock's golden events exactly.
+            ["Krevu:Worker:Env:KREVU_WORKER_ENGINE"] = "fake",
         };
         foreach (var (k, v) in extra ?? []) settings[k] = v;
         return new KrevuFactory(settings, kestrel: true);

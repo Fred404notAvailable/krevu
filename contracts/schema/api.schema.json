@@ -69,6 +69,11 @@
       "type": "object", "required": ["chatId", "prompt"], "additionalProperties": false,
       "properties": { "chatId": { "$ref": "common.schema.json#/$defs/Id" }, "prompt": { "type": "string", "minLength": 1 } }
     },
+    "RaiseCapRequest": {
+      "description": "POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.",
+      "type": "object", "required": ["by"], "additionalProperties": false,
+      "properties": { "by": { "type": "number", "exclusiveMinimum": 0 } }
+    },
     "RunList": {
       "type": "object", "required": ["runs"], "additionalProperties": false,
       "properties": { "runs": { "type": "array", "items": { "$ref": "run-summary.schema.json#/$defs/RunSummary" } } }

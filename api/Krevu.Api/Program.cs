@@ -88,7 +88,8 @@ namespace Krevu.Api
             await db.Database.MigrateAsync(ct);
             log.LogInformation("Database ready at {Path}", opts.DatabasePath);
 
-            // Runs that were in progress when the API last stopped keep their events and become interrupted.
+            // Runs that were mid-step when the API last stopped become interrupted (they resume when the
+            // worker is ready); runs waiting at a gate stay as they are.
             await scope.ServiceProvider.GetRequiredService<RunService>()
                 .InterruptActiveAsync("Krevu stopped while this run was in progress.", ct);
 
@@ -100,7 +101,18 @@ namespace Krevu.Api
                 await s.ServiceProvider.GetRequiredService<ChatService>().SayForEventAsync(runId, e);
             };
 
-            // A worker that dies takes its runs with it.
+            // A worker that is ready picks up the runs a restart left waiting or interrupted.
+            services.GetRequiredService<WorkerLink>().Ready += launch => Task.Run(async () =>
+            {
+                try
+                {
+                    using var s = services.CreateScope();
+                    await s.ServiceProvider.GetRequiredService<RunService>().RecoverAfterRestartAsync();
+                }
+                catch (Exception e) when (e is ObjectDisposedException or OperationCanceledException) { }
+            });
+
+            // A worker that dies interrupts the runs that were mid-step; they continue on its next launch.
             services.GetRequiredService<WorkerLink>().Exited += launch => Task.Run(async () =>
             {
                 try

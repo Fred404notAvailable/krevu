@@ -128,6 +128,41 @@ to the API (`KREVU_API_URL`). Ctrl+C stops both; the worker sits in the API's
 job object and goes with it. Options: `-ApiPort`, `-WebPort`, `-DataDir`,
 `-WorkerSpeed`. Without `VITE_API=real` the web app uses the mock, as before.
 
+## The worker's graph (Phase 3)
+
+`KREVU_WORKER_ENGINE=graph` (the default) plays each run as a LangGraph graph
+(`worker/krevu_worker/graph/runner.py`):
+
+    prompt_optimizer -> architect -> open_gate1 -> gate1 -approve/edit-> develop -> open_review -> review_gate -> commit
+                            ^-------- reject (at most 3 plans) --+           \-> handback (healing ran out)
+
+- **The real nodes.** `prompt_optimizer` and `architect` are real agents on
+  the model (docs/model.md).
+- **The scripted nodes.** `develop`, `open_review`, `review_gate` and `commit`
+  are the **temporary** scripted continuation (`graph/continuation.py`) until
+  Phase 4. So are "Stop healing" and "Retry with a hint", which stay stubs.
+- **Real pauses.** `gate1`, `review_gate` and `handback` are LangGraph
+  interrupts. The checkpoint is saved and the run's thread ends.
+- **Checkpoints.** SQLite at `<data folder>/worker/checkpoints.db`, with one
+  thread per run ID. The API passes `KREVU_DATA_DIR`. A per-run cost ledger
+  sits in the same file.
+- **Restarts.**
+  - On an API restart or a worker crash, a run in the middle of a step is
+    marked `interrupted` (`ResumePhase` remembers its phase) and flagged
+    `RecoverPending`.
+  - A run waiting at a gate or a hand-back is left as it is.
+  - When a worker launch is ready, the API sends `recover_run` for both. A
+    waiting run goes on waiting and can be answered. An interrupted run
+    restarts from its last completed node, and its `run.resumed` puts it back
+    in its phase.
+  - A node that did not finish runs again from its start, so its first events
+    can appear twice.
+- **Stop, pause and the cap.** These are checked before every model call,
+  every tool call and between scripted steps. A run stopped at its cap
+  (`run.stopped` `cost_cap`) continues from where it stopped after `raise_cap`.
+- **The fake engine.** `KREVU_WORKER_ENGINE=fake` plays the Phase 2 script
+  without checkpoints. The golden end-to-end tests use it.
+
 ## Endpoints
 
 All bodies are in `contracts/schema/api.schema.json` unless named otherwise.
@@ -154,6 +189,10 @@ All bodies are in `contracts/schema/api.schema.json` unless named otherwise.
 | `GET /api/settings` | | `Settings` | `settings.get` |
 | `PATCH /api/settings` | `SettingsPatch` | `Settings` | `settings.update` |
 | `PUT /api/secrets/model-key` | `StoreModelKeyRequest` | `204` | `settings.addModelKey` |
+| `POST /api/runs/{id}/pause` | | `202` | `runs.pause`: `pause_run`; the worker pauses before its next step (`run.paused`) |
+| `POST /api/runs/{id}/continue` | | `202` | `runs.resume`: `continue_run` (`run.resumed`) |
+| `POST /api/runs/{id}/cap` | `RaiseCapRequest` | `202` | `runs.raiseCap`: `raise_cap` with the new cap; a run stopped at its cap continues |
+| `POST /api/runs/{id}/recover` | | `202` (409 unless interrupted) | `runs.recover`: `recover_run`; the run continues from its checkpoint |
 | `DELETE /api/secrets/model-key/{id}` | | `204` | `settings.removeModelKey` |
 | `POST /api/secrets/model-key/test` | `TestModelKeyRequest` | `TestModelKeyResult` | `settings.testModelKey`: with `KREVU_MODEL=deepseek`, one tiny call (`max_tokens` 1) with the typed or stored key; with the scripted model, nothing is called |
 | `WS /api/runs/{id}/stream?afterSeq=n` | | `SequencedEvent` messages | `runs.subscribe` |

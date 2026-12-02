@@ -1,8 +1,15 @@
-"""python -m krevu_worker: the Phase 2 fake worker, started by the API.
+"""python -m krevu_worker: the worker, started by the API.
 
-Environment (set by the API's supervisor): KREVU_API_URL, KREVU_WORKER_PORT,
-KREVU_TOKEN. Optional: KREVU_WORKER_SPEED (multiplies every step's delay; 1 is
-the mock's normal pace, 0 runs straight through) and KREVU_FAKE_QA_FAILS.
+Environment, set by the API's supervisor:
+  KREVU_API_URL, KREVU_WORKER_PORT, KREVU_TOKEN   the link to the API (link.py)
+  KREVU_DATA_DIR                                  the data folder; checkpoints go to <it>/worker/checkpoints.db
+  KREVU_MODEL                                     scripted (default) or deepseek (docs/model.md)
+  KREVU_DEEPSEEK_API_KEY                          the model key, only with deepseek; never logged
+Optional:
+  KREVU_WORKER_ENGINE   graph (default: the LangGraph agents) or fake (the Phase 2 script, no checkpoints)
+  KREVU_WORKER_SPEED    multiplies the scripted steps' delays; 1 is the mock's pace, 0 runs straight through
+  KREVU_FAKE_QA_FAILS   how many scripted test runs fail before one passes (fake/run.py)
+  KREVU_MODEL_SCRIPT    a script file for the scripted model (model/scripted.py)
 """
 
 from __future__ import annotations
@@ -10,44 +17,104 @@ from __future__ import annotations
 import os
 import sys
 import threading
+from pathlib import Path
 
-from .fake.run import FakeRun
+from .fake.run import FakeRun, now_iso
 from .link import ApiClient, CommandServer
+
+# No telemetry from the libraries the graph uses.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 
 class Worker:
-    def __init__(self, api: ApiClient, speed: float):
+    """Routes the API's commands to runs. engine "graph" plays runs as LangGraph graphs with
+    checkpoints; "fake" plays the Phase 2 script (used to check the golden runs end to end)."""
+
+    def __init__(self, api: ApiClient, speed: float, engine: str = "fake", data_dir: str | None = None,
+                 client=None, config=None):
         self.api = api
         self.speed = speed
-        self.runs: dict[str, FakeRun] = {}
+        self.engine = engine
+        self.runs: dict[str, object] = {}
         self._lock = threading.Lock()
+        self.checkpoints = None
+        if engine == "graph":
+            from .graph.runner import Checkpoints
+            from .model import load_config, make_client
+            folder = Path(data_dir or os.environ.get("KREVU_DATA_DIR") or ".krevu-worker") / "worker"
+            folder.mkdir(parents=True, exist_ok=True)
+            self.checkpoints = Checkpoints(str(folder / "checkpoints.db"))
+            self.config = config or load_config()
+            self.client = client or make_client(config=self.config)
+
+    def _graph_run(self, run_id: str):
+        from .graph.runner import GraphRun
+        return GraphRun(run_id, self.api.post_event, self.api.post_tool, self.client, self.config, self.checkpoints,
+                        speed=self.speed)
 
     def on_command(self, cmd: dict) -> bool:
-        run_id = cmd["runId"]
+        """True: accepted (202). False: no such run here (404)."""
+        run_id, kind = cmd["runId"], cmd["type"]
         with self._lock:
             run = self.runs.get(run_id)
-            if cmd["type"] == "start_run":
+            if kind == "start_run":
                 if run is not None:
                     return True
-                run = FakeRun(cmd, emit=self.api.post_event, tool=self.api.post_tool, speed=self.speed)
-                self.runs[run_id] = run
-                run.start()
+                if self.engine == "graph":
+                    run = self._graph_run(run_id)
+                    self.runs[run_id] = run
+                    run.start(cmd)
+                else:
+                    run = FakeRun(cmd, emit=self.api.post_event, tool=self.api.post_tool, speed=self.speed)
+                    self.runs[run_id] = run
+                    run.start()
                 print(f"run {run_id} started", file=sys.stderr, flush=True)
                 return True
+            if kind == "recover_run" and run is None:
+                if self.engine != "graph":
+                    self.api.post_event({"contractVersion": 1, "type": "run.failed", "runId": run_id, "at": now_iso(),
+                                         "payload": {"reason": "interrupted", "message": "This run was played by the scripted worker, which keeps no checkpoints. Start it again."}})
+                    return True
+                run = self._graph_run(run_id)
+                self.runs[run_id] = run
+            elif kind in ("resume_run", "raise_cap", "stop_run") and run is None and self.engine == "graph":
+                # After a worker restart the API recovers waiting runs first; a command can still come first.
+                run = self._graph_run(run_id)
+                if run.state() is None:
+                    return False
+                run.recover()
+                self.runs[run_id] = run
         if run is None:
             return False
-        if cmd["type"] == "resume_run":
+        if kind == "recover_run":
+            print(f"run {run_id} recover: {run.recover()}", file=sys.stderr, flush=True)
+        elif kind == "resume_run":
+            if self.engine == "graph":
+                return run.resume(cmd)
             run.resume(cmd)
-        elif cmd["type"] == "stop_run":
+        elif kind == "stop_run":
             run.stop()
+        elif self.engine != "graph":
+            return True                     # the Phase 2 script has no pause and no cap to raise
+        elif kind == "pause_run":
+            run.pause()
+        elif kind == "continue_run":
+            run.continue_()
+        elif kind == "raise_cap":
+            run.raise_cap(float(cmd["costCap"]))
         return True
 
 
 def main() -> None:
     api = ApiClient(os.environ["KREVU_API_URL"], os.environ["KREVU_TOKEN"])
-    worker = Worker(api, float(os.environ.get("KREVU_WORKER_SPEED", "1")))
+    engine = os.environ.get("KREVU_WORKER_ENGINE", "graph").strip().lower() or "graph"
+    if engine not in ("graph", "fake"):
+        raise SystemExit(f"KREVU_WORKER_ENGINE must be graph or fake, not {engine!r}")
+    worker = Worker(api, float(os.environ.get("KREVU_WORKER_SPEED", "1")), engine)
     server = CommandServer(int(os.environ["KREVU_WORKER_PORT"]), os.environ["KREVU_TOKEN"], worker.on_command)
-    print(f"krevu worker listening on 127.0.0.1:{server.server_address[1]}", file=sys.stderr, flush=True)
+    model = os.environ.get("KREVU_MODEL", "scripted") if engine == "graph" else "none"
+    print(f"krevu worker listening on 127.0.0.1:{server.server_address[1]} (engine {engine}, model {model})", file=sys.stderr, flush=True)
     server.serve_forever()
 
 

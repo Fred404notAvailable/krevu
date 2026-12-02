@@ -48,6 +48,10 @@ public sealed class WorkerLink
         return CryptographicOperations.FixedTimeEquals(given, expected);
     }
 
+    /// <summary>Raised when a worker launch is ready for commands, with its launch number.</summary>
+    public event Action<int>? Ready;
+    internal void RaiseReady(int launch) => Ready?.Invoke(launch);
+
     /// <summary>Raised when the worker process ends (crash or stop), with the launch number that ended.</summary>
     public event Action<int>? Exited;
     internal void RaiseExited(int launch) => Exited?.Invoke(launch);
@@ -152,6 +156,10 @@ public sealed class WorkerSupervisor(
         foreach (var a in options.Worker.Args) psi.ArgumentList.Add(a);
         foreach (var (k, v) in options.Worker.Env) psi.Environment[k] = v;
         psi.Environment["KREVU_API_URL"] = ApiUrl();
+        // Where the worker keeps its checkpoints, which model it uses and where that model's settings are.
+        psi.Environment["KREVU_DATA_DIR"] = options.DataDir;
+        psi.Environment["KREVU_MODEL"] = options.ModelMode;
+        psi.Environment["KREVU_MODEL_CONFIG"] = options.ModelConfigPath;
         psi.Environment["KREVU_WORKER_PORT"] = port.ToString();
         psi.Environment["KREVU_TOKEN"] = token;
         psi.Environment["PYTHONUNBUFFERED"] = "1";
@@ -174,6 +182,7 @@ public sealed class WorkerSupervisor(
         {
             link.State = WorkerState.Running;
             log.LogInformation("Worker is ready");
+            link.RaiseReady(launch);
         }
         try
         {

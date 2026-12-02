@@ -68,6 +68,43 @@ class StopRun(BaseModel):
     runId: common_schema.Id
 
 
+class PauseRun(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['pause_run']
+    runId: common_schema.Id
+
+
+class ContinueRun(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['continue_run']
+    runId: common_schema.Id
+
+
+class RaiseCap(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['raise_cap']
+    runId: common_schema.Id
+    costCap: Annotated[float, Field(description='The new cap in US dollars.', gt=0.0)]
+
+
+class RecoverRun(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['recover_run']
+    runId: common_schema.Id
+
+
 class ResumeRun(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -86,11 +123,15 @@ class ResumeRun(BaseModel):
     comment: Annotated[str | None, Field(description='Why, or what to change.')] = None
 
 
-class WorkerCommand(RootModel[StartRun | ResumeRun | StopRun]):
+class WorkerCommand(
+    RootModel[
+        StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun
+    ]
+):
     root: Annotated[
-        StartRun | ResumeRun | StopRun,
+        StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun,
         Field(
-            description='What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).',
+            description='What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).',
             discriminator='type',
             title='WorkerCommand',
         ),

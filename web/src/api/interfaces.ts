@@ -104,6 +104,8 @@ export interface RunsApi {
   userEdit(runId: string, path: string, content: string): void;
   steer(runId: string, text: string): void;
   raiseCap(runId: string, by: number): void;
+  /** Resume an interrupted run from its checkpoint. Only the real backend has it. */
+  recover?: (runId: string) => void;
 }
 
 export interface Api {

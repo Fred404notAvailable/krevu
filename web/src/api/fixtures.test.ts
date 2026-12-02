@@ -16,7 +16,9 @@ import { planProblems } from './planRules.ts';
 const FIXTURES = fileURLToPath(new URL('../../../contracts/fixtures', import.meta.url));
 
 // Exhaustive by type: adding or removing a union member without updating these is a compile error.
-const COMMAND_TYPES: Record<WorkerCommand['type'], true> = { start_run: true, resume_run: true, stop_run: true };
+const COMMAND_TYPES: Record<WorkerCommand['type'], true> = {
+  start_run: true, resume_run: true, stop_run: true, pause_run: true, continue_run: true, raise_cap: true, recover_run: true,
+};
 const TOOL_TYPES: Record<ToolMessage['type'], true> = { tool_request: true, tool_result: true, tool_error: true, tool_needs_approval: true };
 const AGENTS: Record<AgentId, true> = { prompt_optimizer: true, architect: true, developer: true, security: true, qa: true, review: true, devops: true };
 const SUBAGENTS: Record<DeveloperSubagent, true> = { db: true, api_backend: true, frontend: true, test_engineer: true };

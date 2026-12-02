@@ -71,6 +71,13 @@ class ChatPatch(BaseModel):
     removed: bool | None = None
 
 
+class RaiseCapRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    by: Annotated[float, Field(gt=0.0)]
+
+
 class EventAck(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

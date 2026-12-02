@@ -1,0 +1,10 @@
+{
+  "contractVersion": 1,
+  "type": "run.failed",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "reason": "agent-failed",
+    "message": "The Architect gave no valid plan after 3 tries. Last problem: task 'a': dependsOn names a task that does not exist."
+  }
+}

@@ -46,6 +46,13 @@ public sealed class RunRow
     public double CostCap { get; set; }
     /// <summary>The seq of the last stored event; the next one gets LastSeq + 1.</summary>
     public int LastSeq { get; set; }
+    /// <summary>
+    /// The phase the run was in when it was interrupted or stopped at its cost cap. run.resumed
+    /// (after recover_run or raise_cap) puts the run back in it.
+    /// </summary>
+    public string? ResumePhase { get; set; }
+    /// <summary>Interrupted by a restart: recover_run is sent when the worker is ready.</summary>
+    public bool RecoverPending { get; set; }
 }
 
 /// <summary>Append-only: rows are never changed or removed (SaveChanges refuses, and so do SQLite triggers).</summary>

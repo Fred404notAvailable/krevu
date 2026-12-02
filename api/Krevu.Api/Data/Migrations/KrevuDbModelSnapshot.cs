@@ -222,6 +222,12 @@ namespace Krevu.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("RecoverPending")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ResumePhase")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StartedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");

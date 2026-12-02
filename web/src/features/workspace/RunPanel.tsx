@@ -152,7 +152,14 @@ function StateCards({ cur }: { cur: Current }) {
       <Card tone="fail" title={v.failure.reason === 'stopped' ? 'Stopped' : v.failure.reason === 'rolled-back' ? 'Rolled back' : v.failure.reason === 'interrupted' ? 'Interrupted' : 'Rejected'} testId="failed-card" important>
         <p className="m-0">{v.failure.message}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="primary" onClick={() => void startNew(v.prompt)}>Run again</Button>
+          {/* The real backend can continue these from the run's checkpoint. */}
+          {v.failure.reason === 'interrupted' && runs.recover && cur.runId && (
+            <Button size="sm" variant="primary" onClick={() => runs.recover?.(cur.runId as string)}>Resume from the last step</Button>
+          )}
+          {v.stopped === 'cost_cap' && cur.runId && (
+            <Button size="sm" variant="primary" onClick={() => runs.raiseCap(cur.runId as string, 1)}>Raise the cap by $1.00</Button>
+          )}
+          <Button size="sm" variant={v.failure.reason === 'interrupted' && runs.recover ? 'ghost' : 'primary'} onClick={() => void startNew(v.prompt)}>Run again</Button>
           <Button size="sm" variant="ghost" onClick={() => { if (cur.project) ws.setChat(cur.project.id, null); }}>New run</Button>
         </div>
       </Card>

@@ -390,14 +390,15 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'reject', comment: reason }));
     },
     stop(id) { quietly(call('POST', `/api/runs/${id}/stop`)); },
-    pause: notSupported('Pause'),
-    resume: notSupported('Resume'),
+    pause(id) { quietly(call('POST', `/api/runs/${id}/pause`)); },
+    resume(id) { quietly(call('POST', `/api/runs/${id}/continue`)); },
+    recover(id) { quietly(call('POST', `/api/runs/${id}/recover`)); },
     stopHealing: notSupported('Stop healing'),
     retryWithHint: notSupported('Retry with a hint'),
     rollBack: notSupported('Roll back'),
     userEdit: notSupported('Editing a file during a run'),
     steer: notSupported('Steering'),
-    raiseCap: notSupported('Raising the cap'),
+    raiseCap(id, by) { quietly(call('POST', `/api/runs/${id}/cap`, { by })); },
   };
   const EMPTY_EVENTS: RunEvent[] = [];
 

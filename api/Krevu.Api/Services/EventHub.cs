@@ -111,6 +111,8 @@ public sealed class EventHub(IServiceScopeFactory scopes, TimeProvider time, ILo
 public static class RunState
 {
     public static readonly string[] Finished = ["done", "failed", "interrupted"];
+    /// <summary>A run in these phases waits for the person; a restart does not interrupt it.</summary>
+    public static readonly string[] Waiting = ["plan-gate", "write-gate", "review-gate", "handback"];
 
     public static async Task ApplyAsync(KrevuDb db, RunRow run, JsonObject e, CancellationToken ct)
     {
@@ -147,7 +149,16 @@ public static class RunState
             case "heal.exhausted":
             case "heal.stopped": run.Phase = "handback"; break;
             case "run.paused": run.Paused = true; break;
-            case "run.resumed": run.Paused = false; break;
+            case "run.resumed":
+                run.Paused = false;
+                // After recover_run or raise_cap the run is back where it was.
+                if (run.Phase is "interrupted" or "failed" && run.ResumePhase is { } back)
+                {
+                    run.Phase = back;
+                    run.FinishedAt = null;
+                    run.ResumePhase = null;
+                }
+                break;
             case "cost.updated":
                 if (p["cost"] is JsonValue c && c.TryGetValue<double>(out var cost)) run.Cost = cost;
                 break;
@@ -158,6 +169,8 @@ public static class RunState
                 break;
             case "run.stopped":   // the last event of a stopped run (no run.failed follows since Phase 3)
             case "run.failed":
+                // A run stopped at its cap, or interrupted, can go on later: remember where it was.
+                if (S("reason") is "cost_cap" or "interrupted" && !Finished.Contains(run.Phase)) run.ResumePhase = run.Phase;
                 run.Phase = S("reason") == "interrupted" ? "interrupted" : "failed";
                 run.Paused = false;
                 run.FinishedAt = at;

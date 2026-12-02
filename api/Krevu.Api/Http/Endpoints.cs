@@ -45,7 +45,9 @@ public static class Endpoints
         app.MapPost("/api/projects", async (HttpRequest req, ProjectService p, CancellationToken ct) =>
         {
             var body = await Wire.ReadAsync<OpenProjectRequest>(req);
-            return body.Problem ?? Wire.Json(await p.AddAsync(body.Value!.Folder, ct));
+            if (body.Problem is not null) return body.Problem;
+            var (project, problem) = await p.AddAsync(body.Value!.Folder, ct);
+            return project is not null ? Wire.Json(project) : Wire.Error(403, ApiErrorError.Forbidden, "This folder cannot be a project: " + problem);
         });
         app.MapPost("/api/projects/demo", async (ProjectService p, CancellationToken ct) => Wire.Json(await p.AddDemoAsync(ct)));
         app.MapGet("/api/projects/{id}/files", async (string id, ProjectService p, CancellationToken ct) =>

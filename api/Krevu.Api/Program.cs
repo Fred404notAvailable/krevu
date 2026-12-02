@@ -42,7 +42,12 @@ builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddSingleton<EventHub>();
-builder.Services.AddSingleton<IPathGuard, SimplePathGuard>();
+builder.Services.AddSingleton(sp =>
+{
+    var o = sp.GetRequiredService<KrevuOptions>();
+    return new PathGuard(PathGuard.LoadForbiddenRoots(o.VaultConfig, o.RepoRoot));
+});
+builder.Services.AddSingleton<IPathGuard>(sp => sp.GetRequiredService<PathGuard>());
 builder.Services.AddSingleton<ToolPolicy>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 /// <summary>Projects are folders on this machine. The API reads them; in Phase 2 it never writes to them.</summary>
-public sealed class ProjectService(KrevuDb db, KrevuOptions options, TimeProvider time)
+public sealed class ProjectService(KrevuDb db, KrevuOptions options, PathGuard guard, TimeProvider time)
 {
     public const string DemoName = "krevu-demo";
 
@@ -33,18 +33,22 @@ public sealed class ProjectService(KrevuDb db, KrevuOptions options, TimeProvide
 
     public async Task<ProjectRow?> FindAsync(string id, CancellationToken ct = default) => await db.Projects.FindAsync([id], ct);
 
-    /// <summary>Open a folder as a project; the same folder (in any case) gives the same project.</summary>
-    public async Task<Project> AddAsync(string folder, CancellationToken ct = default)
+    /// <summary>
+    /// Open a folder as a project; the same folder (in any case) gives the same project.
+    /// A folder that is, is inside or contains a forbidden root (the Krevu repo, the vault) is refused.
+    /// </summary>
+    public async Task<(Project? Project, string? Problem)> AddAsync(string folder, CancellationToken ct = default)
     {
         var clean = folder.Trim().TrimEnd('\\', '/');
+        if (guard.WorkspaceProblem(clean) is { } problem) return (null, problem);
         var all = await db.Projects.ToListAsync(ct);
         var existing = all.FirstOrDefault(p => string.Equals(p.Folder, clean, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null) return ToContract(existing);
+        if (existing is not null) return (ToContract(existing), null);
         var name = clean.Split('\\', '/').LastOrDefault(s => s.Length > 0) ?? clean;
         var row = new ProjectRow { Id = Wire.NewId("prj"), Name = name, Folder = clean, Branch = "main", CreatedAt = Clock.Now(time) };
         db.Projects.Add(row);
         await db.SaveChangesAsync(ct);
-        return ToContract(row);
+        return (ToContract(row), null);
     }
 
     /// <summary>The demo project: a small Express service in the data folder, the same files as the mock's.</summary>
@@ -58,7 +62,8 @@ public sealed class ProjectService(KrevuDb db, KrevuOptions options, TimeProvide
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             await File.WriteAllTextAsync(full, content, ct);
         }
-        return await AddAsync(folder, ct);
+        var (project, problem) = await AddAsync(folder, ct);
+        return project ?? throw new InvalidOperationException("The data folder cannot hold the demo project: " + problem);
     }
 
     private static readonly string[] Skip = [".git", "node_modules", "bin", "obj", ".venv", "dist"];

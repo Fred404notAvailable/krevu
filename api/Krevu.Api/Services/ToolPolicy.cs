@@ -89,16 +89,3 @@ public sealed class ToolPolicy(IPathGuard paths)
         return answer;
     }
 }
-
-/// <summary>Step 3's path check: canonical full path, compared case-insensitively. Step 4 replaces it.</summary>
-public sealed class SimplePathGuard : IPathGuard
-{
-    public PathCheck Check(string workspace, string path)
-    {
-        var root = Path.GetFullPath(workspace).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-        var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
-        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Equals(root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
-            ? new PathCheck(true, "inside the workspace", full)
-            : new PathCheck(false, "outside the workspace");
-    }
-}

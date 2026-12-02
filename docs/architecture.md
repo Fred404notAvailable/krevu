@@ -76,10 +76,17 @@ run tools in Phase 2:
 | Any path outside the workspace, or in or containing a forbidden root | `tool_error`, code `denied` |
 | Anything else (writes, commands, network) | `tool_needs_approval` with a new gate; the worker waits for `resume_run` on that gate |
 
-Paths are checked by the path confinement function (Step 4): canonicalized
-first; `..`, links that point out, UNC paths, device paths and alternate data
-streams are refused; comparison is case-insensitive. Forbidden roots come from
-`vault-tools/devcrew.config.yaml` (`forbidden_roots`).
+Paths are checked by the path confinement function (Step 4,
+`Krevu.Api.Services.PathGuard`): `..` segments, UNC paths, device paths
+(`\\?\`, `\\.\`, CON, NUL, COM1 ...), alternate data streams, drive-relative
+paths and names ending in a dot or space are refused from the text alone; then
+the path is canonicalized, every symbolic link and junction along it (and along
+the workspace root) is followed, and the result must be inside the workspace,
+compared case-insensitively. Forbidden roots come from
+`vault-tools/devcrew.config.yaml` (`mcp.forbidden_roots`) plus the Krevu repo
+and the vault data folder, which are always added, as the vault tools do. A
+workspace may not be, be inside or contain a forbidden root; such a folder is
+refused when opened as a project (`403`) and every path in it is denied.
 
 **What the API writes itself.** The worker does not know which chat a run
 belongs to, so the API writes `run.started` (seq 1) when it creates the run and

@@ -1,0 +1,97 @@
+"""ScriptedModelClient: answers from a script, keyed by agent and step. Every test uses it.
+
+A script maps "agent/step" to a list of answers; each call takes the next one,
+and the last one repeats (so one bad answer means "bad forever"). An answer is:
+
+    {"json": {...}}                 the object, as JSON text
+    {"text": "..."}                 text as it is
+    {"tool_calls": [{"name": "...", "arguments": {...}}]}
+    {"fail": "malformed_json" | "empty" | "refusal" | "timeout" | "429" | "500"}
+
+and may carry "usage": {"input": n, "cached": n, "output": n, "reasoning": n}.
+Without it, usage is estimated from the text (count_tokens).
+
+DEFAULT_SCRIPT plays the mock's story: the two skills and the users-API plan.
+KREVU_MODEL_SCRIPT=<file.json> merges a script file over it (a worker started by
+the API in a test).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+from typing import Any
+
+from ..fake import script as S
+from .base import Completion, Message, ModelTimeout, RateLimited, ServerError, ToolCall, Usage, count_tokens
+
+DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
+    "prompt_optimizer/select": [{"json": {"skills": S.SKILLS}}],
+    "architect/plan": [{"json": S.PLAN}],
+    "architect/revise": [{"json": S.PLAN}],
+}
+
+REFUSAL = "I can't help with that request."
+
+
+class ScriptedModelClient:
+    model = "scripted"
+
+    def __init__(self, script: dict[str, list[dict]] | None = None, use_default: bool = True):
+        self.script: dict[str, list[dict]] = copy.deepcopy(DEFAULT_SCRIPT) if use_default else {}
+        for key, answers in (script or {}).items():
+            self.script[key] = list(answers)
+        self._next: dict[str, int] = {}
+        self._lock = threading.Lock()
+        #: Every call, for tests: {"agent", "step", "messages", "max_tokens", "thinking", "tools", "response_format"}.
+        self.calls: list[dict[str, Any]] = []
+
+    @classmethod
+    def from_env(cls) -> "ScriptedModelClient":
+        path = os.environ.get("KREVU_MODEL_SCRIPT")
+        if not path:
+            return cls()
+        with open(path, encoding="utf-8") as f:
+            return cls(json.load(f))
+
+    def answer_for(self, agent: str, step: str) -> dict:
+        key = f"{agent}/{step}"
+        with self._lock:
+            answers = self.script.get(key)
+            if not answers:
+                raise KeyError(f"the script has no answer for {key}")
+            i = self._next.get(key, 0)
+            self._next[key] = i + 1
+            return answers[min(i, len(answers) - 1)]
+
+    def complete(self, messages: list[Message], tools: list[dict] | None = None, response_format: dict | None = None, *,
+                 max_tokens: int, thinking: bool = False, reasoning_effort: str | None = None,
+                 agent: str = "", step: str = "") -> Completion:
+        with self._lock:
+            self.calls.append({"agent": agent, "step": step, "messages": copy.deepcopy(messages), "max_tokens": max_tokens,
+                               "thinking": thinking, "tools": tools, "response_format": response_format})
+        a = self.answer_for(agent, step)
+        fail = a.get("fail")
+        if fail == "timeout":
+            raise ModelTimeout("scripted timeout")
+        if fail == "429":
+            raise RateLimited("scripted 429", 429, a.get("retryAfter"))
+        if fail == "500":
+            raise ServerError("scripted 500", 500)
+        text = {"malformed_json": '{"skills": [{"name": "api-design-principles", "reason": ',
+                "empty": "", "refusal": REFUSAL}.get(fail or "")
+        if text is None:
+            text = json.dumps(a["json"], ensure_ascii=False) if "json" in a else a.get("text", "")
+        calls = [ToolCall(f"call_{i}", c["name"], json.dumps(c.get("arguments", {})))
+                 for i, c in enumerate(a.get("tool_calls", []))]
+        u = a.get("usage") or {}
+        usage = Usage(
+            input_tokens=int(u.get("input", count_tokens(messages))),
+            cached_input_tokens=int(u.get("cached", 0)),
+            output_tokens=int(u.get("output", min(count_tokens([{"content": text}]), max_tokens))),
+            reasoning_tokens=u.get("reasoning"),
+        )
+        return Completion(text=text, tool_calls=calls, usage=usage, model=self.model,
+                          finish_reason="stop" if fail != "refusal" else "content_filter")

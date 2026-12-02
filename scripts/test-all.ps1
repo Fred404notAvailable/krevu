@@ -2,10 +2,14 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\test-all.ps1
 #
-# Steps: vault tests (pytest), web typecheck, web lint, Vitest, Playwright.
-# Needs: Python with vault-tools/requirements.txt installed, Node with web/
-# dependencies installed (npm ci), Chrome (Playwright uses channel 'chrome'),
-# and the vault data folder (vault.data_dir, default D:\krevu-vault).
+# Steps: vault tests, contracts schema (meta-schema, fixtures, drift), C#
+# contract tests (xUnit), Python contract tests (pytest), web typecheck, web
+# lint, Vitest, Playwright.
+# Needs: Python with vault-tools/requirements.txt installed; the worker venv
+# (python -m venv worker\.venv, then worker\requirements-dev.txt); the .NET 10
+# SDK; Node with web/ dependencies installed (npm ci); Chrome (Playwright uses
+# channel 'chrome'); and the vault data folder (vault.data_dir, default
+# D:\krevu-vault).
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -34,7 +38,12 @@ function Invoke-Step {
     $script:results += "$Name ($secs s)"
 }
 
+$venv = Join-Path $root 'worker\.venv\Scripts\python.exe'
+
 Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
+Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
+Invoke-Step 'C# contracts (xUnit)' 'api'         'dotnet' @('test', 'Krevu.slnx', '--nologo', '-v', 'q')
+Invoke-Step 'Python contracts'     'worker'      $venv    @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'Web typecheck'        'web'         'npm.cmd' @('run', '--silent', 'typecheck')
 Invoke-Step 'Web lint'             'web'         'npm.cmd' @('run', '--silent', 'lint')
 Invoke-Step 'Vitest'               'web'         'npm.cmd' @('run', '--silent', 'test')

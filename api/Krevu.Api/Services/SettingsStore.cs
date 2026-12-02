@@ -1,0 +1,87 @@
+using Krevu.Api.Data;
+using Krevu.Api.Http;
+using Krevu.Api.Secrets;
+using Krevu.Contracts;
+
+namespace Krevu.Api.Services;
+
+/// <summary>
+/// The one Settings record. It lists model keys by ID and provider; the keys
+/// themselves are in the secret store under "Krevu/model-key/&lt;id&gt;".
+/// </summary>
+public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider time)
+{
+    private const string RowKey = "settings";
+
+    public static readonly Settings Defaults = new()
+    {
+        SetupComplete = false,
+        ProjectId = null,
+        CostCap = 2,
+        Models = new AgentModels
+        {
+            PromptOptimizer = "claude-haiku-5-5", Architect = "claude-opus-5-5", Developer = "claude-sonnet-5-5",
+            Security = "claude-sonnet-5-5", Qa = "claude-haiku-5-5", Review = "claude-opus-5-5", Devops = "claude-haiku-5-5",
+        },
+        Approvals = new Approvals { GateBeforeWrite = false },
+        ModelKeys = [],
+    };
+
+    public static string SecretName(string keyId) => $"Krevu/model-key/{keyId}";
+
+    public async Task<Settings> GetAsync(CancellationToken ct = default)
+    {
+        var row = await db.Settings.FindAsync([RowKey], ct);
+        return row is null ? Defaults : KrevuJson.Read<Settings>(row.Json);
+    }
+
+    private async Task<Settings> SaveAsync(Settings s, CancellationToken ct)
+    {
+        var json = KrevuJson.Write(s);
+        var row = await db.Settings.FindAsync([RowKey], ct);
+        if (row is null) db.Settings.Add(new SettingRow { Key = RowKey, Json = json });
+        else row.Json = json;
+        await db.SaveChangesAsync(ct);
+        return s;
+    }
+
+    public async Task<Settings> PatchAsync(SettingsPatch p, CancellationToken ct = default)
+    {
+        var s = await GetAsync(ct);
+        var m = s.Models;
+        if (p.Models is { } pm)
+            m = m with
+            {
+                PromptOptimizer = pm.PromptOptimizer ?? m.PromptOptimizer, Architect = pm.Architect ?? m.Architect,
+                Developer = pm.Developer ?? m.Developer, Security = pm.Security ?? m.Security, Qa = pm.Qa ?? m.Qa,
+                Review = pm.Review ?? m.Review, Devops = pm.Devops ?? m.Devops,
+            };
+        return await SaveAsync(s with
+        {
+            SetupComplete = p.SetupComplete ?? s.SetupComplete,
+            ProjectId = p.ProjectId.HasValue ? p.ProjectId.Value : s.ProjectId,
+            CostCap = p.CostCap ?? s.CostCap,
+            Approvals = p.Approvals ?? s.Approvals,
+            Models = m,
+        }, ct);
+    }
+
+    /// <summary>Store a key in the secret store and list it in the settings. Returns its ID, never the key.</summary>
+    public async Task<string> AddModelKeyAsync(string provider, string key, CancellationToken ct = default)
+    {
+        var id = Wire.NewId("key");
+        secrets.Write(SecretName(id), key);
+        var s = await GetAsync(ct);
+        await SaveAsync(s with { ModelKeys = [.. s.ModelKeys, new ModelKeyInfo { Id = id, Provider = provider, AddedAt = Clock.Now(time) }] }, ct);
+        return id;
+    }
+
+    public async Task<bool> RemoveModelKeyAsync(string id, CancellationToken ct = default)
+    {
+        var s = await GetAsync(ct);
+        if (s.ModelKeys.All(k => k.Id != id)) return false;
+        secrets.Delete(SecretName(id));
+        await SaveAsync(s with { ModelKeys = [.. s.ModelKeys.Where(k => k.Id != id)] }, ct);
+        return true;
+    }
+}

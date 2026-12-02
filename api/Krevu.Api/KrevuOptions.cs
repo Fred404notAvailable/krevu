@@ -1,0 +1,86 @@
+namespace Krevu.Api;
+
+/// <summary>
+/// Everything the API reads from configuration. Section "Krevu" in appsettings or
+/// on the command line; the environment variables named here override the defaults.
+/// </summary>
+public sealed class KrevuOptions
+{
+    /// <summary>Where the database and logs live. Config Krevu:DataDir, else KREVU_DATA_DIR, else %LOCALAPPDATA%\Krevu.</summary>
+    public required string DataDir { get; init; }
+
+    /// <summary>The port on 127.0.0.1. Config Krevu:Port, else KREVU_API_PORT, else 5317. 0 picks a free one (tests).</summary>
+    public required int Port { get; init; }
+
+    /// <summary>Origins the browser may call from. Config Krevu:AllowedOrigins (comma separated), else KREVU_ALLOWED_ORIGINS.</summary>
+    public required IReadOnlyList<string> AllowedOrigins { get; init; }
+
+    /// <summary>"windows" (Credential Manager, the default) or "memory" (tests).</summary>
+    public required string SecretStore { get; init; }
+
+    /// <summary>The Krevu repository (holds contracts/, worker/ and vault-tools/).</summary>
+    public required string RepoRoot { get; init; }
+
+    /// <summary>vault-tools/devcrew.config.yaml: forbidden roots for workspaces.</summary>
+    public required string VaultConfig { get; init; }
+
+    public required WorkerOptions Worker { get; init; }
+
+    public string DatabasePath => Path.Combine(DataDir, "krevu.db");
+    public string LogDir => Path.Combine(DataDir, "logs");
+
+    public const int DefaultPort = 5317;
+
+    public static KrevuOptions Resolve(IConfiguration config)
+    {
+        var k = config.GetSection("Krevu");
+        string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
+
+        var dataDir = k["DataDir"] ?? Env("KREVU_DATA_DIR")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Krevu");
+        var port = int.TryParse(k["Port"] ?? Env("KREVU_API_PORT"), out var p) ? p : DefaultPort;
+        var origins = (k["AllowedOrigins"] ?? Env("KREVU_ALLOWED_ORIGINS"))?
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            ?? [$"http://127.0.0.1:{port}", $"http://localhost:{port}", "http://localhost:5173", "http://127.0.0.1:5173"];
+        var repo = k["RepoRoot"] ?? FindRepoRoot();
+        var w = k.GetSection("Worker");
+
+        return new KrevuOptions
+        {
+            DataDir = Path.GetFullPath(dataDir),
+            Port = port,
+            AllowedOrigins = origins,
+            SecretStore = k["SecretStore"] ?? (OperatingSystem.IsWindows() ? "windows" : "memory"),
+            RepoRoot = repo,
+            VaultConfig = k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
+            Worker = new WorkerOptions
+            {
+                Enabled = !bool.TryParse(w["Enabled"], out var en) || en,
+                Python = w["Python"] ?? Path.Combine(repo, "worker", ".venv", "Scripts", "python.exe"),
+                Args = w.GetSection("Args").Get<string[]>() is { Length: > 0 } a ? a : ["-m", "krevu_worker"],
+                WorkingDir = w["WorkingDir"] ?? Path.Combine(repo, "worker"),
+                Env = w.GetSection("Env").Get<Dictionary<string, string>>() ?? [],
+                MaxBackoff = TimeSpan.FromSeconds(double.TryParse(w["MaxBackoffSeconds"], out var mb) ? mb : 30),
+            },
+        };
+    }
+
+    /// <summary>The first folder above the app that has contracts/schema.</summary>
+    public static string FindRepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "contracts", "schema"))) return d.FullName;
+        return Directory.GetCurrentDirectory();
+    }
+}
+
+public sealed class WorkerOptions
+{
+    public bool Enabled { get; init; } = true;
+    public required string Python { get; init; }
+    public required IReadOnlyList<string> Args { get; init; }
+    public required string WorkingDir { get; init; }
+    /// <summary>Extra environment for the worker (the fake worker's scripted failures, for example). Never a secret.</summary>
+    public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+    public TimeSpan MaxBackoff { get; init; } = TimeSpan.FromSeconds(30);
+}

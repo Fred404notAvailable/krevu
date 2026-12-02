@@ -1,0 +1,99 @@
+"""The per-run cost tracker (docs/model.md, "Cost control").
+
+- Before every model call: the worst case (counted input tokens as cache misses,
+  plus max_tokens of output, at the rate in force now) must fit under the cap.
+  If it does not, the call is not made: budget.reached is emitted and CapReached
+  raised; the run stops with run.stopped(cost_cap) and can go on after the cap
+  is raised.
+- After every call: the real cost from the usage record is added and
+  cost.updated is emitted.
+
+The tracker keeps no state of its own on disk; the graph keeps cost and tokens in
+the run's checkpointed state and the ledger (see graph/runner.py).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Callable
+
+from .model.base import Message, Usage, count_tokens
+from .model.config import ModelConfig
+
+Emit = Callable[[str, dict], None]
+
+
+class CapReached(Exception):
+    """A call would cross, or the run has reached, its cost cap."""
+
+    def __init__(self, cost: float, cap: float, needed: float = 0.0):
+        super().__init__(f"cost {cost:.4f} + {needed:.4f} would cross the cap {cap:.2f}")
+        self.cost, self.cap, self.needed = cost, cap, needed
+
+
+def _round(x: float) -> float:
+    return round(x, 6)
+
+
+class CostTracker:
+    def __init__(self, config: ModelConfig, cap: float, emit: Emit, cost: float = 0.0, tokens: int = 0,
+                 now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc)):
+        self.config = config
+        self.cap = float(cap)
+        self.emit = emit
+        self.cost = float(cost)
+        self.tokens = int(tokens)
+        self.now = now
+
+    # ---------------- before and after a call ----------------
+
+    def worst_case(self, messages: list[Message], max_tokens: int) -> float:
+        return self.config.worst_case(count_tokens(messages), max_tokens, self.now())
+
+    def precheck(self, messages: list[Message], max_tokens: int) -> float:
+        """Raises CapReached (after emitting budget.reached) when the call could cross the cap."""
+        needed = self.worst_case(messages, max_tokens)
+        if self.cost + needed > self.cap:
+            self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
+            raise CapReached(self.cost, self.cap, needed)
+        return needed
+
+    def record(self, usage: Usage) -> float:
+        """Add a finished call's real cost and emit cost.updated. Returns the call's cost."""
+        spent = self.config.cost(usage, self.now())
+        self.cost += spent
+        self.tokens += usage.input_tokens + usage.output_tokens
+        self._updated()
+        return spent
+
+    # ---------------- scripted steps (the temporary continuation) ----------------
+
+    def add(self, usd: float, tokens: int) -> None:
+        """A scripted step's fixed cost. Reaching the cap stops the run, as in the fake worker."""
+        self.cost += usd
+        self.tokens += tokens
+        self._updated()
+        if self.cost >= self.cap:
+            self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
+            raise CapReached(self.cost, self.cap)
+
+    def raise_cap(self, cap: float) -> None:
+        self.cap = float(cap)
+
+    def _updated(self) -> None:
+        self.emit("cost.updated", {"cost": _round(self.cost), "tokens": self.tokens, "cap": self.cap,
+                                   "remaining": _round(self.cap - self.cost)})
+
+
+def call_model(client, tracker: CostTracker, config: ModelConfig, agent: str, step: str, messages: list[Message],
+               response_format: dict | None = None, tools: list[dict] | None = None, before: Callable[[], None] | None = None):
+    """One model call for an agent: its max_tokens and thinking setting from config/model.json,
+    the cost check first, the cost record after. `before` runs right before the call (stop and pause checks)."""
+    a = config.agent(agent)
+    tracker.precheck(messages, a.max_tokens)
+    if before:
+        before()
+    completion = client.complete(messages, tools, response_format, max_tokens=a.max_tokens, thinking=a.thinking,
+                                 reasoning_effort=a.reasoning_effort if a.thinking else None, agent=agent, step=step)
+    tracker.record(completion.usage)
+    return completion

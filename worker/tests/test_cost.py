@@ -1,0 +1,86 @@
+"""Step 2: cost is checked before every call and recorded after it."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import pytest
+
+from krevu_worker.cost import CapReached, CostTracker, call_model
+from krevu_worker.model import ScriptedModelClient, Usage, count_tokens, load_config
+
+CONFIG = load_config()
+PEAK = dt.datetime(2026, 11, 30, 2, 0, tzinfo=dt.timezone.utc)
+OFF = dt.datetime(2026, 11, 29, 12, 0, tzinfo=dt.timezone.utc)   # a Sunday
+
+
+def tracker(cap, at=PEAK, cost=0.0):
+    events = []
+    return CostTracker(CONFIG, cap, lambda t, p: events.append((t, p)), cost=cost, now=lambda: at), events
+
+
+MSGS = [{"role": "user", "content": "Build a REST API with auth. " * 40}]
+
+
+def test_every_call_gets_modest_max_tokens_and_is_recorded():
+    t, events = tracker(1.0)
+    client = ScriptedModelClient()
+    call_model(client, t, CONFIG, "prompt_optimizer", "select", MSGS)
+    call = client.calls[0]
+    assert call["max_tokens"] == CONFIG.agent("prompt_optimizer").max_tokens and call["thinking"] is False
+    (kind, payload), = events
+    assert kind == "cost.updated" and payload["cost"] > 0 and payload["tokens"] > 0 and payload["cap"] == 1.0
+    assert payload["remaining"] == pytest.approx(1.0 - payload["cost"])
+
+
+def test_the_architect_thinks():
+    t, _ = tracker(1.0)
+    client = ScriptedModelClient()
+    call_model(client, t, CONFIG, "architect", "plan", MSGS)
+    assert client.calls[0]["thinking"] is True and client.calls[0]["max_tokens"] == CONFIG.agent("architect").max_tokens
+
+
+def test_a_call_that_could_cross_the_cap_is_not_made():
+    worst = CONFIG.worst_case(count_tokens(MSGS), CONFIG.agent("architect").max_tokens, PEAK)
+    t, events = tracker(cap=worst * 0.99)
+    client = ScriptedModelClient()
+    with pytest.raises(CapReached):
+        call_model(client, t, CONFIG, "architect", "plan", MSGS)
+    assert client.calls == []                          # never called
+    assert events == [("budget.reached", {"cost": 0.0, "cap": worst * 0.99})]
+
+
+def test_exactly_enough_room_is_enough():
+    worst = CONFIG.worst_case(count_tokens(MSGS), CONFIG.agent("architect").max_tokens, PEAK)
+    t, _ = tracker(cap=worst)
+    call_model(ScriptedModelClient(), t, CONFIG, "architect", "plan", MSGS)
+
+
+def test_off_peak_is_cheaper_so_more_fits():
+    worst_peak = CONFIG.worst_case(count_tokens(MSGS), 6000, PEAK)
+    worst_off = CONFIG.worst_case(count_tokens(MSGS), 6000, OFF)
+    assert worst_off == pytest.approx(worst_peak / 2)
+    t, _ = tracker(cap=worst_peak * 0.75, at=OFF)
+    call_model(ScriptedModelClient(), t, CONFIG, "architect", "plan", MSGS)
+
+
+def test_the_real_cost_comes_from_usage():
+    t, events = tracker(1.0)
+    spent = t.record(Usage(input_tokens=1000, cached_input_tokens=1000, output_tokens=0))
+    assert spent == pytest.approx(1000 * CONFIG.peak.input_cache_hit)
+    assert events[-1][1]["tokens"] == 1000
+
+
+def test_raising_the_cap_lets_the_call_through():
+    t, _ = tracker(cap=0.0001)
+    with pytest.raises(CapReached):
+        call_model(ScriptedModelClient(), t, CONFIG, "architect", "plan", MSGS)
+    t.raise_cap(1.0)
+    call_model(ScriptedModelClient(), t, CONFIG, "architect", "plan", MSGS)
+
+
+def test_scripted_steps_stop_at_the_cap():
+    t, events = tracker(cap=0.05, cost=0.04)
+    with pytest.raises(CapReached):
+        t.add(0.02, 100)
+    assert [e[0] for e in events] == ["cost.updated", "budget.reached"]

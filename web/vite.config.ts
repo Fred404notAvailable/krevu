@@ -3,13 +3,23 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// With VITE_API=real the web app calls /api and /health on its own origin; these
+// forward them to the C# API (KREVU_API_URL, default the API's port 5317).
+const apiTarget = process.env.KREVU_API_URL ?? 'http://127.0.0.1:5317'
+const proxy = {
+  '/api': { target: apiTarget, ws: true, changeOrigin: false },
+  '/health': { target: apiTarget },
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
   ],
+  preview: { proxy },
   server: {
+    proxy,
     watch: {
       ignored: ['**/screenshots/**', '**/scripts/**', '**/test-results/**', '**/playwright-report/**', '**/*.bmp'],
     },

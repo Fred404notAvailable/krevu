@@ -1,0 +1,424 @@
+/**
+ * The real backend: the C# API over HTTP and a WebSocket per run (docs/architecture.md).
+ * Selected with VITE_API=real; the mock stays the default.
+ *
+ * The screens read synchronously (interfaces.ts), so this keeps a local cache of
+ * settings, projects, chats and runs, filled from the API at start and refreshed
+ * as events arrive. Sign-in stays in the browser (the mock's auth).
+ *
+ * Three writes return their result synchronously in the interface (chats.create,
+ * projects.add, projects.addDemo). They use a synchronous same-origin request until
+ * the interface becomes async (PHASE-2-RESULT.md, decisions).
+ */
+import type * as C from '../generated/contracts.ts';
+import type { RunEvent } from '../events.ts';
+import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
+import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, Project, ProjectFile, RunSummary, Settings } from '../types.ts';
+import { createMockAuth } from '../mock/mockAuth.ts';
+import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
+import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly body: C.ApiError | null;
+  constructor(status: number, body: C.ApiError | null) {
+    super(body?.message ?? `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export interface RealApiOptions {
+  /** Prefix for every path ('' = same origin, through the dev proxy). */
+  base?: string;
+  fetch?: typeof fetch;
+  /** WebSocket factory (tests). */
+  socket?: (url: string) => SocketLike;
+  /** Synchronous request (tests). */
+  syncRequest?: (method: string, url: string, body?: unknown) => unknown;
+  store?: KeyValueStore;
+  authDelayMs?: number;
+}
+
+const ms = (iso: string) => Date.parse(iso);
+const DEV_DEFAULT: DevSwitches = { dockerDown: false, noModelKey: false, healingExhausted: false, slowMode: false, modelApiOffline: false };
+
+export function chatStatus(run: RunSummary | undefined): ChatStatus {
+  if (!run) return 'idle';
+  switch (run.phase) {
+    case 'done': return 'done';
+    case 'failed': case 'handback': case 'interrupted': return 'failed';
+    case 'plan-gate': case 'write-gate': case 'review-gate': return 'needs-you';
+    default: return run.paused ? 'needs-you' : 'running';
+  }
+}
+
+function syncXhr(method: string, url: string, body?: unknown): unknown {
+  const x = new XMLHttpRequest();
+  x.open(method, url, false);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.send(body === undefined ? null : JSON.stringify(body));
+  const parsed = x.responseText ? JSON.parse(x.responseText) : null;
+  if (x.status >= 400) throw new ApiRequestError(x.status, parsed);
+  return parsed;
+}
+
+export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { close(): void }> {
+  const base = opts.base ?? '';
+  const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const sync = opts.syncRequest ?? syncXhr;
+  const store = opts.store ?? localStore();
+
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await doFetch(base + path, {
+      method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    const parsed = text ? JSON.parse(text) : null;
+    if (!res.ok) throw new ApiRequestError(res.status, parsed);
+    return parsed as T;
+  }
+  const quietly = (p: Promise<unknown>) => { p.catch((e) => console.warn('[krevu api]', e)); };
+
+  /* ---------------- cache ---------------- */
+
+  let settings: C.Settings;
+  let dev: DevSwitches = { ...DEV_DEFAULT, ...store.get<Partial<DevSwitches>>('real.dev', {}) };
+  const projects = new Map<string, Project>();
+  const files = new Map<string, ProjectFile[] | 'loading'>();
+  const fileEdits = new Map<string, Map<string, string>>();
+  const chats = new Map<string, Chat>();
+  const hidden = new Set<string>();
+  const runs = new Map<string, RunSummary>();
+  const events = new Map<string, RunEvent[]>();
+  const streams = new Map<string, RunStream>();
+
+  const settingsChanged = new Emitter();
+  const projectsChanged = new Emitter();
+  const chatsChanged = new Emitter();
+  const runsChanged = new Emitter();
+  const perRun = new Map<string, Emitter<[RunEvent]>>();
+
+  const toChat = (c: C.Chat): Chat => ({
+    id: c.id, title: c.title, projectId: c.projectId, createdAt: ms(c.createdAt), updatedAt: ms(c.updatedAt),
+    pinned: c.pinned, archived: c.archived, runIds: [...c.runIds],
+    messages: c.messages.map((m): ChatMessage => ({ id: m.id, role: m.role, text: m.text, at: ms(m.at) })),
+  });
+
+  async function loadSettings() { settings = await call<C.Settings>('GET', '/api/settings'); settingsChanged.emit(); }
+  async function loadProjects() {
+    const list = await call<C.ProjectList>('GET', '/api/projects');
+    projects.clear();
+    for (const p of list.projects) projects.set(p.id, p);
+    projectsChanged.emit();
+  }
+  async function loadRuns() {
+    const list = await call<C.RunList>('GET', '/api/runs');
+    for (const r of list.runs) runs.set(r.id, r);
+    runsChanged.emit();
+    chatsChanged.emit();
+  }
+  /** The chat list, and each chat whose updatedAt moved (for its messages). */
+  async function loadChats() {
+    const list = await call<C.ChatList>('GET', '/api/chats');
+    await Promise.all(list.chats.map(async (s) => {
+      const have = chats.get(s.id);
+      if (have && have.updatedAt === ms(s.updatedAt) && have.runIds.length === s.runIds.length) return;
+      chats.set(s.id, toChat(await call<C.Chat>('GET', `/api/chats/${s.id}`)));
+    }));
+    chatsChanged.emit();
+  }
+
+  // After events arrive: the server has new chat messages and run phases. One refresh per burst.
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  const refreshSoon = () => {
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      quietly(Promise.all([loadRuns(), loadChats()]));
+    }, 150);
+  };
+
+  /* ---------------- streams ---------------- */
+
+  const streamDeps: StreamDeps = {
+    connect(runId, afterSeq) {
+      const proto = typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss' : 'ws';
+      const host = typeof location !== 'undefined' ? location.host : '127.0.0.1:5317';
+      const url = `${base.replace(/^http/, 'ws') || `${proto}://${host}`}/api/runs/${runId}/stream?afterSeq=${afterSeq}`;
+      return opts.socket ? opts.socket(url) : (new WebSocket(url) as unknown as SocketLike);
+    },
+    fetchAfter: async (runId, afterSeq) => (await call<C.EventList>('GET', `/api/runs/${runId}/events?afterSeq=${afterSeq}`)).events as SequencedEvent[],
+  };
+
+  function streamFor(runId: string): RunStream {
+    let s = streams.get(runId);
+    if (!s) {
+      events.set(runId, events.get(runId) ?? []);
+      s = new RunStream(runId, streamDeps, (batch) => {
+        const list = events.get(runId)!;
+        // A new array each time, so readers that compare arrays see the change.
+        events.set(runId, [...list, ...batch]);
+        for (const e of batch) {
+          perRun.get(runId)?.emit(e);
+          if (e.type === 'run.finished' || e.type === 'run.failed') setTimeout(() => { streams.get(runId)?.close(); }, 0);
+        }
+        runsChanged.emit();
+        refreshSoon();
+      });
+      streams.set(runId, s);
+      s.open();
+    }
+    return s;
+  }
+
+  /* ---------------- settings ---------------- */
+
+  const webSettings = (): Settings => ({
+    setupComplete: settings.setupComplete,
+    projectId: settings.projectId,
+    costCap: settings.costCap,
+    models: { ...settings.models },
+    approvals: { ...settings.approvals },
+    // The API never returns a key; the list shows that one is stored.
+    modelKeys: settings.modelKeys.map((k) => ({ id: k.id, provider: k.provider, key: '', addedAt: ms(k.addedAt) })),
+    dev,
+  });
+  let settingsView = (): Settings => webSettings();
+  let cachedSettings: Settings | null = null;
+  settingsChanged.on(() => { cachedSettings = null; });
+  settingsView = () => (cachedSettings ??= webSettings());
+
+  const settingsApi: SettingsApi = {
+    get: () => settingsView(),
+    update(p: SettingsPatch) {
+      if (p.dev) { dev = { ...dev, ...p.dev }; store.set('real.dev', dev); }
+      const patch: C.SettingsPatch = {};
+      if (p.setupComplete !== undefined) patch.setupComplete = p.setupComplete;
+      if (p.projectId !== undefined) patch.projectId = p.projectId;
+      if (p.costCap !== undefined) patch.costCap = p.costCap;
+      if (p.models) patch.models = p.models;
+      if (p.approvals) patch.approvals = { ...settings.approvals, ...p.approvals };
+      // Shown at once; the API's answer replaces it.
+      settings = {
+        ...settings, ...(patch as Partial<C.Settings>),
+        models: { ...settings.models, ...p.models }, approvals: { ...settings.approvals, ...p.approvals },
+      };
+      settingsChanged.emit();
+      if (Object.keys(patch).length) quietly(call<C.Settings>('PATCH', '/api/settings', patch).then((s) => { settings = s; settingsChanged.emit(); }));
+    },
+    addModelKey(provider, key) {
+      quietly(call('PUT', '/api/secrets/model-key', { provider, key }).then(loadSettings));
+    },
+    removeModelKey(id) {
+      settings = { ...settings, modelKeys: settings.modelKeys.filter((k) => k.id !== id) };
+      settingsChanged.emit();
+      quietly(call('DELETE', `/api/secrets/model-key/${id}`).then(loadSettings));
+    },
+    async testModelKey(key) {
+      return key.trim() ? { ok: true, message: 'Saved. Keys are not checked with the provider yet.' } : { ok: false, message: 'Enter a key first.' };
+    },
+    async checkDocker() {
+      return { running: !dev.dockerDown };
+    },
+    resetDemoData() {
+      console.warn('[krevu api] Reset demo data is not available with the real backend.');
+    },
+    subscribe: (cb) => settingsChanged.on(cb),
+  };
+
+  /* ---------------- projects ---------------- */
+
+  const projectsApi: ProjectsApi = {
+    list: () => [...projects.values()],
+    get: (id) => projects.get(id),
+    add(folder) {
+      const p = sync('POST', base + '/api/projects', { folder }) as Project;
+      projects.set(p.id, p);
+      projectsChanged.emit();
+      return p;
+    },
+    addDemo() {
+      const p = sync('POST', base + '/api/projects/demo') as Project;
+      projects.set(p.id, p);
+      projectsChanged.emit();
+      return p;
+    },
+    locate(id, folder) {
+      const p = projects.get(id);
+      if (p) { projects.set(id, { ...p, folder: folder.trim(), folderExists: true }); projectsChanged.emit(); }
+    },
+    files(id) {
+      const have = files.get(id);
+      if (have === undefined) {
+        files.set(id, 'loading');
+        quietly(call<C.ProjectFileList>('GET', `/api/projects/${id}/files`)
+          .then((r) => { files.set(id, r.files); projectsChanged.emit(); })
+          .catch((e) => { files.delete(id); throw e; }));
+        return EMPTY_FILES;
+      }
+      if (have === 'loading') return EMPTY_FILES;
+      const edits = fileEdits.get(id);
+      return edits ? mergeEdits(have, edits) : have;
+    },
+    writeFile(id, path, content) {
+      // Phase 2 does not write to project folders; the edit lives in this tab.
+      const edits = fileEdits.get(id) ?? new Map<string, string>();
+      edits.set(path, content);
+      fileEdits.set(id, edits);
+      projectsChanged.emit();
+    },
+    subscribe: (cb) => projectsChanged.on(cb),
+  };
+  const EMPTY_FILES: ProjectFile[] = [];
+  const merged = new WeakMap<ProjectFile[], { edits: number; out: ProjectFile[] }>();
+  function mergeEdits(list: ProjectFile[], edits: Map<string, string>): ProjectFile[] {
+    const c = merged.get(list);
+    if (c && c.edits === edits.size + [...edits.values()].join('').length) return c.out;
+    const out = list.map((f) => (edits.has(f.path) ? { path: f.path, content: edits.get(f.path)! } : f));
+    for (const [path, content] of edits) if (!list.some((f) => f.path === path)) out.push({ path, content });
+    merged.set(list, { edits: edits.size + [...edits.values()].join('').length, out });
+    return out;
+  }
+
+  /* ---------------- chats ---------------- */
+
+  const summarize = (c: Chat): ChatSummary => {
+    const run = runs.get(c.runIds.at(-1) ?? '');
+    const project = projects.get(c.projectId);
+    const last = c.messages.at(-1);
+    return {
+      ...c, status: chatStatus(run), lastMessage: last ? last.text : 'No messages yet.',
+      projectName: project?.name ?? 'Unknown project', folderMissing: project ? !project.folderExists : true,
+    };
+  };
+  const summaries = new Map<string, { chat: Chat; run: RunSummary | undefined; project: Project | undefined; s: ChatSummary }>();
+  const summaryOf = (c: Chat): ChatSummary => {
+    const run = runs.get(c.runIds.at(-1) ?? '');
+    const project = projects.get(c.projectId);
+    const have = summaries.get(c.id);
+    if (have && have.chat === c && have.run === run && have.project === project) return have.s;
+    const s = summarize(c);
+    summaries.set(c.id, { chat: c, run, project, s });
+    return s;
+  };
+  const matches = (c: ChatSummary, f: ChatFilter) => {
+    if (c.archived && !f.includeArchived) return false;
+    if (f.projectId && c.projectId !== f.projectId) return false;
+    if (f.status && c.status !== f.status) return false;
+    const q = f.query?.trim().toLowerCase();
+    return !q || c.title.toLowerCase().includes(q) || c.messages.some((m) => m.text.toLowerCase().includes(q));
+  };
+  const local = (id: string, change: Partial<Chat>) => {
+    const c = chats.get(id);
+    if (c) { chats.set(id, { ...c, ...change }); chatsChanged.emit(); }
+  };
+  const createChat = (projectId: string, prompt: string): Chat => {
+    const c = toChat(sync('POST', base + '/api/chats', { projectId, prompt }) as C.Chat);
+    chats.set(c.id, c);
+    chatsChanged.emit();
+    return c;
+  };
+
+  const chatsApi: ChatsApi = {
+    list: (filter = {}) => [...chats.values()].filter((c) => !hidden.has(c.id)).map(summaryOf).filter((c) => matches(c, filter))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt),
+    get: (id) => { const c = chats.get(id); return c && !hidden.has(id) ? summaryOf(c) : undefined; },
+    create: ({ projectId, prompt }) => createChat(projectId, prompt),
+    append(id, msg) {
+      const c = chats.get(id);
+      if (c) local(id, { messages: [...c.messages, { ...msg, id: `local_${Date.now()}`, at: Date.now() }], updatedAt: Date.now() });
+      quietly(call<C.Chat>('POST', `/api/chats/${id}/messages`, msg).then((r) => { chats.set(id, toChat(r)); chatsChanged.emit(); }));
+    },
+    // Not stored by the API in Phase 2: kept in this tab.
+    rename: (id, title) => { if (title.trim()) local(id, { title: title.trim() }); },
+    pin: (id, pinned) => local(id, { pinned }),
+    archive: (id, archived) => local(id, { archived }),
+    remove: (id) => { hidden.add(id); chatsChanged.emit(); },
+    restore: (id) => { hidden.delete(id); chatsChanged.emit(); },
+    duplicate(id) {
+      const c = chats.get(id);
+      if (!c) throw new Error('No such chat');
+      return createChat(c.projectId, c.messages[0]?.text ?? c.title);
+    },
+    exportMarkdown(id) {
+      const c = chats.get(id);
+      if (!c) return '';
+      const s = summaryOf(c);
+      const lines = [`# ${c.title}`, '', `Project: ${s.projectName} · Status: ${s.status} · Exported ${new Date().toISOString()}`, ''];
+      for (const m of c.messages) lines.push(`**${m.role === 'user' ? 'You' : m.role === 'crew' ? 'Crew' : 'Krevu'}** · ${new Date(m.at).toISOString()}`, '', m.text, '');
+      return lines.join('\n');
+    },
+    summarize(id, mode) {
+      const c = chats.get(id);
+      if (!c) throw new Error('No such chat');
+      return mode === 'continue' ? c : createChat(c.projectId, `Continue from "${c.title}".`);
+    },
+    subscribe: (cb) => chatsChanged.on(cb),
+  };
+
+  /* ---------------- runs ---------------- */
+
+  const notSupported = (what: string) => () => console.warn(`[krevu api] ${what} is not available with the real backend yet.`);
+  const runsApi: RunsApi = {
+    async start({ chatId, prompt }) {
+      const r = await call<C.StartRunResult>('POST', '/api/runs', { chatId, prompt });
+      if (r.ok) {
+        const c = chats.get(chatId);
+        if (c) local(chatId, { runIds: [...c.runIds, r.runId] });
+        runs.set(r.runId, await call<C.RunSummary>('GET', `/api/runs/${r.runId}`));
+        streamFor(r.runId);
+        runsChanged.emit();
+        chatsChanged.emit();
+      }
+      return r;
+    },
+    get: (id) => runs.get(id),
+    list: () => [...runs.values()].sort((a, b) => ms(b.startedAt) - ms(a.startedAt)),
+    events(id) {
+      if (!streams.has(id) && runs.has(id)) streamFor(id);
+      return events.get(id) ?? EMPTY_EVENTS;
+    },
+    subscribe(id, cb) {
+      let em = perRun.get(id);
+      if (!em) { em = new Emitter(); perRun.set(id, em); }
+      if (!streams.has(id)) streamFor(id);
+      return em.on(cb);
+    },
+    subscribeAll: (cb) => runsChanged.on(cb),
+    approve(id, gateId, editedPlan) {
+      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, editedPlan ? { decision: 'edit', comment: editedPlan } : { decision: 'approve' }));
+    },
+    reject(id, gateId, reason) {
+      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'reject', comment: reason }));
+    },
+    stop(id) { quietly(call('POST', `/api/runs/${id}/stop`)); },
+    pause: notSupported('Pause'),
+    resume: notSupported('Resume'),
+    stopHealing: notSupported('Stop healing'),
+    retryWithHint: notSupported('Retry with a hint'),
+    rollBack: notSupported('Roll back'),
+    userEdit: notSupported('Editing a file during a run'),
+    steer: notSupported('Steering'),
+    raiseCap: notSupported('Raising the cap'),
+  };
+  const EMPTY_EVENTS: RunEvent[] = [];
+
+  /* ---------------- start ---------------- */
+
+  await Promise.all([loadSettings(), loadProjects()]);
+  await loadRuns();
+  await loadChats();
+  // Runs still moving get their stream now, so lists and badges stay current.
+  for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+
+  return {
+    auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
+    settings: settingsApi,
+    projects: projectsApi,
+    chats: chatsApi,
+    runs: runsApi,
+    close() { for (const s of streams.values()) s.close(); },
+  };
+}

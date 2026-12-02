@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/settings.schema.json",
+  "title": "Settings",
+  "description": "The person's settings, stored by the API. Sign-in is not here (client-side only for now). Model keys live in the OS secret store; settings only say which providers have one, never the key or any part of it.",
+  "$ref": "#/$defs/Settings",
+  "$defs": {
+    "ModelKeyInfo": {
+      "description": "That a key is stored for a provider. The key itself is never sent back.",
+      "type": "object",
+      "required": ["id", "provider", "addedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Id" },
+        "provider": { "type": "string" },
+        "addedAt": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "AgentModels": {
+      "description": "The model each agent uses.",
+      "type": "object",
+      "required": ["prompt_optimizer", "architect", "developer", "security", "qa", "review", "devops"],
+      "additionalProperties": false,
+      "properties": {
+        "prompt_optimizer": { "type": "string" },
+        "architect": { "type": "string" },
+        "developer": { "type": "string" },
+        "security": { "type": "string" },
+        "qa": { "type": "string" },
+        "review": { "type": "string" },
+        "devops": { "type": "string" }
+      }
+    },
+    "Approvals": {
+      "type": "object",
+      "required": ["gateBeforeWrite"],
+      "additionalProperties": false,
+      "properties": {
+        "gateBeforeWrite": { "type": "boolean", "description": "Stop before every file write, not only at the plan and the review." }
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "required": ["setupComplete", "projectId", "costCap", "models", "approvals", "modelKeys"],
+      "additionalProperties": false,
+      "properties": {
+        "setupComplete": { "type": "boolean" },
+        "projectId": { "type": ["string", "null"], "description": "The current project, or null." },
+        "costCap": { "type": "number", "minimum": 0, "description": "Cost cap per run, in US dollars." },
+        "models": { "$ref": "#/$defs/AgentModels" },
+        "approvals": { "$ref": "#/$defs/Approvals" },
+        "modelKeys": { "type": "array", "items": { "$ref": "#/$defs/ModelKeyInfo" } }
+      }
+    }
+  }
+}

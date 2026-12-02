@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/chat.schema.json",
+  "title": "Chat",
+  "description": "A conversation about one project, and the runs started from it. Stored by the API.",
+  "$ref": "#/$defs/Chat",
+  "$defs": {
+    "ChatRole": {
+      "enum": ["user", "crew", "system"]
+    },
+    "ChatStatus": {
+      "description": "The status word every list shows.",
+      "enum": ["running", "needs-you", "done", "failed", "idle"]
+    },
+    "ChatMessage": {
+      "type": "object",
+      "required": ["id", "role", "text", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Id" },
+        "role": { "$ref": "#/$defs/ChatRole" },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "Chat": {
+      "type": "object",
+      "required": ["id", "title", "projectId", "createdAt", "updatedAt", "pinned", "archived", "messages", "runIds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Id" },
+        "title": { "type": "string" },
+        "projectId": { "$ref": "common.schema.json#/$defs/Id" },
+        "createdAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "messages": { "type": "array", "items": { "$ref": "#/$defs/ChatMessage" } },
+        "runIds": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Id" } }
+      }
+    },
+    "ChatSummary": {
+      "description": "A chat as lists show it: no messages, plus its status and project.",
+      "type": "object",
+      "required": ["id", "title", "projectId", "createdAt", "updatedAt", "pinned", "archived", "runIds", "status", "lastMessage", "projectName", "folderMissing"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Id" },
+        "title": { "type": "string" },
+        "projectId": { "$ref": "common.schema.json#/$defs/Id" },
+        "createdAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updatedAt": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "runIds": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Id" } },
+        "status": { "$ref": "#/$defs/ChatStatus" },
+        "lastMessage": { "type": "string" },
+        "projectName": { "type": "string" },
+        "folderMissing": { "type": "boolean", "description": "The project folder cannot be found: open read-only." }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "error": "invalid_body",
+  "message": "The body does not follow the contract.",
+  "details": [
+    "$.prompt: required"
+  ]
+}

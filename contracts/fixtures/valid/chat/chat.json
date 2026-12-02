@@ -1,0 +1,26 @@
+{
+  "id": "chat_1",
+  "title": "Build a REST API with auth",
+  "projectId": "proj_1",
+  "createdAt": "2026-12-02T09:30:00.000Z",
+  "updatedAt": "2026-12-02T09:41:12.250Z",
+  "pinned": false,
+  "archived": false,
+  "runIds": [
+    "run_7f3a"
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "role": "user",
+      "text": "Build a REST API with auth",
+      "at": "2026-12-02T09:30:00.000Z"
+    },
+    {
+      "id": "m2",
+      "role": "crew",
+      "text": "Plan ready for your review.",
+      "at": "2026-12-02T09:41:12.250Z"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "seq": 1,
+  "event": {
+    "contractVersion": 1,
+    "type": "nope",
+    "runId": "run_7f3a",
+    "at": "2026-12-02T09:30:00.000Z",
+    "payload": {
+      "agent": "developer",
+      "subagent": "db",
+      "step": "Writing the schema"
+    }
+  }
+}

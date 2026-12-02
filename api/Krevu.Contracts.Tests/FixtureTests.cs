@@ -20,7 +20,14 @@ public class FixtureTests
         ["run-summary"] = typeof(RunSummary),
         ["project"] = typeof(Project),
         ["attachment"] = typeof(Attachment),
+        ["chat"] = typeof(Chat),
+        ["settings"] = typeof(Settings),
     };
+
+    /// <summary>"api.&lt;Body&gt;" is read as Krevu.Contracts.&lt;Body&gt;.</summary>
+    private static Type KindType(string kind) => kind.StartsWith("api.")
+        ? typeof(Contract).Assembly.GetType("Krevu.Contracts." + kind[4..]) ?? throw new InvalidOperationException("no type for " + kind)
+        : Kinds[kind];
 
     private static string FixturesDir()
     {
@@ -46,7 +53,7 @@ public class FixtureTests
 
     private static object Read(string kind, string json)
     {
-        var read = typeof(KrevuJson).GetMethod(nameof(KrevuJson.Read))!.MakeGenericMethod(Kinds[kind]);
+        var read = typeof(KrevuJson).GetMethod(nameof(KrevuJson.Read))!.MakeGenericMethod(KindType(kind));
         try
         {
             return read.Invoke(null, [json])!;
@@ -64,7 +71,7 @@ public class FixtureTests
         var kind = file.Split('/')[0];
         var json = File.ReadAllText(Path.Combine(FixturesDir(), "valid", file));
         var message = Read(kind, json);
-        var back = JsonSerializer.Serialize(message, Kinds[kind], KrevuJson.Options);
+        var back = JsonSerializer.Serialize(message, KindType(kind), KrevuJson.Options);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(back)),
             $"{file} changed on the way through C#:\n{back}");
     }

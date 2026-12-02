@@ -880,6 +880,5 @@ class RunEvent(
         Field(
             description="Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
             discriminator='type',
-            title='RunEvent',
         ),
     ]

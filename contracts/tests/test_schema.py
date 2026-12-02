@@ -38,12 +38,18 @@ KINDS = {
     "run-summary": ("run-summary.schema.json", None),
     "project": ("project.schema.json", None),
     "attachment": ("attachment.schema.json", None),
+    "chat": ("chat.schema.json", None),
+    "settings": ("settings.schema.json", None),
 }
+# API bodies: a fixture folder "api.<Body>" is checked against $defs/<Body> in api.schema.json.
+API = SCHEMAS["api.schema.json"]
+KINDS.update({f"api.{name}": ("api.schema.json", name) for name in API["$defs"]})
 
 
 def validator(kind: str) -> Draft202012Validator:
-    file, _ = KINDS[kind]
-    return Draft202012Validator(SCHEMAS[file], registry=REGISTRY, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    file, name = KINDS[kind]
+    schema = SCHEMAS[file] if name is None else {"$ref": f"{SCHEMAS[file]['$id']}#/$defs/{name}"}
+    return Draft202012Validator(schema, registry=REGISTRY, format_checker=Draft202012Validator.FORMAT_CHECKER)
 
 
 def plans_in(kind: str, doc: dict) -> list[dict]:
@@ -52,7 +58,7 @@ def plans_in(kind: str, doc: dict) -> list[dict]:
         return [doc]
     if kind == "run-event" and doc.get("type") == "plan.proposed" and isinstance(doc.get("payload", {}).get("plan"), dict):
         return [doc["payload"]["plan"]]
-    if kind == "command" and isinstance(doc.get("editedPlan"), dict):
+    if kind in ("command", "api.ResolveGateRequest") and isinstance(doc.get("editedPlan"), dict):
         return [doc["editedPlan"]]
     return []
 
@@ -107,7 +113,8 @@ def test_invalid_fixture_is_rejected(kind, path):
 def test_every_message_type_has_a_valid_fixture():
     def types(file: str, union_name: str | None = None) -> set[str]:
         s = SCHEMAS[file]
-        members = s["oneOf"] if union_name is None else s["$defs"][union_name]["oneOf"]
+        root = s["oneOf"] if "oneOf" in s else s["$defs"][s["$ref"].split("/")[-1]]["oneOf"]
+        members = root if union_name is None else s["$defs"][union_name]["oneOf"]
         out = set()
         for m in members:
             target = s["$defs"][m["$ref"].split("/")[-1]]

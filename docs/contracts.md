@@ -82,6 +82,44 @@ answers). Transport is left to Phase 2.
 | Tool results in events | `tool.result` carries `ok`, a one-line `summary` and an `error`, not the full result; the full result is in the worker's `tool_result` message | Events go to the screens and are stored; a file's whole content does not belong in every event |
 | Tool responses | Three message types (`tool_result`, `tool_error`, `tool_needs_approval`) in a union on `type`, rather than one message with a `status` field | The wire rule: unions use `type` |
 
+## Phase 2, Step 0: what the API stores, and its bodies
+
+New schema files: `chat`, `settings`, `api`.
+
+- **Chats** (`chat.schema.json`): `Chat` (with its `messages[]` and `runIds[]`)
+  and `ChatSummary` (the list row: no messages, plus `status`,
+  `lastMessage`, `projectName`, `folderMissing`).
+- **Settings** (`settings.schema.json`): `setupComplete`, `projectId` (null
+  until a project is chosen), `costCap`, `models` (one model per agent, all
+  seven required), `approvals`, and `modelKeys[]`, which lists keys by ID,
+  provider and time added. **A settings message never carries a key.** Keys are
+  written through `PUT /api/secrets/model-key` (`StoreModelKeyRequest`) and are
+  never returned.
+- **Runs** are stored as `RunSummary` plus their events. `RunPhase` gains
+  `interrupted` and `RunFailReason` gains `interrupted`: a run that was in
+  progress when the API stopped is marked so on the next start and keeps its
+  events.
+- **Plan**: already in the schema (`plan.schema.json`); the API stores it as
+  part of the `plan.proposed` event and the gate.
+- **Sign-in stays in the web app.** It is local to the browser and the API
+  does not see it.
+- **API bodies** (`api.schema.json`, `$defs` only, one fixture folder each
+  under `contracts/fixtures/*/api.<Body>`): `ApiError`, `HealthReport`,
+  `ProjectList`, `OpenProjectRequest`, `ProjectFileList`, `ChatList`,
+  `CreateChatRequest`, `AppendMessageRequest`, `StartRunRequest`, `RunList`,
+  `ResolveGateRequest`, `SequencedEvent`, `EventList`, `EventAck`,
+  `AgentModelsPatch`, `SettingsPatch`, `StoreModelKeyRequest`.
+  `docs/architecture.md` lists the endpoints that use them.
+- `run-event.schema.json` now keeps its union in `$defs/RunEvent` (the root is a
+  `$ref` to it), so other files can refer to it; no event changed.
+
+| Decision | Choice | Why |
+|---|---|---|
+| `run.stopped` and `run.failed` | **Both stay.** The worker sends `run.stopped` when a run is stopped (by you or by the cost cap) and also `run.failed` with reason `stopped`, as the mock does. **Screens should move to `run.stopped` later**; when they have, `run.failed` with reason `stopped` can be retired in a new contract version | Phase 2 prompt, Step 0.4 |
+| Absent vs null in a patch | In `SettingsPatch`, an absent field is left as it is and `projectId: null` clears the project (the setup screen's "Change" button). C# models such a field (optional and nullable) as `Optional<T?>`, which tells the two apart and writes back exactly what it read. TypeScript and Python already do | A patch must be able to clear a value |
+| Schema checks in C# | `KrevuJson.Read` checks the raw JSON against the schema files, which are embedded in `Krevu.Contracts`, before reading it into a type (`ContractSchemas`, using JsonSchema.Net 9.7.1). C# types cannot say `minLength` or `minimum`; the schema can | Step 3 asks for every body to be validated against the schema, and the invalid fixtures (empty prompt, `seq` 0) showed the gap |
+| Web app types | The web app keeps its own `Chat` and `Settings` types (times as epoch milliseconds, as today). The real API client converts at the edge | No screen changes in Phase 2 |
+
 ## Generators (Step 4)
 
 `scripts\gen-contracts.ps1` regenerates all three from `contracts/schema/`.

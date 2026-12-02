@@ -5,7 +5,7 @@
  */
 
 import { AGENTS, agentLabel } from '../../api';
-import type { AgentId, DeveloperSubagent, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
+import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
 
@@ -106,7 +106,7 @@ export interface RunView {
   /** Why the run was stopped, if it was. */
   stopped: 'user' | 'cost_cap' | null;
   finished: RunSummaryStats | null;
-  failure: { reason: 'stopped' | 'rejected' | 'rolled-back'; message: string } | null;
+  failure: { reason: RunFailReason; message: string } | null;
   startedAt: number;
   lastAt: number;
 }

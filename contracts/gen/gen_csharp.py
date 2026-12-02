@@ -177,6 +177,10 @@ class Gen:
             if is_required:
                 self.out.append("    [JsonRequired]")
                 self.out.append(f"    public required {ctype}{'?' if nullable else ''} {pascal(prop)} {{ get; init; }}")
+            elif nullable:
+                # Optional and nullable: absent (leave as is) and null (clear) mean different things.
+                self.out.append("    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]")
+                self.out.append(f"    public Optional<{ctype}?> {pascal(prop)} {{ get; init; }}")
             else:
                 self.out.append("    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]")
                 self.out.append(f"    public {ctype}? {pascal(prop)} {{ get; init; }}")

@@ -149,7 +149,7 @@ function StateCards({ cur }: { cur: Current }) {
 
   if (v.status === 'failed' && v.failure) {
     return (
-      <Card tone="fail" title={v.failure.reason === 'stopped' ? 'Stopped' : v.failure.reason === 'rolled-back' ? 'Rolled back' : 'Rejected'} testId="failed-card" important>
+      <Card tone="fail" title={v.failure.reason === 'stopped' ? 'Stopped' : v.failure.reason === 'rolled-back' ? 'Rolled back' : v.failure.reason === 'interrupted' ? 'Interrupted' : 'Rejected'} testId="failed-card" important>
         <p className="m-0">{v.failure.message}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="primary" onClick={() => void startNew(v.prompt)}>Run again</Button>

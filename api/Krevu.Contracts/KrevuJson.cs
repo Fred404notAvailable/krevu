@@ -32,6 +32,9 @@ public static class KrevuJson
         T? value;
         try
         {
+            // The schema first: it says what the C# types cannot (minLength, minimum, patterns).
+            var schemaProblems = ContractSchemas.Problems<T>(json);
+            if (schemaProblems.Count > 0) throw new JsonException(string.Join("; ", schemaProblems));
             value = JsonSerializer.Deserialize<T>(json, Options);
         }
         catch (NotSupportedException e)

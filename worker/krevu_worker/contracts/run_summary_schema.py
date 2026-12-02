@@ -23,20 +23,27 @@ class RunPhase(
             'review-gate',
             'done',
             'failed',
+            'interrupted',
         ]
     ]
 ):
-    root: Literal[
-        'planning',
-        'plan-gate',
-        'building',
-        'write-gate',
-        'testing',
-        'healing',
-        'handback',
-        'review-gate',
-        'done',
-        'failed',
+    root: Annotated[
+        Literal[
+            'planning',
+            'plan-gate',
+            'building',
+            'write-gate',
+            'testing',
+            'healing',
+            'handback',
+            'review-gate',
+            'done',
+            'failed',
+            'interrupted',
+        ],
+        Field(
+            description='interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.'
+        ),
     ]
 
 

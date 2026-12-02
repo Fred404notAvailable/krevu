@@ -1,0 +1,18 @@
+{
+  "setupComplete": false,
+  "projectId": null,
+  "costCap": 2,
+  "models": {
+    "prompt_optimizer": "claude-haiku-5-5",
+    "architect": "claude-opus-5-5",
+    "developer": "claude-sonnet-5-5",
+    "security": "claude-sonnet-5-5",
+    "qa": "claude-haiku-5-5",
+    "review": "claude-opus-5-5",
+    "devops": "claude-haiku-5-5"
+  },
+  "approvals": {
+    "gateBeforeWrite": false
+  },
+  "modelKeys": []
+}

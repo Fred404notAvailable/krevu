@@ -16,6 +16,204 @@ public static class Contract
     public const int Version = 1;
 }
 
+/// <summary>Every 4xx and 5xx answer.</summary>
+public sealed record ApiError
+{
+    [JsonPropertyName("error")]
+    [JsonRequired]
+    public required ApiErrorError Error { get; init; }
+    /// <summary>What went wrong, in plain words.</summary>
+    [JsonPropertyName("message")]
+    [JsonRequired]
+    public required string Message { get; init; }
+    /// <summary>For invalid_body: each problem, with its path in the body.</summary>
+    [JsonPropertyName("details")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Details { get; init; }
+}
+
+public sealed record HealthReport
+{
+    [JsonPropertyName("status")]
+    [JsonRequired]
+    public required HealthReportStatus Status { get; init; }
+    [JsonPropertyName("api")]
+    [JsonRequired]
+    public required string Api { get; init; }
+    [JsonPropertyName("database")]
+    [JsonRequired]
+    public required HealthReportDatabase Database { get; init; }
+    [JsonPropertyName("worker")]
+    [JsonRequired]
+    public required HealthReportWorker Worker { get; init; }
+    [JsonPropertyName("version")]
+    [JsonRequired]
+    public required string Version { get; init; }
+}
+
+public sealed record ProjectList
+{
+    [JsonPropertyName("projects")]
+    [JsonRequired]
+    public required IReadOnlyList<Project> Projects { get; init; }
+}
+
+/// <summary>Open a folder as a project. POST /api/projects/demo opens the demo project and takes no body.</summary>
+public sealed record OpenProjectRequest
+{
+    [JsonPropertyName("folder")]
+    [JsonRequired]
+    public required string Folder { get; init; }
+}
+
+public sealed record ProjectFileList
+{
+    [JsonPropertyName("files")]
+    [JsonRequired]
+    public required IReadOnlyList<ProjectFile> Files { get; init; }
+}
+
+public sealed record ChatList
+{
+    [JsonPropertyName("chats")]
+    [JsonRequired]
+    public required IReadOnlyList<ChatSummary> Chats { get; init; }
+}
+
+public sealed record CreateChatRequest
+{
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("prompt")]
+    [JsonRequired]
+    public required string Prompt { get; init; }
+}
+
+public sealed record AppendMessageRequest
+{
+    [JsonPropertyName("role")]
+    [JsonRequired]
+    public required ChatRole Role { get; init; }
+    [JsonPropertyName("text")]
+    [JsonRequired]
+    public required string Text { get; init; }
+}
+
+public sealed record StartRunRequest
+{
+    [JsonPropertyName("chatId")]
+    [JsonRequired]
+    public required string ChatId { get; init; }
+    [JsonPropertyName("prompt")]
+    [JsonRequired]
+    public required string Prompt { get; init; }
+}
+
+public sealed record RunList
+{
+    [JsonPropertyName("runs")]
+    [JsonRequired]
+    public required IReadOnlyList<RunSummary> Runs { get; init; }
+}
+
+/// <summary>Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.</summary>
+public sealed record ResolveGateRequest
+{
+    [JsonPropertyName("decision")]
+    [JsonRequired]
+    public required GateDecision Decision { get; init; }
+    [JsonPropertyName("editedPlan")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Plan? EditedPlan { get; init; }
+    [JsonPropertyName("comment")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Comment { get; init; }
+}
+
+/// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
+public sealed record SequencedEvent
+{
+    [JsonPropertyName("seq")]
+    [JsonRequired]
+    public required int Seq { get; init; }
+    [JsonPropertyName("event")]
+    [JsonRequired]
+    public required RunEvent Event { get; init; }
+}
+
+/// <summary>GET /api/runs/{id}/events?afterSeq=n: the stored events after n, oldest first.</summary>
+public sealed record EventList
+{
+    [JsonPropertyName("events")]
+    [JsonRequired]
+    public required IReadOnlyList<SequencedEvent> Events { get; init; }
+}
+
+/// <summary>The API's answer to POST /internal/events: the seq it gave the event.</summary>
+public sealed record EventAck
+{
+    [JsonPropertyName("seq")]
+    [JsonRequired]
+    public required int Seq { get; init; }
+}
+
+public sealed record AgentModelsPatch
+{
+    [JsonPropertyName("prompt_optimizer")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PromptOptimizer { get; init; }
+    [JsonPropertyName("architect")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Architect { get; init; }
+    [JsonPropertyName("developer")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Developer { get; init; }
+    [JsonPropertyName("security")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Security { get; init; }
+    [JsonPropertyName("qa")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Qa { get; init; }
+    [JsonPropertyName("review")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Review { get; init; }
+    [JsonPropertyName("devops")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Devops { get; init; }
+}
+
+/// <summary>PATCH /api/settings: only the fields to change. Model keys are not changed here.</summary>
+public sealed record SettingsPatch
+{
+    [JsonPropertyName("setupComplete")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SetupComplete { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string?> ProjectId { get; init; }
+    [JsonPropertyName("costCap")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CostCap { get; init; }
+    [JsonPropertyName("models")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentModelsPatch? Models { get; init; }
+    [JsonPropertyName("approvals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Approvals? Approvals { get; init; }
+}
+
+/// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
+public sealed record StoreModelKeyRequest
+{
+    [JsonPropertyName("provider")]
+    [JsonRequired]
+    public required string Provider { get; init; }
+    [JsonPropertyName("key")]
+    [JsonRequired]
+    public required string Key { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]
@@ -32,6 +230,114 @@ public sealed record Attachment
     [JsonPropertyName("sizeBytes")]
     [JsonRequired]
     public required int SizeBytes { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChatRole>))]
+public enum ChatRole
+{
+    [JsonStringEnumMemberName("user")] User,
+    [JsonStringEnumMemberName("crew")] Crew,
+    [JsonStringEnumMemberName("system")] System,
+}
+
+/// <summary>The status word every list shows.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChatStatus>))]
+public enum ChatStatus
+{
+    [JsonStringEnumMemberName("running")] Running,
+    [JsonStringEnumMemberName("needs-you")] NeedsYou,
+    [JsonStringEnumMemberName("done")] Done,
+    [JsonStringEnumMemberName("failed")] Failed,
+    [JsonStringEnumMemberName("idle")] Idle,
+}
+
+public sealed record ChatMessage
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("role")]
+    [JsonRequired]
+    public required ChatRole Role { get; init; }
+    [JsonPropertyName("text")]
+    [JsonRequired]
+    public required string Text { get; init; }
+    [JsonPropertyName("at")]
+    [JsonRequired]
+    public required string At { get; init; }
+}
+
+public sealed record Chat
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    [JsonRequired]
+    public required string Title { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("createdAt")]
+    [JsonRequired]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    [JsonRequired]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("pinned")]
+    [JsonRequired]
+    public required bool Pinned { get; init; }
+    [JsonPropertyName("archived")]
+    [JsonRequired]
+    public required bool Archived { get; init; }
+    [JsonPropertyName("messages")]
+    [JsonRequired]
+    public required IReadOnlyList<ChatMessage> Messages { get; init; }
+    [JsonPropertyName("runIds")]
+    [JsonRequired]
+    public required IReadOnlyList<string> RunIds { get; init; }
+}
+
+/// <summary>A chat as lists show it: no messages, plus its status and project.</summary>
+public sealed record ChatSummary
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    [JsonRequired]
+    public required string Title { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("createdAt")]
+    [JsonRequired]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    [JsonRequired]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("pinned")]
+    [JsonRequired]
+    public required bool Pinned { get; init; }
+    [JsonPropertyName("archived")]
+    [JsonRequired]
+    public required bool Archived { get; init; }
+    [JsonPropertyName("runIds")]
+    [JsonRequired]
+    public required IReadOnlyList<string> RunIds { get; init; }
+    [JsonPropertyName("status")]
+    [JsonRequired]
+    public required ChatStatus Status { get; init; }
+    [JsonPropertyName("lastMessage")]
+    [JsonRequired]
+    public required string LastMessage { get; init; }
+    [JsonPropertyName("projectName")]
+    [JsonRequired]
+    public required string ProjectName { get; init; }
+    /// <summary>The project folder cannot be found: open read-only.</summary>
+    [JsonPropertyName("folderMissing")]
+    [JsonRequired]
+    public required bool FolderMissing { get; init; }
 }
 
 /// <summary>Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.</summary>
@@ -210,13 +516,14 @@ public sealed record RunSummaryStats
     public required double DurationMs { get; init; }
 }
 
-/// <summary>Why a run ended without finishing.</summary>
+/// <summary>Why a run ended without finishing. interrupted: the API restarted while it was in progress.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunFailReason>))]
 public enum RunFailReason
 {
     [JsonStringEnumMemberName("stopped")] Stopped,
     [JsonStringEnumMemberName("rejected")] Rejected,
     [JsonStringEnumMemberName("rolled-back")] RolledBack,
+    [JsonStringEnumMemberName("interrupted")] Interrupted,
 }
 
 public sealed record Plan
@@ -292,6 +599,44 @@ public sealed record ProjectFile
     [JsonRequired]
     public required string Content { get; init; }
 }
+
+/// <summary>Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(RunStartedEvent), "run.started")]
+[JsonDerivedType(typeof(PlanProposedEvent), "plan.proposed")]
+[JsonDerivedType(typeof(GateOpenedEvent), "gate.opened")]
+[JsonDerivedType(typeof(GateResolvedEvent), "gate.resolved")]
+[JsonDerivedType(typeof(AgentStartedEvent), "agent.started")]
+[JsonDerivedType(typeof(AgentProgressEvent), "agent.progress")]
+[JsonDerivedType(typeof(AgentFinishedEvent), "agent.finished")]
+[JsonDerivedType(typeof(LogLineEvent), "log.line")]
+[JsonDerivedType(typeof(FileChangedEvent), "file.changed")]
+[JsonDerivedType(typeof(TestsStartedEvent), "tests.started")]
+[JsonDerivedType(typeof(TestsFailedEvent), "tests.failed")]
+[JsonDerivedType(typeof(HealAttemptEvent), "heal.attempt")]
+[JsonDerivedType(typeof(HealExhaustedEvent), "heal.exhausted")]
+[JsonDerivedType(typeof(HealStoppedEvent), "heal.stopped")]
+[JsonDerivedType(typeof(TestsPassedEvent), "tests.passed")]
+[JsonDerivedType(typeof(ReviewOpenedEvent), "review.opened")]
+[JsonDerivedType(typeof(RunPausedEvent), "run.paused")]
+[JsonDerivedType(typeof(RunResumedEvent), "run.resumed")]
+[JsonDerivedType(typeof(UserEditedEvent), "user.edited")]
+[JsonDerivedType(typeof(SteerReceivedEvent), "steer.received")]
+[JsonDerivedType(typeof(FilesRevertedEvent), "files.reverted")]
+[JsonDerivedType(typeof(BudgetReachedEvent), "budget.reached")]
+[JsonDerivedType(typeof(RunFinishedEvent), "run.finished")]
+[JsonDerivedType(typeof(RunFailedEvent), "run.failed")]
+[JsonDerivedType(typeof(CostUpdatedEvent), "cost.updated")]
+[JsonDerivedType(typeof(SkillsSelectedEvent), "skills.selected")]
+[JsonDerivedType(typeof(ToolRequestedEvent), "tool.requested")]
+[JsonDerivedType(typeof(ToolDecidedEvent), "tool.decided")]
+[JsonDerivedType(typeof(ToolResultEvent), "tool.result")]
+[JsonDerivedType(typeof(AttachmentAddedEvent), "attachment.added")]
+[JsonDerivedType(typeof(SecurityFindingsEvent), "security.findings")]
+[JsonDerivedType(typeof(ReviewVerdictEvent), "review.verdict")]
+[JsonDerivedType(typeof(CommitCreatedEvent), "commit.created")]
+[JsonDerivedType(typeof(RunStoppedEvent), "run.stopped")]
+public abstract record RunEvent;
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunEventType>))]
 public enum RunEventType
@@ -1349,44 +1694,7 @@ public sealed record SelectedSkill
     public required string Reason { get; init; }
 }
 
-/// <summary>Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.</summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "type", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(RunStartedEvent), "run.started")]
-[JsonDerivedType(typeof(PlanProposedEvent), "plan.proposed")]
-[JsonDerivedType(typeof(GateOpenedEvent), "gate.opened")]
-[JsonDerivedType(typeof(GateResolvedEvent), "gate.resolved")]
-[JsonDerivedType(typeof(AgentStartedEvent), "agent.started")]
-[JsonDerivedType(typeof(AgentProgressEvent), "agent.progress")]
-[JsonDerivedType(typeof(AgentFinishedEvent), "agent.finished")]
-[JsonDerivedType(typeof(LogLineEvent), "log.line")]
-[JsonDerivedType(typeof(FileChangedEvent), "file.changed")]
-[JsonDerivedType(typeof(TestsStartedEvent), "tests.started")]
-[JsonDerivedType(typeof(TestsFailedEvent), "tests.failed")]
-[JsonDerivedType(typeof(HealAttemptEvent), "heal.attempt")]
-[JsonDerivedType(typeof(HealExhaustedEvent), "heal.exhausted")]
-[JsonDerivedType(typeof(HealStoppedEvent), "heal.stopped")]
-[JsonDerivedType(typeof(TestsPassedEvent), "tests.passed")]
-[JsonDerivedType(typeof(ReviewOpenedEvent), "review.opened")]
-[JsonDerivedType(typeof(RunPausedEvent), "run.paused")]
-[JsonDerivedType(typeof(RunResumedEvent), "run.resumed")]
-[JsonDerivedType(typeof(UserEditedEvent), "user.edited")]
-[JsonDerivedType(typeof(SteerReceivedEvent), "steer.received")]
-[JsonDerivedType(typeof(FilesRevertedEvent), "files.reverted")]
-[JsonDerivedType(typeof(BudgetReachedEvent), "budget.reached")]
-[JsonDerivedType(typeof(RunFinishedEvent), "run.finished")]
-[JsonDerivedType(typeof(RunFailedEvent), "run.failed")]
-[JsonDerivedType(typeof(CostUpdatedEvent), "cost.updated")]
-[JsonDerivedType(typeof(SkillsSelectedEvent), "skills.selected")]
-[JsonDerivedType(typeof(ToolRequestedEvent), "tool.requested")]
-[JsonDerivedType(typeof(ToolDecidedEvent), "tool.decided")]
-[JsonDerivedType(typeof(ToolResultEvent), "tool.result")]
-[JsonDerivedType(typeof(AttachmentAddedEvent), "attachment.added")]
-[JsonDerivedType(typeof(SecurityFindingsEvent), "security.findings")]
-[JsonDerivedType(typeof(ReviewVerdictEvent), "review.verdict")]
-[JsonDerivedType(typeof(CommitCreatedEvent), "commit.created")]
-[JsonDerivedType(typeof(RunStoppedEvent), "run.stopped")]
-public abstract record RunEvent;
-
+/// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunPhase>))]
 public enum RunPhase
 {
@@ -1400,6 +1708,7 @@ public enum RunPhase
     [JsonStringEnumMemberName("review-gate")] ReviewGate,
     [JsonStringEnumMemberName("done")] Done,
     [JsonStringEnumMemberName("failed")] Failed,
+    [JsonStringEnumMemberName("interrupted")] Interrupted,
 }
 
 public sealed record RunSummary
@@ -1456,6 +1765,78 @@ public sealed record StartRunResult
     [JsonPropertyName("reason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StartBlock? Reason { get; init; }
+}
+
+/// <summary>That a key is stored for a provider. The key itself is never sent back.</summary>
+public sealed record ModelKeyInfo
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("provider")]
+    [JsonRequired]
+    public required string Provider { get; init; }
+    [JsonPropertyName("addedAt")]
+    [JsonRequired]
+    public required string AddedAt { get; init; }
+}
+
+/// <summary>The model each agent uses.</summary>
+public sealed record AgentModels
+{
+    [JsonPropertyName("prompt_optimizer")]
+    [JsonRequired]
+    public required string PromptOptimizer { get; init; }
+    [JsonPropertyName("architect")]
+    [JsonRequired]
+    public required string Architect { get; init; }
+    [JsonPropertyName("developer")]
+    [JsonRequired]
+    public required string Developer { get; init; }
+    [JsonPropertyName("security")]
+    [JsonRequired]
+    public required string Security { get; init; }
+    [JsonPropertyName("qa")]
+    [JsonRequired]
+    public required string Qa { get; init; }
+    [JsonPropertyName("review")]
+    [JsonRequired]
+    public required string Review { get; init; }
+    [JsonPropertyName("devops")]
+    [JsonRequired]
+    public required string Devops { get; init; }
+}
+
+public sealed record Approvals
+{
+    /// <summary>Stop before every file write, not only at the plan and the review.</summary>
+    [JsonPropertyName("gateBeforeWrite")]
+    [JsonRequired]
+    public required bool GateBeforeWrite { get; init; }
+}
+
+public sealed record Settings
+{
+    [JsonPropertyName("setupComplete")]
+    [JsonRequired]
+    public required bool SetupComplete { get; init; }
+    /// <summary>The current project, or null.</summary>
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string? ProjectId { get; init; }
+    /// <summary>Cost cap per run, in US dollars.</summary>
+    [JsonPropertyName("costCap")]
+    [JsonRequired]
+    public required double CostCap { get; init; }
+    [JsonPropertyName("models")]
+    [JsonRequired]
+    public required AgentModels Models { get; init; }
+    [JsonPropertyName("approvals")]
+    [JsonRequired]
+    public required Approvals Approvals { get; init; }
+    [JsonPropertyName("modelKeys")]
+    [JsonRequired]
+    public required IReadOnlyList<ModelKeyInfo> ModelKeys { get; init; }
 }
 
 public sealed record ToolRequest : ToolMessage
@@ -1553,6 +1934,41 @@ public sealed record ToolNeedsApproval : ToolResponse
 [JsonDerivedType(typeof(ToolError), "tool_error")]
 [JsonDerivedType(typeof(ToolNeedsApproval), "tool_needs_approval")]
 public abstract record ToolMessage;
+
+[JsonConverter(typeof(JsonStringEnumConverter<ApiErrorError>))]
+public enum ApiErrorError
+{
+    [JsonStringEnumMemberName("invalid_body")] InvalidBody,
+    [JsonStringEnumMemberName("not_found")] NotFound,
+    [JsonStringEnumMemberName("conflict")] Conflict,
+    [JsonStringEnumMemberName("unauthorized")] Unauthorized,
+    [JsonStringEnumMemberName("forbidden")] Forbidden,
+    [JsonStringEnumMemberName("internal")] Internal,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<HealthReportStatus>))]
+public enum HealthReportStatus
+{
+    [JsonStringEnumMemberName("ok")] Ok,
+    [JsonStringEnumMemberName("degraded")] Degraded,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<HealthReportDatabase>))]
+public enum HealthReportDatabase
+{
+    [JsonStringEnumMemberName("ok")] Ok,
+    [JsonStringEnumMemberName("error")] Error,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<HealthReportWorker>))]
+public enum HealthReportWorker
+{
+    [JsonStringEnumMemberName("running")] Running,
+    [JsonStringEnumMemberName("starting")] Starting,
+    [JsonStringEnumMemberName("restarting")] Restarting,
+    [JsonStringEnumMemberName("stopped")] Stopped,
+    [JsonStringEnumMemberName("error")] Error,
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<TestResultStatus>))]
 public enum TestResultStatus

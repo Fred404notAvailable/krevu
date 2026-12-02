@@ -16,8 +16,10 @@
         "handback",
         "review-gate",
         "done",
-        "failed"
-      ]
+        "failed",
+        "interrupted"
+      ],
+      "description": "interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3."
     },
     "RunSummary": {
       "type": "object",

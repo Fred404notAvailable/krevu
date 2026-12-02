@@ -6,9 +6,29 @@
  */
 export type Id = string;
 /**
- * The contract version every message carries. Raise it when a message changes in a way old readers cannot handle.
+ * A moment in time, ISO 8601 in UTC, e.g. 2026-12-02T09:30:00.000Z.
  */
-export type ContractVersion = 1;
+export type Timestamp = string;
+/**
+ * The status word every list shows.
+ */
+export type ChatStatus = 'running' | 'needs-you' | 'done' | 'failed' | 'idle';
+export type ChatRole = 'user' | 'crew' | 'system';
+/**
+ * interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.
+ */
+export type RunPhase =
+  | 'planning'
+  | 'plan-gate'
+  | 'building'
+  | 'write-gate'
+  | 'testing'
+  | 'healing'
+  | 'handback'
+  | 'review-gate'
+  | 'done'
+  | 'failed'
+  | 'interrupted';
 /**
  * approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why.
  */
@@ -17,65 +37,6 @@ export type GateDecision = 'approve' | 'edit' | 'reject';
  * Which part of the build a Developer task belongs to.
  */
 export type DeveloperSubagent = 'db' | 'api_backend' | 'frontend' | 'test_engineer';
-/**
- * What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).
- */
-export type WorkerCommand = StartRun | ResumeRun | StopRun;
-/**
- * A moment in time, ISO 8601 in UTC, e.g. 2026-12-02T09:30:00.000Z.
- */
-export type Timestamp = string;
-/**
- * A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.
- */
-export type AgentId = 'prompt_optimizer' | 'architect' | 'developer' | 'security' | 'qa' | 'review' | 'devops';
-/**
- * Where a run stops for the person: the plan, a file write, or the final review.
- */
-export type GateKind = 'plan' | 'write' | 'review';
-/**
- * Why a run ended without finishing.
- */
-export type RunFailReason = 'stopped' | 'rejected' | 'rolled-back';
-export type RunEventType =
-  | 'run.started'
-  | 'plan.proposed'
-  | 'gate.opened'
-  | 'gate.resolved'
-  | 'agent.started'
-  | 'agent.progress'
-  | 'agent.finished'
-  | 'log.line'
-  | 'file.changed'
-  | 'tests.started'
-  | 'tests.failed'
-  | 'heal.attempt'
-  | 'heal.exhausted'
-  | 'heal.stopped'
-  | 'tests.passed'
-  | 'review.opened'
-  | 'run.paused'
-  | 'run.resumed'
-  | 'user.edited'
-  | 'steer.received'
-  | 'files.reverted'
-  | 'budget.reached'
-  | 'run.finished'
-  | 'run.failed'
-  | 'cost.updated'
-  | 'skills.selected'
-  | 'tool.requested'
-  | 'tool.decided'
-  | 'tool.result'
-  | 'attachment.added'
-  | 'security.findings'
-  | 'review.verdict'
-  | 'commit.created'
-  | 'run.stopped';
-/**
- * An identifier. Always a string.
- */
-export type Id1 = string;
 /**
  * Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.
  */
@@ -114,17 +75,65 @@ export type RunEvent =
   | ReviewVerdictEvent
   | CommitCreatedEvent
   | RunStoppedEvent;
-export type RunPhase =
-  | 'planning'
-  | 'plan-gate'
-  | 'building'
-  | 'write-gate'
-  | 'testing'
-  | 'healing'
-  | 'handback'
-  | 'review-gate'
-  | 'done'
-  | 'failed';
+/**
+ * The contract version every message carries. Raise it when a message changes in a way old readers cannot handle.
+ */
+export type ContractVersion = 1;
+/**
+ * Where a run stops for the person: the plan, a file write, or the final review.
+ */
+export type GateKind = 'plan' | 'write' | 'review';
+/**
+ * A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.
+ */
+export type AgentId = 'prompt_optimizer' | 'architect' | 'developer' | 'security' | 'qa' | 'review' | 'devops';
+/**
+ * Why a run ended without finishing. interrupted: the API restarted while it was in progress.
+ */
+export type RunFailReason = 'stopped' | 'rejected' | 'rolled-back' | 'interrupted';
+/**
+ * An identifier. Always a string.
+ */
+export type Id1 = string;
+/**
+ * What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).
+ */
+export type WorkerCommand = StartRun | ResumeRun | StopRun;
+export type RunEventType =
+  | 'run.started'
+  | 'plan.proposed'
+  | 'gate.opened'
+  | 'gate.resolved'
+  | 'agent.started'
+  | 'agent.progress'
+  | 'agent.finished'
+  | 'log.line'
+  | 'file.changed'
+  | 'tests.started'
+  | 'tests.failed'
+  | 'heal.attempt'
+  | 'heal.exhausted'
+  | 'heal.stopped'
+  | 'tests.passed'
+  | 'review.opened'
+  | 'run.paused'
+  | 'run.resumed'
+  | 'user.edited'
+  | 'steer.received'
+  | 'files.reverted'
+  | 'budget.reached'
+  | 'run.finished'
+  | 'run.failed'
+  | 'cost.updated'
+  | 'skills.selected'
+  | 'tool.requested'
+  | 'tool.decided'
+  | 'tool.result'
+  | 'attachment.added'
+  | 'security.findings'
+  | 'review.verdict'
+  | 'commit.created'
+  | 'run.stopped';
 /**
  * Why a run could not start.
  */
@@ -154,62 +163,116 @@ export type Id2 = string;
  */
 export type ToolMessage = ToolRequest | ToolResult | ToolError | ToolNeedsApproval;
 
-export interface Attachment {
-  id: Id;
+/**
+ * Every 4xx and 5xx answer.
+ */
+export interface ApiError {
+  error: 'invalid_body' | 'not_found' | 'conflict' | 'unauthorized' | 'forbidden' | 'internal';
   /**
-   * The file name as the person gave it.
+   * What went wrong, in plain words.
    */
+  message: string;
+  /**
+   * For invalid_body: each problem, with its path in the body.
+   */
+  details?: string[];
+}
+export interface HealthReport {
+  status: 'ok' | 'degraded';
+  api: 'ok';
+  database: 'ok' | 'error';
+  worker: 'running' | 'starting' | 'restarting' | 'stopped' | 'error';
+  version: string;
+}
+export interface ProjectList {
+  projects: Project[];
+}
+export interface Project {
+  id: Id;
   name: string;
   /**
-   * e.g. image/png, application/pdf, text/plain.
+   * Where the project lives, as the person chose it.
    */
-  mediaType: string;
-  sizeBytes: number;
+  folder: string;
+  folderExists: boolean;
+  branch: string;
 }
 /**
- * Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.
+ * Open a folder as a project. POST /api/projects/demo opens the demo project and takes no body.
  */
-export interface ProjectRef {
+export interface OpenProjectRequest {
+  folder: string;
+}
+export interface ProjectFileList {
+  files: ProjectFile[];
+}
+export interface ProjectFile {
+  /**
+   * Relative to the project folder, with forward slashes.
+   */
+  path: string;
+  content: string;
+}
+export interface ChatList {
+  chats: ChatSummary[];
+}
+/**
+ * A chat as lists show it: no messages, plus its status and project.
+ */
+export interface ChatSummary {
+  id: Id;
+  title: string;
   projectId: Id;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  pinned: boolean;
+  archived: boolean;
+  runIds: Id[];
+  status: ChatStatus;
+  lastMessage: string;
+  projectName: string;
   /**
-   * The commit or snapshot the run starts from, if the API pins one.
+   * The project folder cannot be found: open read-only.
    */
-  revision?: string;
+  folderMissing: boolean;
 }
-export interface RunSettings {
-  /**
-   * Heal attempts per failing test before the run hands back. Absent means 5.
-   */
-  maxHealAttempts?: number;
-  /**
-   * US dollars for this run.
-   */
-  costCap: number;
-}
-export interface StartRun {
-  contractVersion: ContractVersion;
-  type: 'start_run';
-  runId: Id;
+export interface CreateChatRequest {
+  projectId: Id;
   prompt: string;
-  attachments: Attachment[];
-  project: ProjectRef;
-  settings: RunSettings;
 }
-export interface ResumeRun {
-  contractVersion: ContractVersion;
-  type: 'resume_run';
-  runId: Id;
-  gateId: Id;
+export interface AppendMessageRequest {
+  role: ChatRole;
+  text: string;
+}
+export interface StartRunRequest {
+  chatId: Id;
+  prompt: string;
+}
+export interface RunList {
+  runs: RunSummary[];
+}
+export interface RunSummary {
+  id: Id;
+  chatId: Id;
+  projectId: Id;
+  prompt: string;
+  phase: RunPhase;
+  paused: boolean;
+  startedAt: Timestamp;
+  finishedAt?: Timestamp;
+  /**
+   * US dollars so far.
+   */
+  cost: number;
+}
+/**
+ * Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.
+ */
+export interface ResolveGateRequest {
   decision: GateDecision;
   editedPlan?: Plan;
-  /**
-   * Why, or what to change.
-   */
   comment?: string;
 }
-/**
- * With decision 'edit' at a plan gate: the plan as the person changed it.
- */
 export interface Plan {
   /**
    * What will be built, in a few plain sentences.
@@ -242,67 +305,12 @@ export interface PlanTask {
    */
   acceptance: string[];
 }
-export interface StopRun {
-  contractVersion: ContractVersion;
-  type: 'stop_run';
-  runId: Id;
-}
-export interface TestResult {
-  name: string;
-  status: 'pass' | 'fail' | 'pending';
-  ms?: number;
-}
-export interface FailedTest {
-  name: string;
-  /**
-   * Plain words: what failed and why.
-   */
-  message: string;
-  /**
-   * The failing line of output, quoted as is.
-   */
-  quote: string;
-}
-export interface RunSummaryStats {
-  filesChanged: number;
-  testsPassing: number;
-  testsTotal: number;
-  /**
-   * US dollars.
-   */
-  cost: number;
-  durationMs: number;
-}
-export interface Plan1 {
-  /**
-   * What will be built, in a few plain sentences.
-   */
-  summary: string;
-  /**
-   * What could go wrong, one item each.
-   */
-  risks: string[];
-  /**
-   * @minItems 1
-   */
-  tasks: [PlanTask, ...PlanTask[]];
-}
-export interface Project {
-  id: Id;
-  name: string;
-  /**
-   * Where the project lives, as the person chose it.
-   */
-  folder: string;
-  folderExists: boolean;
-  branch: string;
-}
-export interface ProjectFile {
-  /**
-   * Relative to the project folder, with forward slashes.
-   */
-  path: string;
-  content: string;
+/**
+ * A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.
+ */
+export interface SequencedEvent {
+  seq: number;
+  event: RunEvent;
 }
 export interface RunStartedEvent {
   contractVersion: ContractVersion;
@@ -328,12 +336,12 @@ export interface PlanProposedPayload {
   markdown: string;
   estimatedCost: number;
   files: string[];
-  plan?: Plan2;
+  plan?: Plan1;
 }
 /**
  * The plan in its strict form; the Markdown is for people.
  */
-export interface Plan2 {
+export interface Plan1 {
   /**
    * What will be built, in a few plain sentences.
    */
@@ -464,6 +472,22 @@ export interface TestsFailedPayload {
   failed: FailedTest;
   results: TestResult[];
 }
+export interface FailedTest {
+  name: string;
+  /**
+   * Plain words: what failed and why.
+   */
+  message: string;
+  /**
+   * The failing line of output, quoted as is.
+   */
+  quote: string;
+}
+export interface TestResult {
+  name: string;
+  status: 'pass' | 'fail' | 'pending';
+  ms?: number;
+}
 export interface HealAttemptEvent {
   contractVersion: ContractVersion;
   type: 'heal.attempt';
@@ -593,6 +617,16 @@ export interface RunFinishedEvent {
 export interface RunFinishedPayload {
   stats: RunSummaryStats;
 }
+export interface RunSummaryStats {
+  filesChanged: number;
+  testsPassing: number;
+  testsTotal: number;
+  /**
+   * US dollars.
+   */
+  cost: number;
+  durationMs: number;
+}
 export interface RunFailedEvent {
   contractVersion: ContractVersion;
   type: 'run.failed';
@@ -705,13 +739,17 @@ export interface AttachmentAddedEvent {
 export interface AttachmentAddedPayload {
   attachment: Attachment;
 }
-export interface SecurityFinding {
+export interface Attachment {
   id: Id;
-  severity: 'info' | 'low' | 'medium' | 'high' | 'critical';
-  title: string;
-  detail: string;
-  file?: string;
-  line?: number;
+  /**
+   * The file name as the person gave it.
+   */
+  name: string;
+  /**
+   * e.g. image/png, application/pdf, text/plain.
+   */
+  mediaType: string;
+  sizeBytes: number;
 }
 export interface SecurityFindingsEvent {
   contractVersion: ContractVersion;
@@ -726,10 +764,13 @@ export interface SecurityFindingsEvent {
 export interface SecurityFindingsPayload {
   findings: SecurityFinding[];
 }
-export interface ReviewComment {
+export interface SecurityFinding {
+  id: Id;
+  severity: 'info' | 'low' | 'medium' | 'high' | 'critical';
+  title: string;
+  detail: string;
   file?: string;
   line?: number;
-  text: string;
 }
 export interface ReviewVerdictEvent {
   contractVersion: ContractVersion;
@@ -745,6 +786,11 @@ export interface ReviewVerdictPayload {
   verdict: 'approve' | 'request_changes';
   summary: string;
   comments: ReviewComment[];
+}
+export interface ReviewComment {
+  file?: string;
+  line?: number;
+  text: string;
 }
 export interface CommitCreatedEvent {
   contractVersion: ContractVersion;
@@ -776,19 +822,163 @@ export interface RunStoppedPayload {
   reason: 'user' | 'cost_cap';
   detail?: string;
 }
-export interface RunSummary {
-  id: Id;
-  chatId: Id;
-  projectId: Id;
-  prompt: string;
-  phase: RunPhase;
-  paused: boolean;
-  startedAt: Timestamp;
-  finishedAt?: Timestamp;
+/**
+ * GET /api/runs/{id}/events?afterSeq=n: the stored events after n, oldest first.
+ */
+export interface EventList {
+  events: SequencedEvent[];
+}
+/**
+ * The API's answer to POST /internal/events: the seq it gave the event.
+ */
+export interface EventAck {
+  seq: number;
+}
+export interface AgentModelsPatch {
+  prompt_optimizer?: string;
+  architect?: string;
+  developer?: string;
+  security?: string;
+  qa?: string;
+  review?: string;
+  devops?: string;
+}
+/**
+ * PATCH /api/settings: only the fields to change. Model keys are not changed here.
+ */
+export interface SettingsPatch {
+  setupComplete?: boolean;
+  projectId?: string | null;
+  costCap?: number;
+  models?: AgentModelsPatch;
+  approvals?: Approvals;
+}
+export interface Approvals {
   /**
-   * US dollars so far.
+   * Stop before every file write, not only at the plan and the review.
    */
-  cost: number;
+  gateBeforeWrite: boolean;
+}
+/**
+ * PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.
+ */
+export interface StoreModelKeyRequest {
+  provider: string;
+  key: string;
+}
+export interface ChatMessage {
+  id: Id;
+  role: ChatRole;
+  text: string;
+  at: Timestamp;
+}
+export interface Chat {
+  id: Id;
+  title: string;
+  projectId: Id;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  pinned: boolean;
+  archived: boolean;
+  messages: ChatMessage[];
+  runIds: Id[];
+}
+/**
+ * Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.
+ */
+export interface ProjectRef {
+  projectId: Id;
+  /**
+   * The commit or snapshot the run starts from, if the API pins one.
+   */
+  revision?: string;
+}
+export interface RunSettings {
+  /**
+   * Heal attempts per failing test before the run hands back. Absent means 5.
+   */
+  maxHealAttempts?: number;
+  /**
+   * US dollars for this run.
+   */
+  costCap: number;
+}
+export interface StartRun {
+  contractVersion: ContractVersion;
+  type: 'start_run';
+  runId: Id;
+  prompt: string;
+  attachments: Attachment[];
+  project: ProjectRef;
+  settings: RunSettings;
+}
+export interface ResumeRun {
+  contractVersion: ContractVersion;
+  type: 'resume_run';
+  runId: Id;
+  gateId: Id;
+  decision: GateDecision;
+  editedPlan?: Plan2;
+  /**
+   * Why, or what to change.
+   */
+  comment?: string;
+}
+/**
+ * With decision 'edit' at a plan gate: the plan as the person changed it.
+ */
+export interface Plan2 {
+  /**
+   * What will be built, in a few plain sentences.
+   */
+  summary: string;
+  /**
+   * What could go wrong, one item each.
+   */
+  risks: string[];
+  /**
+   * @minItems 1
+   */
+  tasks: [PlanTask, ...PlanTask[]];
+}
+export interface StopRun {
+  contractVersion: ContractVersion;
+  type: 'stop_run';
+  runId: Id;
+}
+/**
+ * That a key is stored for a provider. The key itself is never sent back.
+ */
+export interface ModelKeyInfo {
+  id: Id;
+  provider: string;
+  addedAt: Timestamp;
+}
+/**
+ * The model each agent uses.
+ */
+export interface AgentModels {
+  prompt_optimizer: string;
+  architect: string;
+  developer: string;
+  security: string;
+  qa: string;
+  review: string;
+  devops: string;
+}
+export interface Settings {
+  setupComplete: boolean;
+  /**
+   * The current project, or null.
+   */
+  projectId: string | null;
+  /**
+   * Cost cap per run, in US dollars.
+   */
+  costCap: number;
+  models: AgentModels;
+  approvals: Approvals;
+  modelKeys: ModelKeyInfo[];
 }
 export interface ToolRequest {
   contractVersion: ContractVersion;

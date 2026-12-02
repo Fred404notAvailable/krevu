@@ -1,0 +1,7 @@
+{
+  "status": "degraded",
+  "api": "ok",
+  "database": "ok",
+  "worker": "restarting",
+  "version": "0.2.0"
+}

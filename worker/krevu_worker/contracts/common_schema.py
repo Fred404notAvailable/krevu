@@ -116,8 +116,12 @@ class RunSummaryStats(BaseModel):
     durationMs: Annotated[float, Field(ge=0.0)]
 
 
-class RunFailReason(RootModel[Literal['stopped', 'rejected', 'rolled-back']]):
+class RunFailReason(
+    RootModel[Literal['stopped', 'rejected', 'rolled-back', 'interrupted']]
+):
     root: Annotated[
-        Literal['stopped', 'rejected', 'rolled-back'],
-        Field(description='Why a run ended without finishing.'),
+        Literal['stopped', 'rejected', 'rolled-back', 'interrupted'],
+        Field(
+            description='Why a run ended without finishing. interrupted: the API restarted while it was in progress.'
+        ),
     ]

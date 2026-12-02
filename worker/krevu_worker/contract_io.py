@@ -15,12 +15,15 @@ from typing import Any
 
 from pydantic import BaseModel, RootModel, ValidationError
 
+from .contracts import api_schema
 from .contracts.attachment_schema import Attachment
+from .contracts.chat_schema import Chat
 from .contracts.command_schema import WorkerCommand
 from .contracts.plan_schema import Plan
 from .contracts.project_schema import Project
 from .contracts.run_event_schema import RunEvent
 from .contracts.run_summary_schema import RunSummary
+from .contracts.settings_schema import Settings
 from .contracts.tool_schema import ToolMessage
 from .plan_rules import plan_problems
 
@@ -33,7 +36,14 @@ ROOTS: dict[str, type[BaseModel]] = {
     "run-summary": RunSummary,
     "project": Project,
     "attachment": Attachment,
+    "chat": Chat,
+    "settings": Settings,
 }
+# API bodies: "api.<Body>" -> api_schema.<Body>.
+ROOTS.update({f"api.{name}": getattr(api_schema, name) for name in (
+    "ApiError", "HealthReport", "ProjectList", "OpenProjectRequest", "ProjectFileList", "ChatList", "CreateChatRequest",
+    "AppendMessageRequest", "StartRunRequest", "RunList", "ResolveGateRequest", "SequencedEvent", "EventList", "EventAck",
+    "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest")})
 
 
 def _plans(node: Any) -> list[Plan]:

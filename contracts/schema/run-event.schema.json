@@ -2,115 +2,119 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://krevu.local/contracts/run-event.schema.json",
   "title": "RunEvent",
-  "description": "Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
-  "oneOf": [
-    {
-      "$ref": "#/$defs/RunStartedEvent"
-    },
-    {
-      "$ref": "#/$defs/PlanProposedEvent"
-    },
-    {
-      "$ref": "#/$defs/GateOpenedEvent"
-    },
-    {
-      "$ref": "#/$defs/GateResolvedEvent"
-    },
-    {
-      "$ref": "#/$defs/AgentStartedEvent"
-    },
-    {
-      "$ref": "#/$defs/AgentProgressEvent"
-    },
-    {
-      "$ref": "#/$defs/AgentFinishedEvent"
-    },
-    {
-      "$ref": "#/$defs/LogLineEvent"
-    },
-    {
-      "$ref": "#/$defs/FileChangedEvent"
-    },
-    {
-      "$ref": "#/$defs/TestsStartedEvent"
-    },
-    {
-      "$ref": "#/$defs/TestsFailedEvent"
-    },
-    {
-      "$ref": "#/$defs/HealAttemptEvent"
-    },
-    {
-      "$ref": "#/$defs/HealExhaustedEvent"
-    },
-    {
-      "$ref": "#/$defs/HealStoppedEvent"
-    },
-    {
-      "$ref": "#/$defs/TestsPassedEvent"
-    },
-    {
-      "$ref": "#/$defs/ReviewOpenedEvent"
-    },
-    {
-      "$ref": "#/$defs/RunPausedEvent"
-    },
-    {
-      "$ref": "#/$defs/RunResumedEvent"
-    },
-    {
-      "$ref": "#/$defs/UserEditedEvent"
-    },
-    {
-      "$ref": "#/$defs/SteerReceivedEvent"
-    },
-    {
-      "$ref": "#/$defs/FilesRevertedEvent"
-    },
-    {
-      "$ref": "#/$defs/BudgetReachedEvent"
-    },
-    {
-      "$ref": "#/$defs/RunFinishedEvent"
-    },
-    {
-      "$ref": "#/$defs/RunFailedEvent"
-    },
-    {
-      "$ref": "#/$defs/CostUpdatedEvent"
-    },
-    {
-      "$ref": "#/$defs/SkillsSelectedEvent"
-    },
-    {
-      "$ref": "#/$defs/ToolRequestedEvent"
-    },
-    {
-      "$ref": "#/$defs/ToolDecidedEvent"
-    },
-    {
-      "$ref": "#/$defs/ToolResultEvent"
-    },
-    {
-      "$ref": "#/$defs/AttachmentAddedEvent"
-    },
-    {
-      "$ref": "#/$defs/SecurityFindingsEvent"
-    },
-    {
-      "$ref": "#/$defs/ReviewVerdictEvent"
-    },
-    {
-      "$ref": "#/$defs/CommitCreatedEvent"
-    },
-    {
-      "$ref": "#/$defs/RunStoppedEvent"
-    }
-  ],
-  "discriminator": {
-    "propertyName": "type"
-  },
+  "description": "Every change to a run. The root is the RunEvent union.",
+  "$ref": "#/$defs/RunEvent",
   "$defs": {
+    "RunEvent": {
+      "description": "Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RunStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/PlanProposedEvent"
+        },
+        {
+          "$ref": "#/$defs/GateOpenedEvent"
+        },
+        {
+          "$ref": "#/$defs/GateResolvedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentProgressEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentFinishedEvent"
+        },
+        {
+          "$ref": "#/$defs/LogLineEvent"
+        },
+        {
+          "$ref": "#/$defs/FileChangedEvent"
+        },
+        {
+          "$ref": "#/$defs/TestsStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/TestsFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/HealAttemptEvent"
+        },
+        {
+          "$ref": "#/$defs/HealExhaustedEvent"
+        },
+        {
+          "$ref": "#/$defs/HealStoppedEvent"
+        },
+        {
+          "$ref": "#/$defs/TestsPassedEvent"
+        },
+        {
+          "$ref": "#/$defs/ReviewOpenedEvent"
+        },
+        {
+          "$ref": "#/$defs/RunPausedEvent"
+        },
+        {
+          "$ref": "#/$defs/RunResumedEvent"
+        },
+        {
+          "$ref": "#/$defs/UserEditedEvent"
+        },
+        {
+          "$ref": "#/$defs/SteerReceivedEvent"
+        },
+        {
+          "$ref": "#/$defs/FilesRevertedEvent"
+        },
+        {
+          "$ref": "#/$defs/BudgetReachedEvent"
+        },
+        {
+          "$ref": "#/$defs/RunFinishedEvent"
+        },
+        {
+          "$ref": "#/$defs/RunFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/CostUpdatedEvent"
+        },
+        {
+          "$ref": "#/$defs/SkillsSelectedEvent"
+        },
+        {
+          "$ref": "#/$defs/ToolRequestedEvent"
+        },
+        {
+          "$ref": "#/$defs/ToolDecidedEvent"
+        },
+        {
+          "$ref": "#/$defs/ToolResultEvent"
+        },
+        {
+          "$ref": "#/$defs/AttachmentAddedEvent"
+        },
+        {
+          "$ref": "#/$defs/SecurityFindingsEvent"
+        },
+        {
+          "$ref": "#/$defs/ReviewVerdictEvent"
+        },
+        {
+          "$ref": "#/$defs/CommitCreatedEvent"
+        },
+        {
+          "$ref": "#/$defs/RunStoppedEvent"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "type"
+      }
+    },
     "RunEventType": {
       "enum": [
         "run.started",

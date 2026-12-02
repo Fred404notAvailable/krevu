@@ -128,11 +128,12 @@
       "additionalProperties": false
     },
     "RunFailReason": {
-      "description": "Why a run ended without finishing.",
+      "description": "Why a run ended without finishing. interrupted: the API restarted while it was in progress.",
       "enum": [
         "stopped",
         "rejected",
-        "rolled-back"
+        "rolled-back",
+        "interrupted"
       ]
     }
   }

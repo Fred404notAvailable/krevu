@@ -6,4 +6,13 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The contract schemas, checked by ContractSchemas before any message is read. -->
+    <EmbeddedResource Include="..\..\contracts\schema\*.schema.json" LogicalName="Krevu.Contracts.Schema.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

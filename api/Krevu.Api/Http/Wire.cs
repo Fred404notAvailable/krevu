@@ -36,6 +36,11 @@ public static class Wire
         }
     }
 
+    /// <summary>An enum value as the contract writes it ("plan-gate", "api_backend").</summary>
+    public static string Enum<T>(T value) where T : struct, System.Enum => JsonSerializer.Serialize(value, KrevuJson.Options).Trim('"');
+
+    public static T ParseEnum<T>(string wire) where T : struct, System.Enum => JsonSerializer.Deserialize<T>($"\"{wire}\"", KrevuJson.Options);
+
     public static string NewId(string prefix) => $"{prefix}_{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}";
 }
 

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using Krevu.Api;
 using Krevu.Api.Data;
 using Krevu.Api.Http;
@@ -39,52 +38,30 @@ builder.Services.AddSingleton<ISecretStore>(sp =>
         ? new WindowsCredentialStore()
         : new InMemorySecretStore());
 builder.Services.AddScoped<SettingsStore>();
+builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<RunService>();
+builder.Services.AddSingleton<EventHub>();
+builder.Services.AddSingleton<IPathGuard, SimplePathGuard>();
+builder.Services.AddSingleton<ToolPolicy>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddSingleton<WorkerLink>();
-builder.Services.AddSingleton<WorkerClient>();
+builder.Services.AddSingleton<IWorkerCommands, WorkerClient>();
 builder.Services.AddHostedService<StartupTasks>();
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerSupervisor>());
 
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(origin => KrevuOptions.Resolve(builder.Configuration).AllowedOrigins
+        .Any(a => string.Equals(a.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+    .AllowAnyHeader().AllowAnyMethod()));
+
 var app = builder.Build();
-
-var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
-
-app.MapGet("/health", async (KrevuDb db, WorkerLink worker, CancellationToken ct) =>
-{
-    bool dbOk;
-    try { dbOk = await db.Database.CanConnectAsync(ct); } catch { dbOk = false; }
-    var w = worker.State switch
-    {
-        WorkerState.Running => HealthReportWorker.Running,
-        WorkerState.Starting => HealthReportWorker.Starting,
-        WorkerState.Restarting => HealthReportWorker.Restarting,
-        WorkerState.Error => HealthReportWorker.Error,
-        _ => HealthReportWorker.Stopped,
-    };
-    var ok = dbOk && w == HealthReportWorker.Running;
-    return Wire.Json(new HealthReport
-    {
-        Status = ok ? HealthReportStatus.Ok : HealthReportStatus.Degraded,
-        Api = "ok",
-        Database = dbOk ? HealthReportDatabase.Ok : HealthReportDatabase.Error,
-        Worker = w,
-        Version = version,
-    });
-});
-
-// Write-only: the key goes to the secret store. No endpoint returns it.
-app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore settings, CancellationToken ct) =>
-{
-    var body = await Wire.ReadAsync<StoreModelKeyRequest>(req);
-    if (body.Problem is not null) return body.Problem;
-    await settings.AddModelKeyAsync(body.Value!.Provider, body.Value.Key, ct);
-    return Results.NoContent();
-});
-app.MapDelete("/api/secrets/model-key/{id}", async (string id, SettingsStore settings, CancellationToken ct) =>
-    await settings.RemoveModelKeyAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"model key {id}"));
-
+app.UseMiddleware<Guards>();
+app.UseCors();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+app.MapKrevu();
 app.Run();
 
 /// <summary>Visible to WebApplicationFactory in the tests.</summary>
@@ -102,6 +79,29 @@ namespace Krevu.Api
             var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
             await db.Database.MigrateAsync(ct);
             log.LogInformation("Database ready at {Path}", opts.DatabasePath);
+
+            // Runs that were in progress when the API last stopped keep their events and become interrupted.
+            await scope.ServiceProvider.GetRequiredService<RunService>()
+                .InterruptActiveAsync("Krevu stopped while this run was in progress.", ct);
+
+            // The crew's chat messages follow the events.
+            var hub = services.GetRequiredService<EventHub>();
+            hub.Stored += async (runId, e) =>
+            {
+                using var s = services.CreateScope();
+                await s.ServiceProvider.GetRequiredService<ChatService>().SayForEventAsync(runId, e);
+            };
+
+            // A worker that dies takes its runs with it.
+            services.GetRequiredService<WorkerLink>().Exited += launch => Task.Run(async () =>
+            {
+                try
+                {
+                    using var s = services.CreateScope();
+                    await s.ServiceProvider.GetRequiredService<RunService>().InterruptActiveAsync("The worker stopped while this run was in progress.");
+                }
+                catch (Exception e) when (e is ObjectDisposedException or OperationCanceledException) { }
+            });
         }
 
         public Task StopAsync(CancellationToken ct) => Task.CompletedTask;

@@ -1,0 +1,186 @@
+using System.Net.WebSockets;
+using System.Text;
+using Krevu.Api.Data;
+using Krevu.Api.Services;
+using Krevu.Api.Worker;
+using Krevu.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Krevu.Api.Http;
+
+/// <summary>Every endpoint (docs/architecture.md lists them).</summary>
+public static class Endpoints
+{
+    public static void MapKrevu(this WebApplication app)
+    {
+        var version = typeof(Program).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+        app.MapGet("/health", async (KrevuDb db, WorkerLink worker, IWorkerCommands commands, CancellationToken ct) =>
+        {
+            bool dbOk;
+            try { dbOk = await db.Database.CanConnectAsync(ct); } catch { dbOk = false; }
+            var w = commands.AlwaysReady ? HealthReportWorker.Running : worker.State switch
+            {
+                WorkerState.Running => HealthReportWorker.Running,
+                WorkerState.Starting => HealthReportWorker.Starting,
+                WorkerState.Restarting => HealthReportWorker.Restarting,
+                WorkerState.Error => HealthReportWorker.Error,
+                _ => HealthReportWorker.Stopped,
+            };
+            return Wire.Json(new HealthReport
+            {
+                Status = dbOk && w == HealthReportWorker.Running ? HealthReportStatus.Ok : HealthReportStatus.Degraded,
+                Api = "ok",
+                Database = dbOk ? HealthReportDatabase.Ok : HealthReportDatabase.Error,
+                Worker = w,
+                Version = version,
+            });
+        });
+
+        // --- projects ---
+        app.MapGet("/api/projects", async (ProjectService p, CancellationToken ct) => Wire.Json(new ProjectList { Projects = await p.ListAsync(ct) }));
+        app.MapGet("/api/projects/{id}", async (string id, ProjectService p, CancellationToken ct) =>
+            await p.FindAsync(id, ct) is { } row ? Wire.Json(ProjectService.ToContract(row)) : Wire.NotFound($"project {id}"));
+        app.MapPost("/api/projects", async (HttpRequest req, ProjectService p, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<OpenProjectRequest>(req);
+            return body.Problem ?? Wire.Json(await p.AddAsync(body.Value!.Folder, ct));
+        });
+        app.MapPost("/api/projects/demo", async (ProjectService p, CancellationToken ct) => Wire.Json(await p.AddDemoAsync(ct)));
+        app.MapGet("/api/projects/{id}/files", async (string id, ProjectService p, CancellationToken ct) =>
+            await p.FindAsync(id, ct) is { } row
+                ? Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) })
+                : Wire.NotFound($"project {id}"));
+
+        // --- chats ---
+        app.MapGet("/api/chats", async (ChatService c, CancellationToken ct) => Wire.Json(new ChatList { Chats = await c.ListAsync(ct) }));
+        app.MapPost("/api/chats", async (HttpRequest req, ChatService c, ProjectService p, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<CreateChatRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (await p.FindAsync(body.Value!.ProjectId, ct) is null) return Wire.NotFound($"project {body.Value.ProjectId}");
+            return Wire.Json(await c.CreateAsync(body.Value.ProjectId, body.Value.Prompt, ct));
+        });
+        app.MapGet("/api/chats/{id}", async (string id, ChatService c, CancellationToken ct) =>
+            await c.FindAsync(id, ct) is { } row ? Wire.Json(await c.ToContractAsync(row, ct)) : Wire.NotFound($"chat {id}"));
+        app.MapPost("/api/chats/{id}/messages", async (string id, HttpRequest req, ChatService c, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<AppendMessageRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (await c.FindAsync(id, ct) is not { } row) return Wire.NotFound($"chat {id}");
+            await c.AppendAsync(row, body.Value!.Role, body.Value.Text, ct);
+            return Wire.Json(await c.ToContractAsync(row, ct));
+        });
+
+        // --- runs ---
+        app.MapPost("/api/runs", async (HttpRequest req, RunService runs, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<StartRunRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (result, problem) = await runs.StartAsync(body.Value!, ct);
+            return problem ?? Wire.Json(result!);
+        });
+        app.MapGet("/api/runs", async (RunService runs, CancellationToken ct) => Wire.Json(new RunList { Runs = await runs.ListAsync(ct) }));
+        app.MapGet("/api/runs/{id}", async (string id, RunService runs, CancellationToken ct) =>
+            await runs.FindAsync(id, ct) is { } row ? Wire.Json(RunService.ToContract(row)) : Wire.NotFound($"run {id}"));
+        app.MapGet("/api/runs/{id}/events", async (string id, int? afterSeq, KrevuDb db, RunService runs, CancellationToken ct) =>
+            await runs.FindAsync(id, ct) is null
+                ? Wire.NotFound($"run {id}")
+                : Wire.Json(new EventList { Events = await EventHub.ReadAsync(db, id, Math.Max(0, afterSeq ?? 0), ct) }));
+        app.MapPost("/api/runs/{id}/gates/{gateId}", async (string id, string gateId, HttpRequest req, RunService runs, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<ResolveGateRequest>(req);
+            return body.Problem ?? await runs.ResolveGateAsync(id, gateId, body.Value!, ct);
+        });
+        app.MapPost("/api/runs/{id}/stop", async (string id, RunService runs, CancellationToken ct) => await runs.StopAsync(id, ct));
+        app.Map("/api/runs/{id}/stream", Stream);
+
+        // --- settings and secrets ---
+        app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(await s.GetAsync(ct)));
+        app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SettingsPatch>(req);
+            return body.Problem ?? Wire.Json(await s.PatchAsync(body.Value!, ct));
+        });
+        // Write-only: the key goes to the secret store. No endpoint returns it.
+        app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<StoreModelKeyRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            await s.AddModelKeyAsync(body.Value!.Provider, body.Value.Key, ct);
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/secrets/model-key/{id}", async (string id, SettingsStore s, CancellationToken ct) =>
+            await s.RemoveModelKeyAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"model key {id}"));
+
+        // --- internal (worker only; Guards checks the token first) ---
+        app.MapPost("/internal/events", async (HttpRequest req, EventHub hub, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<RunEvent>(req);
+            if (body.Problem is not null) return body.Problem;
+            var seq = await hub.AppendAsync(body.Value!, ct);
+            return seq is { } s ? Wire.Json(new EventAck { Seq = s }) : Wire.NotFound("run for this event");
+        });
+        app.MapPost("/internal/tool", async (HttpRequest req, KrevuDb db, ToolPolicy policy, RunService runs, ProjectService projects,
+            TimeProvider time, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<ToolMessage>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (body.Value is not ToolRequest tr)
+                return Wire.Error(400, ApiErrorError.InvalidBody, "The worker sends tool_request here.", ["$.type: expected tool_request"]);
+            if (await runs.FindAsync(tr.RunId, ct) is not { } run || await projects.FindAsync(run.ProjectId, ct) is not { } project)
+                return Wire.NotFound($"run {tr.RunId}");
+            return Wire.Json<ToolResponse>(await policy.HandleAsync(tr, project.Folder, db, time, ct));
+        });
+    }
+
+    /// <summary>
+    /// WS /api/runs/{id}/stream?afterSeq=n: the stored events after n, then each new one,
+    /// one SequencedEvent per text message.
+    /// </summary>
+    private static async Task Stream(HttpContext ctx, string id, EventHub hub, RunService runs)
+    {
+        if (!ctx.WebSockets.IsWebSocketRequest)
+        {
+            await Wire.Error(400, ApiErrorError.InvalidBody, "This endpoint is a WebSocket.").ExecuteAsync(ctx);
+            return;
+        }
+        if (await runs.FindAsync(id, ctx.RequestAborted) is null)
+        {
+            await Wire.NotFound($"run {id}").ExecuteAsync(ctx);
+            return;
+        }
+        var afterSeq = int.TryParse(ctx.Request.Query["afterSeq"], out var a) && a > 0 ? a : 0;
+        using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
+        using var sub = await hub.SubscribeAsync(id, afterSeq, ctx.RequestAborted);
+        using var closed = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+
+        // The client sends nothing; reading only notices when it goes away.
+        var reading = Task.Run(async () =>
+        {
+            var buf = new byte[256];
+            try
+            {
+                while (socket.State == WebSocketState.Open)
+                    if ((await socket.ReceiveAsync(buf, closed.Token)).MessageType == WebSocketMessageType.Close) break;
+            }
+            catch (Exception) { }
+            closed.Cancel();
+        });
+
+        try
+        {
+            foreach (var e in sub.Replay) await Send(socket, e, closed.Token);
+            await foreach (var e in sub.Live.ReadAllAsync(closed.Token)) await Send(socket, e, closed.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); } catch (WebSocketException) { }
+        await reading;
+    }
+
+    private static Task Send(WebSocket socket, SequencedEvent e, CancellationToken ct) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(KrevuJson.Write(e)), WebSocketMessageType.Text, true, ct);
+}

@@ -81,6 +81,15 @@ first; `..`, links that point out, UNC paths, device paths and alternate data
 streams are refused; comparison is case-insensitive. Forbidden roots come from
 `vault-tools/devcrew.config.yaml` (`forbidden_roots`).
 
+**What the API writes itself.** The worker does not know which chat a run
+belongs to, so the API writes `run.started` (seq 1) when it creates the run and
+then sends `start_run`. The crew's messages in the chat ("Plan ready for your
+review.", "Tests pass.", "Done. ...") are written by the API when the events
+that cause them are stored, with the mock engine's words
+(`ChatService.SayForEventAsync`). The run summary's phase, pause and cost
+follow the events the same way the mock's do (`RunState`). If the worker cannot
+be reached, Stop ends the run itself (`run.stopped`, then `run.failed`).
+
 **Restart.** On start, before it accepts requests, the API finds every run
 whose phase is not `done`, `failed` or `interrupted`, sets the phase to
 `interrupted`, and appends one event to it: `run.failed` with reason

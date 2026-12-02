@@ -17,9 +17,16 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     public MemoryLogSink Logs { get; } = new();
     public InMemorySecretStore Secrets { get; } = new();
     private readonly Dictionary<string, string?> _settings;
+    private readonly bool _record;
+    private readonly bool _ownsDataDir;
 
-    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null)
+    /// <summary>With record: true, commands to the worker go to <see cref="Worker"/> instead of a process.</summary>
+    public RecordingWorker Worker { get; } = new();
+
+    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null, bool record = false)
     {
+        _record = record;
+        _ownsDataDir = dataDir is null;
         DataDir = dataDir ?? Path.Combine(Path.GetTempPath(), "krevu-test-" + Guid.NewGuid().ToString("N")[..12]);
         _settings = new Dictionary<string, string?>
         {
@@ -44,7 +51,21 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
             s.AddSingleton<ISecretStore>(Secrets);
             s.RemoveAll<ILogSink>();
             s.AddSingleton<ILogSink>(Logs);
+            if (_record)
+            {
+                s.RemoveAll<Krevu.Api.Services.IWorkerCommands>();
+                s.AddSingleton<Krevu.Api.Services.IWorkerCommands>(Worker);
+            }
         });
+    }
+
+    /// <summary>Lets the test call /internal as the worker would: returns the bearer token to send.</summary>
+    public string ActAsWorker()
+    {
+        CreateClient();
+        var token = "test-worker-token-" + Guid.NewGuid().ToString("N");
+        Service<Krevu.Api.Worker.WorkerLink>().UseTokenForTest(token);
+        return token;
     }
 
     public T Service<T>() where T : notnull => Services.GetRequiredService<T>();
@@ -52,7 +73,7 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) DeleteDataDir();
+        if (disposing && _ownsDataDir) DeleteDataDir();
     }
 
     public void DeleteDataDir()

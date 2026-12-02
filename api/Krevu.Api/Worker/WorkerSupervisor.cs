@@ -32,6 +32,9 @@ public sealed class WorkerLink
         Redactor.AddSecret(token);
     }
 
+    /// <summary>For tests that act as the worker without a process.</summary>
+    internal void UseTokenForTest(string token) => SetToken(token);
+
     /// <summary>For tests that act as the worker: the current token.</summary>
     internal string? Token => _token;
 
@@ -51,7 +54,7 @@ public sealed class WorkerLink
 }
 
 /// <summary>Sends commands to the worker.</summary>
-public sealed class WorkerClient(WorkerLink link, IHttpClientFactory http, ILogger<WorkerClient> log)
+public sealed class WorkerClient(WorkerLink link, IHttpClientFactory http, ILogger<WorkerClient> log) : Krevu.Api.Services.IWorkerCommands
 {
     public async Task<bool> SendAsync(WorkerCommand command, CancellationToken ct = default)
     {

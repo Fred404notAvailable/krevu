@@ -1,0 +1,114 @@
+using System.Text.Json.Nodes;
+using Krevu.Api.Data;
+using Krevu.Api.Http;
+using Krevu.Api.Worker;
+using Krevu.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Krevu.Api.Services;
+
+public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
+    ChatService chats, ProjectService projects, TimeProvider time, ILogger<RunService> log)
+{
+    public static RunSummary ToContract(RunRow r) => new()
+    {
+        Id = r.Id, ChatId = r.ChatId, ProjectId = r.ProjectId, Prompt = r.Prompt, Phase = Wire.ParseEnum<RunPhase>(r.Phase),
+        Paused = r.Paused, StartedAt = r.StartedAt, FinishedAt = r.FinishedAt, Cost = r.Cost,
+    };
+
+    public async Task<List<RunSummary>> ListAsync(CancellationToken ct = default) =>
+        (await db.Runs.AsNoTracking().OrderBy(r => r.StartedAt).ToListAsync(ct)).Select(ToContract).ToList();
+
+    public async Task<RunRow?> FindAsync(string id, CancellationToken ct = default) => await db.Runs.FindAsync([id], ct);
+
+    /// <summary>Start a run: the API writes run.started (seq 1), then sends start_run to the worker.</summary>
+    public async Task<(StartRunResult? Result, IResult? Problem)> StartAsync(StartRunRequest req, CancellationToken ct = default)
+    {
+        if (await chats.FindAsync(req.ChatId, ct) is not { } chat) return (null, Wire.NotFound($"chat {req.ChatId}"));
+        if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
+        if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
+        if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
+
+        var s = await settings.GetAsync(ct);
+        var run = new RunRow
+        {
+            Id = Wire.NewId("run"), ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
+            StartedAt = Clock.Now(time), CostCap = s.CostCap,
+        };
+        db.Runs.Add(run);
+        await db.SaveChangesAsync(ct);
+        await chats.TouchAsync(chat, ct);
+        await hub.AppendAsync(hub.Make("run.started", run.Id, new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt }), ct);
+
+        var command = KrevuJson.Read<WorkerCommand>(new JsonObject
+        {
+            ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
+            ["attachments"] = new JsonArray(), ["project"] = new JsonObject { ["projectId"] = project.Id },
+            ["settings"] = new JsonObject { ["costCap"] = s.CostCap },
+        }.ToJsonString());
+        if (!await worker.SendAsync(command, ct))
+            await FailAsync(run.Id, "interrupted", "Could not reach the worker. Start the run again.", ct);
+        return (new StartRunResult { Ok = true, RunId = run.Id }, null);
+    }
+
+    private static StartRunResult Blocked(StartBlock reason) => new() { Ok = false, Reason = reason };
+
+    /// <summary>Answer an open gate: recorded at once (a second answer is refused), then sent to the worker.</summary>
+    public async Task<IResult> ResolveGateAsync(string runId, string gateId, ResolveGateRequest req, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is null) return Wire.NotFound($"run {runId}");
+        var gate = await db.Gates.FindAsync([gateId], ct);
+        if (gate is null || gate.RunId != runId) return Wire.NotFound($"gate {gateId} in run {runId}");
+        if (gate.ResolvedAt is not null || gate.Decision is not null) return Wire.Error(409, ApiErrorError.Conflict, "This gate is already answered.");
+        gate.Decision = Wire.Enum(req.Decision);
+        gate.Comment = req.Comment;
+        await db.SaveChangesAsync(ct);
+
+        var cmd = new JsonObject
+        {
+            ["contractVersion"] = Contract.Version, ["type"] = "resume_run", ["runId"] = runId, ["gateId"] = gateId, ["decision"] = Wire.Enum(req.Decision),
+        };
+        if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
+        if (req.Comment is not null) cmd["comment"] = req.Comment;
+        if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
+
+        gate.Decision = null;
+        gate.Comment = null;
+        await db.SaveChangesAsync(ct);
+        return Wire.Error(503, ApiErrorError.Internal, "The worker is not reachable. Try again in a moment.");
+    }
+
+    public async Task<IResult> StopAsync(string runId, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        if (RunState.Finished.Contains(run.Phase)) return Wire.Error(409, ApiErrorError.Conflict, "The run has already ended.");
+        var cmd = KrevuJson.Read<WorkerCommand>(new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = "stop_run", ["runId"] = runId }.ToJsonString());
+        if (!await worker.SendAsync(cmd, ct))
+        {
+            // No worker to stop it: the API ends the run itself, as the worker would have.
+            await hub.AppendAsync(hub.Make("run.stopped", runId, new JsonObject { ["reason"] = "user" }), ct);
+            await FailAsync(runId, "stopped", "You stopped the run.", ct);
+        }
+        return Results.NoContent();
+    }
+
+    private Task FailAsync(string runId, string reason, string message, CancellationToken ct) =>
+        hub.AppendAsync(hub.Make("run.failed", runId, new JsonObject { ["reason"] = reason, ["message"] = message }), ct);
+
+    /// <summary>Every run still in progress becomes interrupted and keeps its events (API restart, worker crash).</summary>
+    public async Task<int> InterruptActiveAsync(string message, CancellationToken ct = default)
+    {
+        var active = await db.Runs.AsNoTracking().Where(r => !RunState.Finished.Contains(r.Phase)).Select(r => r.Id).ToListAsync(ct);
+        foreach (var id in active) await FailAsync(id, "interrupted", message, ct);
+        if (active.Count > 0) log.LogWarning("Marked {Count} runs interrupted", active.Count);
+        return active.Count;
+    }
+}
+
+/// <summary>Sends commands to the worker. The HTTP client in production; a recorder in tests.</summary>
+public interface IWorkerCommands
+{
+    Task<bool> SendAsync(WorkerCommand command, CancellationToken ct = default);
+    /// <summary>True for a test double that needs no running worker.</summary>
+    bool AlwaysReady => false;
+}

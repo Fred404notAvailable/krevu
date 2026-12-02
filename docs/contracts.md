@@ -82,6 +82,30 @@ answers). Transport is left to Phase 2.
 | Tool results in events | `tool.result` carries `ok`, a one-line `summary` and an `error`, not the full result; the full result is in the worker's `tool_result` message | Events go to the screens and are stored; a file's whole content does not belong in every event |
 | Tool responses | Three message types (`tool_result`, `tool_error`, `tool_needs_approval`) in a union on `type`, rather than one message with a `status` field | The wire rule: unions use `type` |
 
+## Generators (Step 4)
+
+`scripts\gen-contracts.ps1` regenerates all three from `contracts/schema/`.
+Every generated file starts with a header saying it is generated and must not
+be edited by hand.
+
+| Language | Output | Generator | Why |
+|---|---|---|---|
+| TypeScript | `web/src/api/generated/contracts.ts` | [json-schema-to-typescript](https://github.com/bcherny/json-schema-to-typescript) 15.0.4, a web dev dependency, driven by `contracts/gen/gen_ts.mjs` | Tested: unions come out as plain TypeScript unions of interfaces with literal `type`s, which narrow correctly in `switch (e.type)`. The script merges the schema files first, so shared types (`AgentId`) are declared once |
+| Python | `worker/krevu_worker/contracts/*.py` | [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator) 0.106.0 (pinned in `worker/requirements-dev.txt`), Pydantic v2 models | Tested: with the `discriminator` annotation every union is `Field(discriminator='type')`; `additionalProperties: false` becomes `extra='forbid'`. `--type-mappings date-time=string` keeps times as the exact ISO text, so a message read and written back is unchanged |
+| C# | `api/Krevu.Contracts/Contracts.g.cs` | Our own, `contracts/gen/gen_csharp.py` | Tested NSwag/NJsonSchema 14.8 (`jsonschema2csclient`): it fails on 2020-12 `$defs` references across files, and it models polymorphism only as `allOf` inheritance, not `oneOf` unions. Quicktype could not be tested here (running a downloaded package was blocked). The prompt allows hand-written C# in that case; a small generator for exactly the schema subset we use is better, because the drift check then covers C# too. It emits sealed records, `[JsonPolymorphic]`/`[JsonDerivedType]` on `type`, `[JsonRequired]`, and enums with `[JsonStringEnumMemberName]`, and fails loudly on any schema construct it does not know |
+
+Hand-written, next to the generated code (the same in each language, held to
+the same fixtures):
+
+- **Plan rules**: `web/src/api/planRules.ts`, `worker/krevu_worker/plan_rules.py`, `api/Krevu.Contracts/PlanRules.cs`.
+- **Reading and writing**: `KrevuJson` (C#) and `krevu_worker.contract_io` (Python) read strictly (no type coercion, unknown fields are errors, the contract version must be 1) and apply the plan rules to every plan a message carries.
+- `web/src/api/events.ts` keeps the one runtime list of event types, keyed by the generated `RunEventType` so the compiler rejects a list that misses one.
+
+Two things the C# generator had to get right, found by the tests:
+
+- A record has one base, but `ToolResult` is in two unions (`ToolMessage` and `ToolResponse`). Unions whose members are a subset of another nest (`ToolResult : ToolResponse : ToolMessage`), so both deserialize.
+- A free-form object (tool `arguments`, `result`) is a `JsonObject`, not a `JsonElement`, so an array in its place is refused as the schema says.
+
 ## Before Phase 1 (read from the code)
 
 Read from `web/src/api/` on 2026-12-02: `events.ts` (the `RunEvent` union),

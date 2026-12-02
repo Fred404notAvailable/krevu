@@ -1,0 +1,10 @@
+# Generating and testing the contracts. Pinned, so the generated code is the
+# same on every machine (scripts\gen-contracts.ps1 and the drift check rely on it).
+#   python -m venv worker\.venv
+#   worker\.venv\Scripts\python -m pip install -r worker\requirements-dev.txt
+-r requirements.txt
+datamodel-code-generator==0.106.0
+black==26.10.1
+isort==8.0.1
+jsonschema==4.26.0
+pytest==9.2.0

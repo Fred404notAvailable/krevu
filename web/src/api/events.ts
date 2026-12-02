@@ -19,11 +19,19 @@ export const CONTRACT_VERSION = 1 as const;
 /** The payload of one event type. */
 export type PayloadOf<T extends RunEventType> = Extract<RunEvent, { type: T }>['payload'];
 
+/**
+ * Every event type, keyed by the generated union so the compiler refuses a list
+ * that misses one or names one the contract does not have.
+ */
+const EVENT_TYPES: Record<RunEventType, true> = {
+  'run.started': true, 'plan.proposed': true, 'gate.opened': true, 'gate.resolved': true, 'agent.started': true,
+  'agent.progress': true, 'agent.finished': true, 'log.line': true, 'file.changed': true, 'tests.started': true,
+  'tests.failed': true, 'heal.attempt': true, 'heal.exhausted': true, 'heal.stopped': true, 'tests.passed': true,
+  'review.opened': true, 'run.paused': true, 'run.resumed': true, 'user.edited': true, 'steer.received': true,
+  'files.reverted': true, 'budget.reached': true, 'run.finished': true, 'run.failed': true, 'cost.updated': true,
+  'skills.selected': true, 'tool.requested': true, 'tool.decided': true, 'tool.result': true, 'attachment.added': true,
+  'security.findings': true, 'review.verdict': true, 'commit.created': true, 'run.stopped': true,
+};
+
 /** All event types, for docs and tests. */
-export const RUN_EVENT_TYPES: ReadonlyArray<RunEventType> = [
-  'run.started', 'plan.proposed', 'gate.opened', 'gate.resolved', 'agent.started', 'agent.progress',
-  'agent.finished', 'log.line', 'file.changed', 'tests.started', 'tests.failed', 'heal.attempt',
-  'heal.exhausted', 'heal.stopped', 'tests.passed', 'review.opened', 'run.paused', 'run.resumed',
-  'user.edited', 'steer.received', 'files.reverted', 'budget.reached', 'run.finished', 'run.failed',
-  'cost.updated',
-];
+export const RUN_EVENT_TYPES: ReadonlyArray<RunEventType> = Object.keys(EVENT_TYPES) as RunEventType[];

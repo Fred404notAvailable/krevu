@@ -37,6 +37,10 @@ describe('plan rules', () => {
     expect(planProblems(plan(task('a', [], ['a'])))).toEqual(['task a depends on itself']);
   });
 
+  test('a plan needs at least one task', () => {
+    expect(planProblems({ summary: 's', risks: [], tasks: [] as unknown as Plan['tasks'] })).toEqual(['a plan needs at least one task']);
+  });
+
   test('dependency cycles are rejected', () => {
     expect(planProblems(plan(task('a', [], ['b']), task('b', [], ['a'])))[0]).toMatch(/cycle: a -> b -> a/);
   });

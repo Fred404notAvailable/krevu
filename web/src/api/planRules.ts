@@ -4,6 +4,7 @@
  * (Krevu.Contracts.PlanRules); the fixtures in contracts/fixtures hold all three
  * to the same answers.
  *
+ * 0. A plan has at least one task.
  * 1. Task IDs are unique.
  * 2. depends_on names only existing tasks, never the task itself, with no cycles.
  * 3. No two tasks that can run in parallel list the same file in files_allowed.
@@ -14,6 +15,7 @@ import type { Plan } from './generated/contracts.ts';
 
 export function planProblems(plan: Plan): string[] {
   const problems: string[] = [];
+  if (plan.tasks.length === 0) return ['a plan needs at least one task'];
   const ids = plan.tasks.map((t) => t.id);
   const seen = new Set<string>();
   for (const id of ids) {

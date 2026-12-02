@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Krevu.Contracts.Tests/Krevu.Contracts.Tests.csproj" />
+  <Project Path="Krevu.Contracts/Krevu.Contracts.csproj" />
+</Solution>

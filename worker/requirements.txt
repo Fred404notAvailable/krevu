@@ -1,0 +1,2 @@
+# The worker's runtime dependencies.
+pydantic==2.14.4

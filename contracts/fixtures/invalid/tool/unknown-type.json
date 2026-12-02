@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "type": "tool_maybe",
+  "requestId": "req_1",
+  "runId": "run_7f3a",
+  "result": {
+    "passed": 5,
+    "failed": 0,
+    "names": [
+      "auth.login"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "type": "tests.failed",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "failed": {
+      "name": "users.delete",
+      "message": "users.delete expected 404 but got 500.",
+      "quote": "TypeError: Cannot read properties of undefined (reading 'id')"
+    },
+    "results": [
+      {
+        "name": "auth.login",
+        "status": "pass",
+        "ms": 12
+      },
+      {
+        "name": "users.delete",
+        "status": "fail",
+        "ms": 36.5
+      }
+    ]
+  }
+}

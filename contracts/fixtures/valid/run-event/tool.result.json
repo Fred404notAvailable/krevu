@@ -1,0 +1,12 @@
+{
+  "contractVersion": 1,
+  "type": "tool.result",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "requestId": "req_1",
+    "ok": false,
+    "summary": "Not written.",
+    "error": "Denied."
+  }
+}

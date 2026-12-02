@@ -1,0 +1,11 @@
+{
+  "contractVersion": 1,
+  "type": "heal.exhausted",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "attempts": 5,
+    "path": "src/users.ts",
+    "lastDiff": "--- a\n+++ b\n"
+  }
+}

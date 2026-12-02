@@ -1,0 +1,23 @@
+{
+  "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+  "risks": [
+    "Deleting a user who does not exist must answer 404, not crash."
+  ],
+  "tasks": [
+    {
+      "id": "db",
+      "title": "Users table and queries",
+      "description": "A Postgres pool and two queries.",
+      "subagent": "db",
+      "files_allowed": [
+        "src/db.ts"
+      ],
+      "depends_on": [
+        "nope"
+      ],
+      "acceptance": [
+        "findUser returns undefined for an unknown id"
+      ]
+    }
+  ]
+}

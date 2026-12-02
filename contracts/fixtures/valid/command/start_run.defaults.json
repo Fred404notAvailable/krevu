@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "type": "start_run",
+  "runId": "run_7f3b",
+  "prompt": "Add a health check",
+  "attachments": [],
+  "project": {
+    "project_id": "proj_1"
+  },
+  "settings": {
+    "cost_cap": 0.5
+  }
+}

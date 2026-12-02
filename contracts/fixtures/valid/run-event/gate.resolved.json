@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "type": "gate.resolved",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "gateId": "gate_1",
+    "kind": "plan",
+    "decision": "rejected",
+    "reason": "Use sessions.",
+    "edited": false
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "contractVersion": 1,
+  "type": "tool.requested",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "requestId": "req_1",
+    "agent": "developer",
+    "subagent": "db",
+    "tool": "write_file",
+    "arguments": {
+      "path": "src/db.ts",
+      "lines": 18,
+      "nested": {
+        "ok": true
+      }
+    }
+  }
+}

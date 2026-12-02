@@ -1,0 +1,10 @@
+{
+  "contractVersion": 1,
+  "type": "cost.updated",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "cost": 0.12,
+    "tokens": 14500
+  }
+}

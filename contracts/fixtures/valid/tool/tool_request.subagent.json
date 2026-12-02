@@ -1,0 +1,10 @@
+{
+  "contractVersion": 1,
+  "type": "tool_request",
+  "requestId": "req_2",
+  "runId": "run_7f3a",
+  "agent": "developer",
+  "subagent": "frontend",
+  "tool": "read_file",
+  "arguments": {}
+}

@@ -1,0 +1,9 @@
+{
+  "contractVersion": 1,
+  "type": "heal.stopped",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "attempt": 2
+  }
+}

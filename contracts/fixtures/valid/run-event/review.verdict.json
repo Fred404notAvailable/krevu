@@ -1,0 +1,20 @@
+{
+  "contractVersion": 1,
+  "type": "review.verdict",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "verdict": "request_changes",
+    "summary": "One handler crashes.",
+    "comments": [
+      {
+        "file": "src/users.ts",
+        "line": 15,
+        "text": "Check the target exists."
+      },
+      {
+        "text": "Otherwise fine."
+      }
+    ]
+  }
+}

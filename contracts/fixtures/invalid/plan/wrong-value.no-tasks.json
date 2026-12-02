@@ -1,0 +1,7 @@
+{
+  "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+  "risks": [
+    "Deleting a user who does not exist must answer 404, not crash."
+  ],
+  "tasks": []
+}

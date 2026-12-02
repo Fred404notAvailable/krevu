@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "type": "review.opened",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "files": [
+      "src/db.ts",
+      "src/users.ts"
+    ],
+    "summary": "2 files changed, all 5 tests pass."
+  }
+}

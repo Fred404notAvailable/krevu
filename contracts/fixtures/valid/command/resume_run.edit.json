@@ -1,0 +1,74 @@
+{
+  "contractVersion": 1,
+  "type": "resume_run",
+  "runId": "run_7f3a",
+  "gateId": "gate_1",
+  "decision": "edit",
+  "edited_plan": {
+    "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+    "risks": [
+      "Deleting a user who does not exist must answer 404, not crash."
+    ],
+    "tasks": [
+      {
+        "id": "db",
+        "title": "Users table and queries",
+        "description": "A Postgres pool and two queries.",
+        "subagent": "db",
+        "files_allowed": [
+          "src/db.ts"
+        ],
+        "depends_on": [],
+        "acceptance": [
+          "findUser returns undefined for an unknown id"
+        ]
+      },
+      {
+        "id": "auth",
+        "title": "JWT middleware",
+        "description": "requireAuth checks the bearer token.",
+        "subagent": "api_backend",
+        "files_allowed": [
+          "src/auth.ts"
+        ],
+        "depends_on": [],
+        "acceptance": [
+          "A missing token gets 401"
+        ]
+      },
+      {
+        "id": "routes",
+        "title": "Users routes",
+        "description": "GET and DELETE /users/:id behind requireAuth.",
+        "subagent": "api_backend",
+        "files_allowed": [
+          "src/users.ts",
+          "src/server.ts"
+        ],
+        "depends_on": [
+          "db",
+          "auth"
+        ],
+        "acceptance": [
+          "DELETE /users/:id answers 404 for an unknown user"
+        ]
+      },
+      {
+        "id": "tests",
+        "title": "Tests",
+        "description": "Five tests.",
+        "subagent": "test_engineer",
+        "files_allowed": [
+          "tests/users.test.ts"
+        ],
+        "depends_on": [
+          "routes"
+        ],
+        "acceptance": [
+          "All five tests pass"
+        ]
+      }
+    ]
+  },
+  "comment": "Fewer files."
+}

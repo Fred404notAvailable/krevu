@@ -1,0 +1,18 @@
+{
+  "contractVersion": 1,
+  "type": "security.findings",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "findings": [
+      {
+        "id": "f1",
+        "severity": "medium",
+        "title": "Hard-coded secret",
+        "detail": "JWT secret falls back to a constant.",
+        "file": "src/auth.ts",
+        "line": 4
+      }
+    ]
+  }
+}

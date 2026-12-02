@@ -1,0 +1,21 @@
+{
+  "contractVersion": 1,
+  "type": "start_run",
+  "runId": "run_7f3a",
+  "prompt": "Build a REST API with auth",
+  "attachments": [
+    {
+      "id": "att_1",
+      "name": "spec.pdf",
+      "media_type": "application/pdf",
+      "size_bytes": 48213
+    }
+  ],
+  "project": {
+    "project_id": "proj_1",
+    "revision": "4d03721"
+  },
+  "settings": {
+    "cost_cap": "2"
+  }
+}

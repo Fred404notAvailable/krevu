@@ -1,0 +1,15 @@
+{
+  "contractVersion": 1,
+  "type": "plan.proposed",
+  "runId": "run_7f3a",
+  "at": "2026-12-02T09:30:00.000Z",
+  "payload": {
+    "version": 1,
+    "markdown": "# Plan: Build a REST API with auth\n",
+    "estimatedCost": 0.38,
+    "files": [
+      "src/db.ts",
+      "src/auth.ts"
+    ]
+  }
+}

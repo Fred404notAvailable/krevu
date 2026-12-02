@@ -121,6 +121,13 @@ A redacting layer replaces any value whose name contains `key`, `token`,
 `secret`, `password` or `authorization`, and anything that looks like a bearer
 token or an API key (`sk-...`), with `[redacted]`.
 
+**Running it.** `scripts\dev.ps1` builds and starts the API (which starts the
+worker), starts the web app with `VITE_API=real` on 5173, waits for `/health`
+and prints the address. Vite forwards `/api` (WebSocket included) and `/health`
+to the API (`KREVU_API_URL`). Ctrl+C stops both; the worker sits in the API's
+job object and goes with it. Options: `-ApiPort`, `-WebPort`, `-DataDir`,
+`-WorkerSpeed`. Without `VITE_API=real` the web app uses the mock, as before.
+
 ## Endpoints
 
 All bodies are in `contracts/schema/api.schema.json` unless named otherwise.

@@ -95,6 +95,16 @@ export interface RunView {
   budget: { cost: number; cap: number } | null;
   userEdits: string[];
   review: { files: string[]; summary: string } | null;
+  /** Vault skills the Prompt optimizer picked. */
+  skills: Array<{ name: string; reason: string }>;
+  /** The Security agent's latest findings (empty: it found nothing); null before it ran. */
+  findings: Array<{ severity: string; title: string; file?: string }> | null;
+  /** The Review agent's verdict, before the person's review gate. */
+  verdict: { verdict: 'approve' | 'request_changes'; summary: string } | null;
+  /** The commit DevOps made after approval. */
+  commit: { sha: string; branch: string } | null;
+  /** Why the run was stopped, if it was. */
+  stopped: 'user' | 'cost_cap' | null;
   finished: RunSummaryStats | null;
   failure: { reason: 'stopped' | 'rejected' | 'rolled-back'; message: string } | null;
   startedAt: number;
@@ -112,7 +122,8 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, finished: null, failure: null, startedAt: 0, lastAt: 0,
+    userEdits: [], review: null, skills: [], findings: null, verdict: null, commit: null, stopped: null,
+    finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
 
@@ -299,6 +310,43 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       n.gate = null;
       n.doing = e.payload.message;
       for (const a of AGENT_IDS) if (n.nodes[a] === 'running' || n.nodes[a] === 'gate') node(a, 'waiting');
+      break;
+    case 'skills.selected':
+      n.skills = e.payload.skills.map((k) => ({ name: k.name, reason: k.reason }));
+      act({ kind: 'message', agent: 'prompt_optimizer', text: `Picked ${e.payload.skills.length} skill${e.payload.skills.length === 1 ? '' : 's'}: ${e.payload.skills.map((k) => k.name).join(', ')}` });
+      break;
+    case 'tool.requested':
+      // The step that follows says what happened; only refusals and approvals are worth a line.
+      break;
+    case 'tool.decided':
+      if (e.payload.decision !== 'allowed') {
+        act({ kind: 'system', text: e.payload.decision === 'denied'
+          ? `A tool call was refused${e.payload.reason ? `: ${e.payload.reason}` : '.'}`
+          : `A tool call needs your approval${e.payload.reason ? `: ${e.payload.reason}` : '.'}` });
+      }
+      break;
+    case 'tool.result':
+      if (!e.payload.ok) act({ kind: 'system', text: `A tool call failed${e.payload.error ? `: ${e.payload.error}` : '.'}` });
+      break;
+    case 'attachment.added':
+      act({ kind: 'user', agent: 'user', text: `Attached ${e.payload.attachment.name}` });
+      break;
+    case 'security.findings':
+      n.findings = e.payload.findings.map((f) => ({ severity: f.severity, title: f.title, file: f.file }));
+      if (e.payload.findings.length) {
+        act({ kind: 'message', agent: 'security', text: `${e.payload.findings.length} finding${e.payload.findings.length === 1 ? '' : 's'}: ${e.payload.findings.map((f) => `${f.title} (${f.severity})`).join('; ')}` });
+      }
+      break;
+    case 'review.verdict':
+      n.verdict = { verdict: e.payload.verdict, summary: e.payload.summary };
+      act({ kind: 'message', agent: 'review', text: `${e.payload.verdict === 'approve' ? 'Approves' : 'Asks for changes'}: ${e.payload.summary}` });
+      break;
+    case 'commit.created':
+      n.commit = { sha: e.payload.sha, branch: e.payload.branch };
+      act({ kind: 'tool', agent: 'devops', text: `Committed ${e.payload.sha} to ${e.payload.branch}`, tool: 'git commit' });
+      break;
+    case 'run.stopped':
+      n.stopped = e.payload.reason;
       break;
     case 'cost.updated':
       n.cost = e.payload.cost;

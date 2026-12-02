@@ -8,10 +8,26 @@ import { useWorkspace } from '../store';
 import { agentsDone, stepsFor } from './model';
 import { PipelineGraph } from './PipelineGraph';
 
-/** One step: a small particle cluster (status-dot size), the label and the state in words. */
-function StepMark({ id, label, state, word, compact }: { id: string; label: string; state: string; word: string; compact: boolean }) {
+/** Steps whose state is written out next to the label; the others say it with the cluster (and to screen readers). */
+const SAID = new Set(['running', 'gate', 'healing', 'failed']);
+
+/** The step happening now: the first one running, waiting for you, healing or failed; else the next one to run. */
+function currentStep(steps: ReadonlyArray<{ state: string }>): number {
+  const active = steps.findIndex((s) => SAID.has(s.state));
+  if (active >= 0) return active;
+  const next = steps.findIndex((s) => s.state === 'waiting');
+  return next >= 0 ? next : steps.length - 1;
+}
+
+/**
+ * One step: a small particle cluster (status-dot size), the label and the state
+ * in words. With seven agents the strip only has room to write out the states
+ * that matter now (Running, Needs you, Healing, Failed); Waiting and Done are
+ * still read out to screen readers.
+ */
+function StepMark({ id, label, state, word }: { id: string; label: string; state: string; word: string }) {
   return (
-    <span className="flex shrink-0 items-center gap-2" data-step={id} data-state={state}>
+    <span className="flex shrink-0 items-center gap-1.5" data-step={id} data-state={state}>
       <ParticleSurface
         as="span"
         shape="cluster"
@@ -23,7 +39,7 @@ function StepMark({ id, label, state, word, compact }: { id: string; label: stri
         className="block h-3.5 w-3.5"
       />
       <span className="text-[12px] leading-4 text-bone">{label}</span>
-      <span className={`text-[12px] leading-4 text-mute ${compact && state !== 'running' && state !== 'gate' && state !== 'healing' ? 'sr-only' : ''}`}>{word}</span>
+      <span className={`text-[12px] leading-4 text-mute ${SAID.has(state) ? '' : 'sr-only'}`}>{word}</span>
     </span>
   );
 }
@@ -65,17 +81,29 @@ export function PipelineStrip({ view, onSelect, compact = false }: { view: RunVi
           aria-expanded={open}
           aria-keyshortcuts="g"
           aria-label={`Pipeline: ${summary ?? steps.map((s) => `${s.label.replace(/ · \d+$/, '')} ${s.word}`).join(', ')}. Show the graph`}
-          className="flex h-8 min-w-0 shrink-0 items-center gap-2.5 rounded-[8px] px-1 hover:bg-graphite"
+          className="flex h-8 min-w-0 shrink items-center gap-2 overflow-hidden rounded-[8px] px-1 hover:bg-graphite"
           data-testid="pipeline-strip"
         >
           <span className="pane-label sr-only min-[1100px]:not-sr-only">Pipeline</span>
           {summary ? (
             <span className="text-[13px] leading-5 text-bone">{summary}</span>
+          ) : compact ? (
+            // A phone has room for one step: the one happening now, and where it is in the seven.
+            (() => {
+              const i = currentStep(steps);
+              const s = steps[i];
+              return (
+                <>
+                  <StepMark id={s.id} label={s.short} state={s.state} word={s.word} />
+                  <span className="shrink-0 text-[12px] leading-4 text-mute">· {i + 1} of {steps.length}</span>
+                </>
+              );
+            })()
           ) : (
             steps.map((s, i) => (
               <Fragment key={s.id}>
                 {i > 0 && <span aria-hidden="true" className="text-[12px] text-mute">→</span>}
-                <StepMark id={s.id} label={s.label} state={s.state} word={s.word} compact={compact} />
+                <StepMark id={s.id} label={s.short} state={s.state} word={s.word} />
               </Fragment>
             ))
           )}
@@ -88,7 +116,7 @@ export function PipelineStrip({ view, onSelect, compact = false }: { view: RunVi
             Showing {agentLabel(selected)} · show all
           </button>
         )}
-        {!compact && <span className="ml-auto hidden shrink-0 font-mono text-[11px] text-mute min-[1100px]:inline">G for the graph</span>}
+        {!compact && <span className="ml-auto hidden shrink-0 font-mono text-[11px] text-mute min-[1600px]:inline">G for the graph</span>}
       </div>
       {open && <PipelineGraph view={view} onSelect={onSelect} onClose={close} />}
     </div>

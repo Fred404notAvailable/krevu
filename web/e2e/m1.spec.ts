@@ -44,6 +44,8 @@ test('2. a run from an example prompt plays the whole story', async ({ page }) =
   await approvePlan(page);
   // The Developer's subagents run in parallel: the strip shows Developer running, the graph (G) lists each subagent.
   await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
+  // All seven steps fit in the strip at 1440 px: nothing is clipped or runs into the Run panel.
+  expect(await page.getByTestId('pipeline-strip').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('g');
   await expect(page.getByTestId('pipeline-graph')).toBeVisible();
@@ -298,6 +300,9 @@ test('10b. 390×844: no horizontal scroll, panes usable, at most 3,000 live part
   await page.screenshot({ path: path.join(shots, 'workspace-gate-open-390.png') });
   await approvePlan(page);
   await expect(page.locator('[data-step="developer"]')).toBeVisible();
+  // On a phone the strip shows the current step and where it is in the seven; nothing is clipped.
+  await expect(page.getByTestId('pipeline-strip')).toContainText(/of 7/);
+  expect(await page.getByTestId('pipeline-strip').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.getByRole('tab', { name: 'Code' }).click();
   await page.screenshot({ path: path.join(shots, 'workspace-mid-run-390.png') });
   await page.getByRole('tab', { name: 'Run' }).click();

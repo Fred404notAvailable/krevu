@@ -19,7 +19,7 @@ import { agentLabel } from '../types.ts';
 import type { AgentId, DeveloperSubagent, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
-  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, TEST_NAMES,
+  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt,
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
@@ -239,6 +239,7 @@ export class MockRunEngine {
       this.emit(s, 'agent.finished', { agent: 'review', summary: 'You approved the changes.' });
       this.emit(s, 'agent.started', { agent: 'devops', step: 'Committing the change' });
       this.emit(s, 'agent.progress', { agent: 'devops', message: `Committed ${Object.keys(s.files).length} files to the run branch`, tool: 'git commit' });
+      this.emit(s, 'commit.created', { sha: commitSha(s.runId), message: titleFromPrompt(s.prompt), branch: `krevu/${s.runId}`, files: Object.keys(s.files) });
       this.emit(s, 'agent.finished', { agent: 'devops', summary: 'Change committed.' });
       this.finish(s);
       return;
@@ -299,6 +300,7 @@ export class MockRunEngine {
     const s = this.states.get(runId);
     if (!s || s.phase === 'done' || s.phase === 'failed') return;
     s.gate = null;
+    this.emit(s, 'run.stopped', { reason: 'user' });
     this.fail(s, 'stopped', 'You stopped the run.');
   }
 
@@ -381,6 +383,7 @@ export class MockRunEngine {
             st(500, () => this.emit(s, 'agent.started', { agent: 'prompt_optimizer', step: 'Reading your prompt' })),
             st(900, () => {
               prog('prompt_optimizer', 'Matched the prompt to skills in the vault', 'vault.search');
+              this.emit(s, 'skills.selected', { skills: SKILLS });
               this.cost(s, 0.01, 1200);
               this.emit(s, 'agent.finished', { agent: 'prompt_optimizer', summary: 'Prompt ready for the Architect.' });
             }),
@@ -410,7 +413,12 @@ export class MockRunEngine {
             return;
           }
           if (s.editedPaths.includes(w.path)) { prog(w.agent, `Kept your version of ${w.path}.`, undefined, w.subagent); return; }
+          const requestId = uid('req');
+          const [tool] = w.tool.split(' ');
+          this.emit(s, 'tool.requested', { requestId, agent: w.agent, subagent: w.subagent, tool, arguments: { path: w.path } });
+          this.emit(s, 'tool.decided', { requestId, decision: 'allowed', reason: 'The plan lets this task write this file.' });
           this.writeFile(s, w.agent, w.path, w.after, w.subagent);
+          this.emit(s, 'tool.result', { requestId, ok: true, summary: `${w.before === null ? 'Created' : 'Changed'} ${w.path}` });
           prog(w.agent, w.before === null ? `Created ${w.path}` : `Changed ${w.path}`, w.tool, w.subagent);
           this.cost(s, 0.03, 3900);
         };
@@ -489,6 +497,7 @@ export class MockRunEngine {
       this.emit(s, 'agent.finished', { agent: 'qa', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
       this.emit(s, 'agent.started', { agent: 'security', step: 'Checking the change' });
       this.emit(s, 'agent.progress', { agent: 'security', message: `Checked ${Object.keys(s.files).length} changed files for secrets, injection and auth gaps`, tool: 'security.scan' });
+      this.emit(s, 'security.findings', { findings: [] });
       this.emit(s, 'agent.finished', { agent: 'security', summary: 'No security issues found.' });
       s.fixPending = null;
       this.say(s, attempt ? `Tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'Tests pass.');
@@ -511,6 +520,7 @@ export class MockRunEngine {
   private openReview(s: EngineState) {
     this.emit(s, 'agent.started', { agent: 'review', step: 'Waiting for your review' });
     const files = Object.keys(s.files);
+    this.emit(s, 'review.verdict', { verdict: 'approve', summary: `The change does what the plan says; ${files.length} files reviewed.`, comments: [] });
     this.emit(s, 'review.opened', { files, summary: `${files.length} files changed, all ${TEST_NAMES.length} tests pass.` });
     this.say(s, 'Changes ready for your review.');
     this.openGate(s, 'review', 'Approve the changes?', `${files.length} files changed and all ${TEST_NAMES.length} tests pass. Approving keeps the changes in your project.`, 0);
@@ -649,4 +659,11 @@ export class MockRunEngine {
 
 function writeKey(path: string): string {
   return Object.keys(BUILD_WRITES).find((k) => BUILD_WRITES[k].path === path) ?? 'users';
+}
+
+/** A stable short commit id for a run (the mock does not run git). */
+function commitSha(runId: string): string {
+  let h = 2166136261;
+  for (const c of runId) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h.toString(16).padStart(8, '0').slice(0, 7);
 }

@@ -186,6 +186,12 @@ export const PLAN_FILES = ['src/server.ts', 'src/db.ts', 'src/auth.ts', 'src/use
 
 export const ESTIMATED_COST = 0.38;
 
+/** The vault skills the Prompt optimizer picks for the demo prompt. */
+export const SKILLS = [
+  { name: 'api-design-principles', reason: 'The prompt asks for a REST API: routes, status codes and errors.' },
+  { name: 'owasp-audit', reason: 'The prompt adds auth, so the crew checks it against the OWASP list.' },
+];
+
 /**
  * The same plan in its strict form (contracts/schema/plan.schema.json). The DB
  * and auth tasks run in parallel; their files do not overlap.

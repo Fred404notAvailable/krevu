@@ -66,3 +66,10 @@ M1 moved the unit tests to Vitest and added Playwright (`npm run e2e`) as `CLAUD
 - **Explorer header.** The Files / Search / Git tabs sit on their own row under the "Explorer" label; the header holds only the label and the collapse button.
 - **Maximise and restore icons** were added to the existing particle icon set (corners out, corners in), so the maximise button no longer looks like the hide-chat chevron.
 - **Fix in the shared layout.** The editor height was a share of the whole column, while the clamp left out the 12 px handle, so the terminal could end 12 px under its minimum. The editor is now sized in pixels against the column less the handle (this also applies to the Workspace).
+
+## Seven agents (Phase 1)
+
+- **The crew from the contract.** Prompt optimizer, Architect, Developer (subagents DB, API, Frontend, Test engineer), QA, Security, Review, DevOps. The Auth dev is gone; healing stays a loop. The strip and the graph show the seven in run order; the graph lists the Developer's running subagents under its node, so the parallel build is still visible. The feed and the terminal name subagents ("API developer", "DB developer").
+- **The strip fits seven steps** from 1280 px wide: a step writes out its state only while it matters (Running, Needs you, Healing, Failed; Waiting and Done show in the particle cluster and are read to screen readers), the Prompt optimizer is "Prompt" in the strip (full name in the graph and to screen readers), "G for the graph" shows from 1600 px, and the spacing is 2 px tighter. A test checks nothing is clipped at 1440 px.
+- **On a phone** the strip shows the current step and where it is ("Developer · 3 of 7"); tapping it opens the graph with all seven.
+- **New events become quiet feed lines**, no new components: the skills the Prompt optimizer picked, the Review agent's verdict, the DevOps commit, and Security findings when there are any. Allowed tool calls stay silent (the step that follows already says what happened); a refused or failed tool call, or one that needs approval, gets a line.

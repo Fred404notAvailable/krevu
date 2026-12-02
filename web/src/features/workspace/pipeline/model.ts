@@ -8,6 +8,8 @@ export type StepState = NodeState | 'healing';
 export interface Step {
   id: StepId;
   label: string;
+  /** The label in the strip, where seven steps must fit ("Prompt" for the Prompt optimizer). */
+  short: string;
   state: StepState;
   word: string;
   /** For the Developer: the subagents that have started, with their states. */
@@ -27,7 +29,7 @@ export function stepsFor(v: RunView | null): Step[] {
       ? SUBAGENTS.filter((s) => v?.subagents[s.id]).map((s) => ({ id: s.id, label: s.label, state: v!.subagents[s.id] as NodeState }))
       : [];
     const shown = id === 'developer' && subagents.length > 1 ? `${label} · ${subagents.length}` : label;
-    return { id, label: shown, state, word: WORD[state], subagents };
+    return { id, label: shown, short: id === 'prompt_optimizer' ? 'Prompt' : shown, state, word: WORD[state], subagents };
   });
 }
 

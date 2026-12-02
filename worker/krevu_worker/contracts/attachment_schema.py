@@ -16,7 +16,7 @@ class Attachment(BaseModel):
     )
     id: common_schema.Id
     name: Annotated[str, Field(description='The file name as the person gave it.')]
-    media_type: Annotated[
+    mediaType: Annotated[
         str, Field(description='e.g. image/png, application/pdf, text/plain.')
     ]
-    size_bytes: Annotated[int, Field(ge=0)]
+    sizeBytes: Annotated[int, Field(ge=0)]

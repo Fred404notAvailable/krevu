@@ -163,14 +163,14 @@ export interface Attachment {
   /**
    * e.g. image/png, application/pdf, text/plain.
    */
-  media_type: string;
-  size_bytes: number;
+  mediaType: string;
+  sizeBytes: number;
 }
 /**
  * Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.
  */
 export interface ProjectRef {
-  project_id: Id;
+  projectId: Id;
   /**
    * The commit or snapshot the run starts from, if the API pins one.
    */
@@ -180,11 +180,11 @@ export interface RunSettings {
   /**
    * Heal attempts per failing test before the run hands back. Absent means 5.
    */
-  max_heal_attempts?: number;
+  maxHealAttempts?: number;
   /**
    * US dollars for this run.
    */
-  cost_cap: number;
+  costCap: number;
 }
 export interface StartRun {
   contractVersion: ContractVersion;
@@ -201,7 +201,7 @@ export interface ResumeRun {
   runId: Id;
   gateId: Id;
   decision: GateDecision;
-  edited_plan?: Plan;
+  editedPlan?: Plan;
   /**
    * Why, or what to change.
    */
@@ -232,11 +232,11 @@ export interface PlanTask {
   /**
    * The only files this task may write, relative to the project, with forward slashes.
    */
-  files_allowed: string[];
+  filesAllowed: string[];
   /**
    * Task IDs that must finish before this one starts.
    */
-  depends_on: Id[];
+  dependsOn: Id[];
   /**
    * Checks that show the task is done.
    */

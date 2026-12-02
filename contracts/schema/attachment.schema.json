@@ -7,13 +7,29 @@
   "$defs": {
     "Attachment": {
       "type": "object",
-      "required": ["id", "name", "media_type", "size_bytes"],
+      "required": [
+        "id",
+        "name",
+        "mediaType",
+        "sizeBytes"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "common.schema.json#/$defs/Id" },
-        "name": { "type": "string", "description": "The file name as the person gave it." },
-        "media_type": { "type": "string", "description": "e.g. image/png, application/pdf, text/plain." },
-        "size_bytes": { "type": "integer", "minimum": 0 }
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "description": "The file name as the person gave it."
+        },
+        "mediaType": {
+          "type": "string",
+          "description": "e.g. image/png, application/pdf, text/plain."
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     }
   }

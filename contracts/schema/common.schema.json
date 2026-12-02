@@ -20,51 +20,120 @@
     },
     "AgentId": {
       "description": "A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.",
-      "enum": ["prompt_optimizer", "architect", "developer", "security", "qa", "review", "devops"]
+      "enum": [
+        "prompt_optimizer",
+        "architect",
+        "developer",
+        "security",
+        "qa",
+        "review",
+        "devops"
+      ]
     },
     "DeveloperSubagent": {
       "description": "Which part of the build a Developer task belongs to.",
-      "enum": ["db", "api_backend", "frontend", "test_engineer"]
+      "enum": [
+        "db",
+        "api_backend",
+        "frontend",
+        "test_engineer"
+      ]
     },
     "GateKind": {
       "description": "Where a run stops for the person: the plan, a file write, or the final review.",
-      "enum": ["plan", "write", "review"]
+      "enum": [
+        "plan",
+        "write",
+        "review"
+      ]
     },
     "TestResult": {
       "type": "object",
-      "required": ["name", "status"],
+      "required": [
+        "name",
+        "status"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "status": { "enum": ["pass", "fail", "pending"] },
-        "ms": { "type": "number", "minimum": 0 }
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "pending"
+          ]
+        },
+        "ms": {
+          "type": "number",
+          "minimum": 0
+        }
       },
       "additionalProperties": false
     },
     "FailedTest": {
       "type": "object",
-      "required": ["name", "message", "quote"],
+      "required": [
+        "name",
+        "message",
+        "quote"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "message": { "type": "string", "description": "Plain words: what failed and why." },
-        "quote": { "type": "string", "description": "The failing line of output, quoted as is." }
+        "name": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "description": "Plain words: what failed and why."
+        },
+        "quote": {
+          "type": "string",
+          "description": "The failing line of output, quoted as is."
+        }
       },
       "additionalProperties": false
     },
     "RunSummaryStats": {
       "type": "object",
-      "required": ["filesChanged", "testsPassing", "testsTotal", "cost", "durationMs"],
+      "required": [
+        "filesChanged",
+        "testsPassing",
+        "testsTotal",
+        "cost",
+        "durationMs"
+      ],
       "properties": {
-        "filesChanged": { "type": "integer", "minimum": 0 },
-        "testsPassing": { "type": "integer", "minimum": 0 },
-        "testsTotal": { "type": "integer", "minimum": 0 },
-        "cost": { "type": "number", "minimum": 0, "description": "US dollars." },
-        "durationMs": { "type": "number", "minimum": 0 }
+        "filesChanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testsPassing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "testsTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "US dollars."
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        }
       },
       "additionalProperties": false
     },
     "RunFailReason": {
       "description": "Why a run ended without finishing.",
-      "enum": ["stopped", "rejected", "rolled-back"]
+      "enum": [
+        "stopped",
+        "rejected",
+        "rolled-back"
+      ]
     }
   }
 }

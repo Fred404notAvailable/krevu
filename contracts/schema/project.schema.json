@@ -7,23 +7,48 @@
   "$defs": {
     "Project": {
       "type": "object",
-      "required": ["id", "name", "folder", "folderExists", "branch"],
+      "required": [
+        "id",
+        "name",
+        "folder",
+        "folderExists",
+        "branch"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "common.schema.json#/$defs/Id" },
-        "name": { "type": "string" },
-        "folder": { "type": "string", "description": "Where the project lives, as the person chose it." },
-        "folderExists": { "type": "boolean" },
-        "branch": { "type": "string" }
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string",
+          "description": "Where the project lives, as the person chose it."
+        },
+        "folderExists": {
+          "type": "boolean"
+        },
+        "branch": {
+          "type": "string"
+        }
       }
     },
     "ProjectFile": {
       "type": "object",
-      "required": ["path", "content"],
+      "required": [
+        "path",
+        "content"
+      ],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string", "description": "Relative to the project folder, with forward slashes." },
-        "content": { "type": "string" }
+        "path": {
+          "type": "string",
+          "description": "Relative to the project folder, with forward slashes."
+        },
+        "content": {
+          "type": "string"
+        }
       }
     }
   }

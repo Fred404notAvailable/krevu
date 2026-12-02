@@ -7,13 +7,13 @@
     {
       "id": "att_1",
       "name": "spec.pdf",
-      "media_type": "application/pdf",
-      "size_bytes": 48213
+      "mediaType": "application/pdf",
+      "sizeBytes": 48213
     }
   ],
   "project": "D:/krevu-projects/krevu-demo",
   "settings": {
-    "max_heal_attempts": 5,
-    "cost_cap": 2
+    "maxHealAttempts": 5,
+    "costCap": 2
   }
 }

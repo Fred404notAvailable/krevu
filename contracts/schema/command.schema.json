@@ -4,71 +4,158 @@
   "title": "WorkerCommand",
   "description": "What the API tells the worker. Transport is not part of the contract (Phase 2 decides HTTP, gRPC or WebSocket).",
   "oneOf": [
-    { "$ref": "#/$defs/StartRun" },
-    { "$ref": "#/$defs/ResumeRun" },
-    { "$ref": "#/$defs/StopRun" }
+    {
+      "$ref": "#/$defs/StartRun"
+    },
+    {
+      "$ref": "#/$defs/ResumeRun"
+    },
+    {
+      "$ref": "#/$defs/StopRun"
+    }
   ],
-  "discriminator": { "propertyName": "type" },
+  "discriminator": {
+    "propertyName": "type"
+  },
   "$defs": {
     "ProjectRef": {
       "description": "Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.",
       "type": "object",
-      "required": ["project_id"],
+      "required": [
+        "projectId"
+      ],
       "additionalProperties": false,
       "properties": {
-        "project_id": { "$ref": "common.schema.json#/$defs/Id" },
-        "revision": { "type": "string", "description": "The commit or snapshot the run starts from, if the API pins one." }
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "revision": {
+          "type": "string",
+          "description": "The commit or snapshot the run starts from, if the API pins one."
+        }
       }
     },
     "RunSettings": {
       "type": "object",
-      "required": ["cost_cap"],
+      "required": [
+        "costCap"
+      ],
       "additionalProperties": false,
       "properties": {
-        "max_heal_attempts": { "type": "integer", "minimum": 0, "default": 5, "description": "Heal attempts per failing test before the run hands back. Absent means 5." },
-        "cost_cap": { "type": "number", "minimum": 0, "description": "US dollars for this run." }
+        "maxHealAttempts": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 5,
+          "description": "Heal attempts per failing test before the run hands back. Absent means 5."
+        },
+        "costCap": {
+          "type": "number",
+          "minimum": 0,
+          "description": "US dollars for this run."
+        }
       }
     },
     "StartRun": {
       "type": "object",
-      "required": ["contractVersion", "type", "runId", "prompt", "attachments", "project", "settings"],
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "prompt",
+        "attachments",
+        "project",
+        "settings"
+      ],
       "additionalProperties": false,
       "properties": {
-        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
-        "type": { "const": "start_run" },
-        "runId": { "$ref": "common.schema.json#/$defs/Id" },
-        "prompt": { "type": "string" },
-        "attachments": { "type": "array", "items": { "$ref": "attachment.schema.json#/$defs/Attachment" } },
-        "project": { "$ref": "#/$defs/ProjectRef" },
-        "settings": { "$ref": "#/$defs/RunSettings" }
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "start_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "attachment.schema.json#/$defs/Attachment"
+          }
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectRef"
+        },
+        "settings": {
+          "$ref": "#/$defs/RunSettings"
+        }
       }
     },
     "GateDecision": {
       "description": "approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why.",
-      "enum": ["approve", "edit", "reject"]
+      "enum": [
+        "approve",
+        "edit",
+        "reject"
+      ]
     },
     "ResumeRun": {
       "type": "object",
-      "required": ["contractVersion", "type", "runId", "gateId", "decision"],
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "gateId",
+        "decision"
+      ],
       "additionalProperties": false,
       "properties": {
-        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
-        "type": { "const": "resume_run" },
-        "runId": { "$ref": "common.schema.json#/$defs/Id" },
-        "gateId": { "$ref": "common.schema.json#/$defs/Id" },
-        "decision": { "$ref": "#/$defs/GateDecision" },
-        "edited_plan": { "$ref": "plan.schema.json#/$defs/Plan", "description": "With decision 'edit' at a plan gate: the plan as the person changed it." },
-        "comment": { "type": "string", "description": "Why, or what to change." }
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "resume_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "gateId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "decision": {
+          "$ref": "#/$defs/GateDecision"
+        },
+        "editedPlan": {
+          "$ref": "plan.schema.json#/$defs/Plan",
+          "description": "With decision 'edit' at a plan gate: the plan as the person changed it."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Why, or what to change."
+        }
       }
     },
     "StopRun": {
       "type": "object",
-      "required": ["contractVersion", "type", "runId"],
+      "required": [
+        "contractVersion",
+        "type",
+        "runId"
+      ],
       "additionalProperties": false,
       "properties": {
-        "contractVersion": { "$ref": "common.schema.json#/$defs/ContractVersion" },
-        "type": { "const": "stop_run" },
-        "runId": { "$ref": "common.schema.json#/$defs/Id" }
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "stop_run"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
       }
     }
   }

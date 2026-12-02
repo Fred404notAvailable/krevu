@@ -58,6 +58,6 @@ def test_the_crew_matches_the_schema():
 def test_plan_rules_agree_with_the_other_languages():
     plan = json.loads((FIXTURES / "valid/plan/plan.json").read_text(encoding="utf-8"))
     assert plan_problems(plan) == []
-    clash = {**plan, "tasks": [{**plan["tasks"][0], "files_allowed": ["src/db.ts", "src/auth.ts"]}, plan["tasks"][1]]}
+    clash = {**plan, "tasks": [{**plan["tasks"][0], "filesAllowed": ["src/db.ts", "src/auth.ts"]}, plan["tasks"][1]]}
     assert plan_problems(clash) == ["tasks db and auth can run in parallel and both may write src/auth.ts"]
     assert plan_problems({**plan, "tasks": []}) == ["a plan needs at least one task"]

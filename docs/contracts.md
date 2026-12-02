@@ -47,10 +47,10 @@ the Phase 1 prompt. Events saved by older versions, with the old agent names,
 are mapped to the new ones when the mock loads them.
 
 **The plan.** `Plan` has `summary`, `risks[]` and `tasks[]`; each `PlanTask`
-has `id`, `title`, `description`, `subagent`, `files_allowed[]`,
-`depends_on[]` and `acceptance[]`. `plan.proposed` carries it as an optional
+has `id`, `title`, `description`, `subagent`, `filesAllowed[]`,
+`dependsOn[]` and `acceptance[]`. `plan.proposed` carries it as an optional
 `plan` next to the Markdown. One rule JSON Schema cannot express is checked in
-code: task IDs are unique, `depends_on` names existing tasks without cycles,
+code: task IDs are unique, `dependsOn` names existing tasks without cycles,
 and no two tasks that can run in parallel (neither depends on the other,
 directly or not) list the same file. Code: `web/src/api/planRules.ts`,
 `krevu_worker.plan_rules`, `Krevu.Contracts.PlanRules`.
@@ -62,9 +62,9 @@ directly or not) list the same file. Code: `web/src/api/planRules.ts`,
 
 **Commands from the API to the worker** (`WorkerCommand`, a union on `type`):
 `start_run` (run ID, prompt, attachments, a `ProjectRef` with a project ID and
-an optional revision, never a raw path, and settings: `max_heal_attempts`,
-absent means 5, and `cost_cap`), `resume_run` (run ID, gate ID, decision
-`approve`, `edit` or `reject`, an optional `edited_plan` and `comment`) and
+an optional revision, never a raw path, and settings: `maxHealAttempts`,
+absent means 5, and `costCap`), `resume_run` (run ID, gate ID, decision
+`approve`, `edit` or `reject`, an optional `editedPlan` and `comment`) and
 `stop_run`.
 
 **Tool calls** (`ToolMessage`): the worker sends `tool_request` (run ID,
@@ -77,7 +77,7 @@ answers). Transport is left to Phase 2.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Field names | Existing messages keep camelCase (`runId`, `estimatedCost`). New concepts use the names the Phase 1 prompt gives, which are snake_case (`files_allowed`, `depends_on`, `max_heal_attempts`, `cost_cap`), and their other fields follow suit. The envelope (`contractVersion`, `type`, `runId`) is the same on every message, so a reader always checks the same keys | Follow the prompt's names exactly without renaming today's fields. **Needs your decision:** pick one case for the whole contract before Phase 2 builds on it |
+| Field names | **camelCase everywhere** (your decision after Phase 1). Field names the Phase 1 prompt gave in snake_case are camelCase in the contract: `filesAllowed`, `dependsOn`, `maxHealAttempts`, `costCap`, `projectId`, `editedPlan`, `mediaType`, `sizeBytes`. Enum values and `type` discriminators are values, not field names, and keep the prompt's spelling (`prompt_optimizer`, `api_backend`, `start_run`, `needs_approval`; `cost_cap` is also a `run.stopped` reason) | One convention for every field, matching the existing messages |
 | Stopping | `run.stopped` is the new event that says a run was stopped and why. `run.failed` with reason `stopped` stays, so screens built on it keep working | "Keep the existing ones working" |
 | Tool results in events | `tool.result` carries `ok`, a one-line `summary` and an `error`, not the full result; the full result is in the worker's `tool_result` message | Events go to the screens and are stored; a file's whole content does not belong in every event |
 | Tool responses | Three message types (`tool_result`, `tool_error`, `tool_needs_approval`) in a union on `type`, rather than one message with a `status` field | The wire rule: unions use `type` |

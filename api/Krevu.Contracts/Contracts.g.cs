@@ -26,10 +26,10 @@ public sealed record Attachment
     [JsonRequired]
     public required string Name { get; init; }
     /// <summary>e.g. image/png, application/pdf, text/plain.</summary>
-    [JsonPropertyName("media_type")]
+    [JsonPropertyName("mediaType")]
     [JsonRequired]
     public required string MediaType { get; init; }
-    [JsonPropertyName("size_bytes")]
+    [JsonPropertyName("sizeBytes")]
     [JsonRequired]
     public required int SizeBytes { get; init; }
 }
@@ -37,7 +37,7 @@ public sealed record Attachment
 /// <summary>Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.</summary>
 public sealed record ProjectRef
 {
-    [JsonPropertyName("project_id")]
+    [JsonPropertyName("projectId")]
     [JsonRequired]
     public required string ProjectId { get; init; }
     /// <summary>The commit or snapshot the run starts from, if the API pins one.</summary>
@@ -49,11 +49,11 @@ public sealed record ProjectRef
 public sealed record RunSettings
 {
     /// <summary>Heal attempts per failing test before the run hands back. Absent means 5.</summary>
-    [JsonPropertyName("max_heal_attempts")]
+    [JsonPropertyName("maxHealAttempts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxHealAttempts { get; init; }
     /// <summary>US dollars for this run.</summary>
-    [JsonPropertyName("cost_cap")]
+    [JsonPropertyName("costCap")]
     [JsonRequired]
     public required double CostCap { get; init; }
 }
@@ -104,7 +104,7 @@ public sealed record ResumeRun : WorkerCommand
     [JsonRequired]
     public required GateDecision Decision { get; init; }
     /// <summary>With decision 'edit' at a plan gate: the plan as the person changed it.</summary>
-    [JsonPropertyName("edited_plan")]
+    [JsonPropertyName("editedPlan")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Plan? EditedPlan { get; init; }
     /// <summary>Why, or what to change.</summary>
@@ -249,11 +249,11 @@ public sealed record PlanTask
     [JsonRequired]
     public required DeveloperSubagent Subagent { get; init; }
     /// <summary>The only files this task may write, relative to the project, with forward slashes.</summary>
-    [JsonPropertyName("files_allowed")]
+    [JsonPropertyName("filesAllowed")]
     [JsonRequired]
     public required IReadOnlyList<string> FilesAllowed { get; init; }
     /// <summary>Task IDs that must finish before this one starts.</summary>
-    [JsonPropertyName("depends_on")]
+    [JsonPropertyName("dependsOn")]
     [JsonRequired]
     public required IReadOnlyList<string> DependsOn { get; init; }
     /// <summary>Checks that show the task is done.</summary>

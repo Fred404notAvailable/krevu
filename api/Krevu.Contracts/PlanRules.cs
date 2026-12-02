@@ -5,8 +5,8 @@
 //
 // 0. A plan has at least one task.
 // 1. Task IDs are unique.
-// 2. depends_on names only existing tasks, never the task itself, with no cycles.
-// 3. No two tasks that can run in parallel list the same file in files_allowed.
+// 2. dependsOn names only existing tasks, never the task itself, with no cycles.
+// 3. No two tasks that can run in parallel list the same file in filesAllowed.
 //    Two tasks can run in parallel when neither depends on the other, directly
 //    or through other tasks.
 using System.Collections.Generic;

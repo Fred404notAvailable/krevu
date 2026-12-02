@@ -201,14 +201,14 @@ export const PLAN: Plan = {
   risks: ['Deleting a user who does not exist must answer 404, not crash.', 'Tokens are signed with a development secret until JWT_SECRET is set.'],
   tasks: [
     { id: 'db', title: 'Users table and queries', description: 'A Postgres pool and two queries: find a user, delete a user row.',
-      subagent: 'db', files_allowed: ['src/db.ts'], depends_on: [], acceptance: ['findUser returns undefined for an unknown id'] },
+      subagent: 'db', filesAllowed: ['src/db.ts'], dependsOn: [], acceptance: ['findUser returns undefined for an unknown id'] },
     { id: 'auth', title: 'JWT middleware', description: 'requireAuth checks the bearer token; signToken issues one for 15 minutes.',
-      subagent: 'api_backend', files_allowed: ['src/auth.ts'], depends_on: [], acceptance: ['A missing token gets 401'] },
+      subagent: 'api_backend', filesAllowed: ['src/auth.ts'], dependsOn: [], acceptance: ['A missing token gets 401'] },
     { id: 'routes', title: 'Users routes', description: 'GET and DELETE /users/:id behind requireAuth, wired into the server.',
-      subagent: 'api_backend', files_allowed: ['src/users.ts', 'src/server.ts'], depends_on: ['db', 'auth'],
+      subagent: 'api_backend', filesAllowed: ['src/users.ts', 'src/server.ts'], dependsOn: ['db', 'auth'],
       acceptance: ['DELETE /users/:id answers 404 for an unknown user', 'Users can only delete themselves'] },
     { id: 'tests', title: 'Tests for users and auth', description: 'Five tests covering sign-in, reading and deleting users.',
-      subagent: 'test_engineer', files_allowed: ['tests/users.test.ts'], depends_on: ['routes'], acceptance: ['All five tests pass'] },
+      subagent: 'test_engineer', filesAllowed: ['tests/users.test.ts'], dependsOn: ['routes'], acceptance: ['All five tests pass'] },
   ],
 };
 

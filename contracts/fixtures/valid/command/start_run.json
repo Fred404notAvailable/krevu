@@ -7,16 +7,16 @@
     {
       "id": "att_1",
       "name": "spec.pdf",
-      "media_type": "application/pdf",
-      "size_bytes": 48213
+      "mediaType": "application/pdf",
+      "sizeBytes": 48213
     }
   ],
   "project": {
-    "project_id": "proj_1",
+    "projectId": "proj_1",
     "revision": "4d03721"
   },
   "settings": {
-    "max_heal_attempts": 5,
-    "cost_cap": 2
+    "maxHealAttempts": 5,
+    "costCap": 2
   }
 }

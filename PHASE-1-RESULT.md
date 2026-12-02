@@ -76,7 +76,7 @@ graph" shows from 1600 px, and spacing is 2 px tighter: 744 px, which fits from
 
 ## Needs your decision
 
-1. **Field-name casing.** Existing messages are camelCase (`runId`, `estimatedCost`); the names your prompt gave for new concepts are snake_case (`files_allowed`, `depends_on`, `max_heal_attempts`, `cost_cap`), and I kept them. The envelope is the same everywhere. Pick one case before Phase 2 builds on it; renaming now is cheap (schema, regenerate, fixtures).
+1. **Field-name casing: decided, camelCase everywhere.** The snake_case field names from the prompt are now `filesAllowed`, `dependsOn`, `maxHealAttempts`, `costCap`, `projectId`, `editedPlan`, `mediaType`, `sizeBytes` in the schema, the generated code, the fixtures and the plan rules. Enum values and `type` discriminators keep the prompt's spelling.
 2. **Where Security runs.** The prompt lists `security` before `qa`; the simulated run checks security after the tests pass (Developer → QA → Security → Review → DevOps), so it reviews the healed code. The schema order is the prompt's; only the run order differs.
 3. **`run.stopped` and `run.failed` (`stopped`).** Both exist, so today's screens keep working. Decide whether `run.failed` keeps the `stopped` reason once the screens use `run.stopped`.
 4. **The C# generator is ours.** It is about 250 lines, fails loudly on anything it does not know, and is covered by the drift check and 86 tests. If you would rather use a published tool, quicktype is the one left to try (it needs permission to run a downloaded package).

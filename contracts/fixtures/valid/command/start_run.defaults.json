@@ -5,9 +5,9 @@
   "prompt": "Add a health check",
   "attachments": [],
   "project": {
-    "project_id": "proj_1"
+    "projectId": "proj_1"
   },
   "settings": {
-    "cost_cap": 0.5
+    "costCap": 0.5
   }
 }

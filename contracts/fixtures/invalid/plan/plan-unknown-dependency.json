@@ -9,10 +9,10 @@
       "title": "Users table and queries",
       "description": "A Postgres pool and two queries.",
       "subagent": "db",
-      "files_allowed": [
+      "filesAllowed": [
         "src/db.ts"
       ],
-      "depends_on": [
+      "dependsOn": [
         "nope"
       ],
       "acceptance": [

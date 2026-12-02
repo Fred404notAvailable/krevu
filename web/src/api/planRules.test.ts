@@ -4,7 +4,7 @@ import { planProblems } from './planRules.ts';
 import type { Plan, PlanTask } from './types.ts';
 
 const task = (id: string, files: string[], dependsOn: string[] = []): PlanTask => ({
-  id, title: id, description: id, subagent: 'api_backend', files_allowed: files, depends_on: dependsOn, acceptance: ['done'],
+  id, title: id, description: id, subagent: 'api_backend', filesAllowed: files, dependsOn: dependsOn, acceptance: ['done'],
 });
 // A plan has at least one task (minItems: 1 in the schema, a non-empty tuple in the generated type).
 const plan = (first: PlanTask, ...rest: PlanTask[]): Plan => ({ summary: 's', risks: [], tasks: [first, ...rest] });

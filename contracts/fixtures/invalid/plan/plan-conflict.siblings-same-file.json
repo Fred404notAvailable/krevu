@@ -9,10 +9,10 @@
       "title": "Users table and queries",
       "description": "A Postgres pool and two queries.",
       "subagent": "db",
-      "files_allowed": [
+      "filesAllowed": [
         "src/db.ts"
       ],
-      "depends_on": [],
+      "dependsOn": [],
       "acceptance": [
         "findUser returns undefined for an unknown id"
       ]
@@ -22,10 +22,10 @@
       "title": "JWT middleware",
       "description": "requireAuth checks the bearer token.",
       "subagent": "api_backend",
-      "files_allowed": [
+      "filesAllowed": [
         "src/x.ts"
       ],
-      "depends_on": [
+      "dependsOn": [
         "db"
       ],
       "acceptance": [
@@ -37,10 +37,10 @@
       "title": "Users routes",
       "description": "GET and DELETE /users/:id behind requireAuth.",
       "subagent": "api_backend",
-      "files_allowed": [
+      "filesAllowed": [
         "src/x.ts"
       ],
-      "depends_on": [
+      "dependsOn": [
         "db"
       ],
       "acceptance": [

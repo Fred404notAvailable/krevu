@@ -6,8 +6,8 @@
  *
  * 0. A plan has at least one task.
  * 1. Task IDs are unique.
- * 2. depends_on names only existing tasks, never the task itself, with no cycles.
- * 3. No two tasks that can run in parallel list the same file in files_allowed.
+ * 2. dependsOn names only existing tasks, never the task itself, with no cycles.
+ * 3. No two tasks that can run in parallel list the same file in filesAllowed.
  *    Two tasks can run in parallel when neither depends on the other, directly
  *    or through other tasks.
  */
@@ -24,7 +24,7 @@ export function planProblems(plan: Plan): string[] {
   }
   const byId = new Map(plan.tasks.map((t) => [t.id, t]));
   for (const t of plan.tasks) {
-    for (const d of t.depends_on) {
+    for (const d of t.dependsOn) {
       if (d === t.id) problems.push(`task ${t.id} depends on itself`);
       else if (!byId.has(d)) problems.push(`task ${t.id} depends on unknown task ${d}`);
     }
@@ -41,7 +41,7 @@ export function planProblems(plan: Plan): string[] {
       return new Set();
     }
     const all = new Set<string>();
-    for (const d of byId.get(id)?.depends_on ?? []) {
+    for (const d of byId.get(id)?.dependsOn ?? []) {
       all.add(d);
       for (const a of visit(d, [...path, id])) all.add(a);
     }
@@ -57,8 +57,8 @@ export function planProblems(plan: Plan): string[] {
       const a = tasks[i], b = tasks[j];
       const ordered = ancestors.get(a.id)!.has(b.id) || ancestors.get(b.id)!.has(a.id);
       if (ordered) continue;
-      for (const f of a.files_allowed) {
-        if (b.files_allowed.includes(f)) problems.push(`tasks ${a.id} and ${b.id} can run in parallel and both may write ${f}`);
+      for (const f of a.filesAllowed) {
+        if (b.filesAllowed.includes(f)) problems.push(`tasks ${a.id} and ${b.id} can run in parallel and both may write ${f}`);
       }
     }
   }

@@ -9,10 +9,10 @@
       "title": "Users table and queries",
       "description": "A Postgres pool and two queries.",
       "subagent": "db",
-      "files_allowed": [
+      "filesAllowed": [
         "src/db.ts"
       ],
-      "depends_on": [
+      "dependsOn": [
         "auth"
       ],
       "acceptance": [
@@ -24,10 +24,10 @@
       "title": "JWT middleware",
       "description": "requireAuth checks the bearer token.",
       "subagent": "api_backend",
-      "files_allowed": [
+      "filesAllowed": [
         "src/auth.ts"
       ],
-      "depends_on": [
+      "dependsOn": [
         "db"
       ],
       "acceptance": [

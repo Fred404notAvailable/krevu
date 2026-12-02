@@ -6,8 +6,8 @@ contracts/fixtures hold all three to the same answers.
 
 0. A plan has at least one task.
 1. Task IDs are unique.
-2. depends_on names only existing tasks, never the task itself, with no cycles.
-3. No two tasks that can run in parallel list the same file in files_allowed.
+2. dependsOn names only existing tasks, never the task itself, with no cycles.
+3. No two tasks that can run in parallel list the same file in filesAllowed.
    Two tasks can run in parallel when neither depends on the other, directly
    or through other tasks.
 """
@@ -31,7 +31,7 @@ def plan_problems(plan: Any) -> list[str]:
         seen.add(i)
     by_id = {t["id"]: t for t in tasks}
     for t in tasks:
-        for d in t["depends_on"]:
+        for d in t["dependsOn"]:
             if d == t["id"]:
                 problems.append(f"task {t['id']} depends on itself")
             elif d not in by_id:
@@ -49,7 +49,7 @@ def plan_problems(plan: Any) -> list[str]:
             problems.append("tasks depend on each other in a cycle: " + " -> ".join(cycle))
             return set()
         found: set[str] = set()
-        for d in by_id[tid]["depends_on"]:
+        for d in by_id[tid]["dependsOn"]:
             found.add(d)
             found |= visit(d, path + [tid])
         ancestors[tid] = found
@@ -64,8 +64,8 @@ def plan_problems(plan: Any) -> list[str]:
         for b in tasks[i + 1:]:
             if b["id"] in ancestors[a["id"]] or a["id"] in ancestors[b["id"]]:
                 continue
-            for f in a["files_allowed"]:
-                if f in b["files_allowed"]:
+            for f in a["filesAllowed"]:
+                if f in b["filesAllowed"]:
                     problems.append(f"tasks {a['id']} and {b['id']} can run in parallel and both may write {f}")
     return problems
 

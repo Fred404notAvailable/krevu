@@ -14,14 +14,14 @@ class RunSettings(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    max_heal_attempts: Annotated[
+    maxHealAttempts: Annotated[
         int | None,
         Field(
             description='Heal attempts per failing test before the run hands back. Absent means 5.',
             ge=0,
         ),
     ] = 5
-    cost_cap: Annotated[float, Field(description='US dollars for this run.', ge=0.0)]
+    costCap: Annotated[float, Field(description='US dollars for this run.', ge=0.0)]
 
 
 class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):
@@ -37,7 +37,7 @@ class ProjectRef(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    project_id: common_schema.Id
+    projectId: common_schema.Id
     revision: Annotated[
         str | None,
         Field(
@@ -77,7 +77,7 @@ class ResumeRun(BaseModel):
     runId: common_schema.Id
     gateId: common_schema.Id
     decision: GateDecision
-    edited_plan: Annotated[
+    editedPlan: Annotated[
         plan_schema.Plan | None,
         Field(
             description="With decision 'edit' at a plan gate: the plan as the person changed it."

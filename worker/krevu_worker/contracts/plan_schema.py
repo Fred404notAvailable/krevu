@@ -18,13 +18,13 @@ class PlanTask(BaseModel):
     title: str
     description: str
     subagent: common_schema.DeveloperSubagent
-    files_allowed: Annotated[
+    filesAllowed: Annotated[
         list[str],
         Field(
             description='The only files this task may write, relative to the project, with forward slashes.'
         ),
     ]
-    depends_on: Annotated[
+    dependsOn: Annotated[
         list[common_schema.Id],
         Field(description='Task IDs that must finish before this one starts.'),
     ]

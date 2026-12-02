@@ -52,8 +52,8 @@ def plans_in(kind: str, doc: dict) -> list[dict]:
         return [doc]
     if kind == "run-event" and doc.get("type") == "plan.proposed" and isinstance(doc.get("payload", {}).get("plan"), dict):
         return [doc["payload"]["plan"]]
-    if kind == "command" and isinstance(doc.get("edited_plan"), dict):
-        return [doc["edited_plan"]]
+    if kind == "command" and isinstance(doc.get("editedPlan"), dict):
+        return [doc["editedPlan"]]
     return []
 
 

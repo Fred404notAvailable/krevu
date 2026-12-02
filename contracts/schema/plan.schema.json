@@ -2,38 +2,84 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://krevu.local/contracts/plan.schema.json",
   "title": "Plan",
-  "description": "The Architect's plan, in a strict form because Developer tasks run in parallel from it. One rule JSON Schema cannot express is checked in code in every language (plan_problems / planProblems / PlanRules.Problems): task IDs are unique, depends_on names existing tasks without cycles, and no two tasks that can run in parallel (neither depends on the other, directly or not) list the same file in files_allowed.",
+  "description": "The Architect's plan, in a strict form because Developer tasks run in parallel from it. One rule JSON Schema cannot express is checked in code in every language (plan_problems / planProblems / PlanRules.Problems): task IDs are unique, dependsOn names existing tasks without cycles, and no two tasks that can run in parallel (neither depends on the other, directly or not) list the same file in filesAllowed.",
   "$ref": "#/$defs/Plan",
   "$defs": {
     "Plan": {
       "type": "object",
-      "required": ["summary", "risks", "tasks"],
+      "required": [
+        "summary",
+        "risks",
+        "tasks"
+      ],
       "additionalProperties": false,
       "properties": {
-        "summary": { "type": "string", "description": "What will be built, in a few plain sentences." },
-        "risks": { "type": "array", "items": { "type": "string" }, "description": "What could go wrong, one item each." },
-        "tasks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/PlanTask" } }
+        "summary": {
+          "type": "string",
+          "description": "What will be built, in a few plain sentences."
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What could go wrong, one item each."
+        },
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/PlanTask"
+          }
+        }
       }
     },
     "PlanTask": {
       "type": "object",
-      "required": ["id", "title", "description", "subagent", "files_allowed", "depends_on", "acceptance"],
+      "required": [
+        "id",
+        "title",
+        "description",
+        "subagent",
+        "filesAllowed",
+        "dependsOn",
+        "acceptance"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "common.schema.json#/$defs/Id" },
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "subagent": { "$ref": "common.schema.json#/$defs/DeveloperSubagent" },
-        "files_allowed": {
-          "type": "array", "items": { "type": "string" }, "uniqueItems": true,
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "subagent": {
+          "$ref": "common.schema.json#/$defs/DeveloperSubagent"
+        },
+        "filesAllowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
           "description": "The only files this task may write, relative to the project, with forward slashes."
         },
-        "depends_on": {
-          "type": "array", "items": { "$ref": "common.schema.json#/$defs/Id" }, "uniqueItems": true,
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          },
+          "uniqueItems": true,
           "description": "Task IDs that must finish before this one starts."
         },
         "acceptance": {
-          "type": "array", "items": { "type": "string" },
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
           "description": "Checks that show the task is done."
         }
       }

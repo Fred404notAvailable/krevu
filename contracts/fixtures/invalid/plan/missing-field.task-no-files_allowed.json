@@ -9,7 +9,7 @@
       "title": "Users table and queries",
       "description": "A Postgres pool and two queries.",
       "subagent": "db",
-      "depends_on": [],
+      "dependsOn": [],
       "acceptance": [
         "findUser returns undefined for an unknown id"
       ]

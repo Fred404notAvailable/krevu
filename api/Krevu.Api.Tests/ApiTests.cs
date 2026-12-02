@@ -293,7 +293,7 @@ public class ApiTests
     }
 
     [Fact]
-    public async Task ToolPolicyAllowsReadsInsideDeniesOutsideAndAsksForTheRest()
+    public async Task ToolPolicyAllowsReadsInsideAndDeniesOutsideAndEveryWrite()
     {
         using var f = new KrevuFactory(record: true);
         var token = f.ActAsWorker();
@@ -310,14 +310,14 @@ public class ApiTests
         var denied = Assert.IsType<ToolError>(await Ask(Req("r2", "read_file", "../../secrets.txt")));
         Assert.Equal(ToolErrorCode.Denied, denied.Code);
         Assert.IsType<ToolError>(await Ask(Req("r3", "write_file", "C:\\Windows\\win.ini")));
-        var ask = Assert.IsType<ToolNeedsApproval>(await Ask(Req("r4", "write_file", "src/db.ts")));
+        // Phase 3: a write inside the workspace is denied too; there is no write tool to approve.
+        Assert.Equal(ToolErrorCode.Denied, Assert.IsType<ToolError>(await Ask(Req("r4", "write_file", "src/db.ts"))).Code);
 
         using var scope = f.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
         var audit = await db.ToolAudit.OrderBy(a => a.Id).ToListAsync();
-        Assert.Equal(["allowed", "denied", "denied", "needs_approval"], audit.Select(a => a.Decision));
-        var gate = await db.Gates.FindAsync(ask.GateId);
-        Assert.Equal(("tool", "r4"), (gate!.Kind, gate.RequestId));
+        Assert.Equal(["allowed", "denied", "denied", "denied"], audit.Select(a => a.Decision));
+        Assert.Empty(await db.Gates.Where(g => g.Kind == "tool").ToListAsync());
     }
 
     [Fact]

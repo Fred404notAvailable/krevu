@@ -87,6 +87,7 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     public void DeleteDataDir()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, recursive: true); } catch (IOException) { }
+        try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

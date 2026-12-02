@@ -11,7 +11,7 @@ namespace Krevu.Api.Tests;
 public sealed class ToolPolicyUnitTests : IDisposable
 {
     private readonly string _workspace = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "krevu-policy-" + Guid.NewGuid().ToString("N")[..8])).FullName;
-    private readonly ToolPolicy _policy = new(new PathGuard([]));
+    private readonly ToolPolicy _policy = new(new PathGuard([]), new ReadOnlyTools(VaultSettings.Load("none.yaml", Path.GetTempPath())));
 
     public void Dispose() { try { Directory.Delete(_workspace, true); } catch (IOException) { } }
 
@@ -20,8 +20,15 @@ public sealed class ToolPolicyUnitTests : IDisposable
     [InlineData("list_files", """{"dir":"."}""", ToolDecision.Allowed)]
     [InlineData("search", """{"query":"todo"}""", ToolDecision.Allowed)]
     [InlineData("search", """{"query":"x","paths":["src","tests"]}""", ToolDecision.Allowed)]
-    [InlineData("write_file", """{"path":"src/a.ts","content":"x"}""", ToolDecision.NeedsApproval)]
-    [InlineData("run_command", """{"command":"npm test","cwd":"."}""", ToolDecision.NeedsApproval)]
+    [InlineData("fs.read", """{"path":"src/a.ts"}""", ToolDecision.Allowed)]
+    [InlineData("fs.list", """{"path":"."}""", ToolDecision.Allowed)]
+    [InlineData("vault.search_skills", """{"query":"rest api"}""", ToolDecision.Allowed)]
+    [InlineData("vault.read_skill", """{"name":"owasp-audit"}""", ToolDecision.Allowed)]
+    [InlineData("fs.read", """{"path":"../x"}""", ToolDecision.Denied)]
+    // Phase 3 has no write tool: anything else is denied, never put to the person.
+    [InlineData("write_file", """{"path":"src/a.ts","content":"x"}""", ToolDecision.Denied)]
+    [InlineData("fs.write", """{"path":"src/a.ts","content":"x"}""", ToolDecision.Denied)]
+    [InlineData("run_command", """{"command":"npm test","cwd":"."}""", ToolDecision.Denied)]
     [InlineData("read_file", """{"path":"../outside.txt"}""", ToolDecision.Denied)]
     [InlineData("read_file", """{"path":"C:\\Windows\\win.ini"}""", ToolDecision.Denied)]
     [InlineData("read_file", """{"path":"\\\\server\\share\\a"}""", ToolDecision.Denied)]

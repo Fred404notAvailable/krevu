@@ -17,14 +17,18 @@ public readonly record struct PathCheck(bool Inside, string Reason, string? Full
 public enum ToolDecision { Allowed, Denied, NeedsApproval }
 
 /// <summary>
-/// Decides every tool request and audits it. Phase 2 never runs a tool:
-/// read-only tools on paths inside the workspace are allowed (and answered
-/// "not executed"), anything that touches a path outside is denied, and
-/// everything else needs approval.
+/// Decides every tool request, runs the allowed ones and audits all of them (docs/vault-access.md).
+/// Phase 3 has only read-only tools: fs.list and fs.read inside the workspace (through PathGuard),
+/// vault.search_skills and vault.read_skill. Anything that touches a path outside is denied, and so
+/// is every other tool, whatever a model or a file asks for: nothing is ever written or run.
 /// </summary>
-public sealed class ToolPolicy(IPathGuard paths)
+public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools)
 {
-    public static readonly HashSet<string> ReadOnlyTools = new(StringComparer.Ordinal) { "read_file", "list_files", "search" };
+    /// <summary>The tools Phase 3 runs.</summary>
+    public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "fs.list", "fs.read", "vault.search_skills", "vault.read_skill" };
+
+    /// <summary>The Phase 2 scripted worker's names: allowed but not run (KREVU_WORKER_ENGINE=fake).</summary>
+    public static readonly HashSet<string> Legacy = new(StringComparer.Ordinal) { "read_file", "list_files", "search" };
 
     /// <summary>Argument names that hold paths.</summary>
     private static readonly string[] PathArgs = ["path", "paths", "file", "files", "dir", "directory", "cwd", "target", "source", "destination"];
@@ -36,9 +40,8 @@ public sealed class ToolPolicy(IPathGuard paths)
             var check = paths.Check(workspace, path);
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
         }
-        return ReadOnlyTools.Contains(tool)
-            ? (ToolDecision.Allowed, "A read-only tool on files inside the workspace.")
-            : (ToolDecision.NeedsApproval, $"{tool} can change things; you decide.");
+        if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
+        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. Agents have read-only tools only: {string.Join(", ", ReadOnly)}.");
     }
 
     private static IEnumerable<string> PathsIn(JsonObject args)
@@ -54,7 +57,37 @@ public sealed class ToolPolicy(IPathGuard paths)
             }
     }
 
-    /// <summary>Decide, audit, and answer one request. A needs-approval answer opens a tool gate.</summary>
+    /// <summary>Run an allowed tool. Never throws for a bad argument or an unreadable file: those are tool errors.</summary>
+    public ToolOutcome Run(string tool, JsonObject args, string workspace)
+    {
+        string? Str(string name) => args[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        int? Int(string name) => args[name] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+        try
+        {
+            switch (tool)
+            {
+                case "fs.list":
+                case "fs.read":
+                    var shown = Str("path") ?? (tool == "fs.list" ? "." : null);
+                    if (shown is null) return ToolOutcome.Error("invalid_arguments", "fs.read needs a path.");
+                    var check = paths.Check(workspace, shown);
+                    if (!check.Inside || check.FullPath is null) return ToolOutcome.Error("denied", $"{shown}: {check.Reason}");
+                    return tool == "fs.list" ? ReadOnlyTools.FsList(check.FullPath, shown) : ReadOnlyTools.FsRead(check.FullPath, shown, Int("startLine"), Int("endLine"));
+                case "vault.search_skills":
+                    return Str("query") is { } q ? tools.SearchSkills(q) : ToolOutcome.Error("invalid_arguments", "vault.search_skills needs a query.");
+                case "vault.read_skill":
+                    return Str("name") is { } n ? tools.ReadSkill(n) : ToolOutcome.Error("invalid_arguments", "vault.read_skill needs a name.");
+                default:
+                    return ToolOutcome.Ok(new JsonObject { ["executed"] = false, ["note"] = "Allowed; the scripted worker's tools are not run." });
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return ToolOutcome.Error("failed", $"{tool} could not be completed ({e.GetType().Name}).");
+        }
+    }
+
+    /// <summary>Decide, run (when allowed), audit, and answer one request.</summary>
     public async Task<ToolResponse> HandleAsync(ToolRequest req, string workspace, KrevuDb db, TimeProvider time, CancellationToken ct)
     {
         var (decision, reason) = Decide(req.Tool, req.Arguments, workspace);
@@ -70,11 +103,14 @@ public sealed class ToolPolicy(IPathGuard paths)
         switch (decision)
         {
             case ToolDecision.Allowed:
-                answer = new ToolResult
-                {
-                    ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId,
-                    Result = new JsonObject { ["executed"] = false, ["note"] = "Allowed. Tools are not run in Phase 2." },
-                };
+                var outcome = Run(req.Tool, req.Arguments, workspace);
+                answer = outcome.Result is { } result
+                    ? new ToolResult { ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId, Result = result }
+                    : new ToolError
+                    {
+                        ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId,
+                        Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code!), Message = outcome.Message!,
+                    };
                 break;
             case ToolDecision.Denied:
                 answer = new ToolError { ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId, Code = ToolErrorCode.Denied, Message = reason };

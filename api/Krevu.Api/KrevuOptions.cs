@@ -29,6 +29,9 @@ public sealed class KrevuOptions
     /// <summary>"scripted" (the default: no key, no calls) or "deepseek". Config Krevu:Model:Mode, else KREVU_MODEL.</summary>
     public required string ModelMode { get; init; }
 
+    /// <summary>The vault the tool gate reads (docs/vault-access.md). Krevu:Vault:DataDir, else KREVU_VAULT_DIR, else vault.data_dir.</summary>
+    public required Services.VaultSettings Vault { get; init; }
+
     /// <summary>config/model.json (Krevu:Model:Config): provider, base URL, model, prices. docs/model.md.</summary>
     public required string ModelConfigPath { get; init; }
 
@@ -67,6 +70,8 @@ public sealed class KrevuOptions
             SecretStore = k["SecretStore"] ?? (OperatingSystem.IsWindows() ? "windows" : "memory"),
             RepoRoot = repo,
             ModelMode = mode,
+            Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
+                k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),
             ModelConfigPath = m["Config"] ?? Path.Combine(repo, "config", "model.json"),
             VaultConfig = k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
             Worker = new WorkerOptions

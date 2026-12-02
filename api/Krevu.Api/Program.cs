@@ -48,6 +48,7 @@ builder.Services.AddSingleton(sp =>
     return new PathGuard(PathGuard.LoadForbiddenRoots(o.VaultConfig, o.RepoRoot));
 });
 builder.Services.AddSingleton<IPathGuard>(sp => sp.GetRequiredService<PathGuard>());
+builder.Services.AddSingleton(sp => new ReadOnlyTools(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<ToolPolicy>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));

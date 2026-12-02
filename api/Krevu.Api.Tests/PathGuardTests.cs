@@ -34,7 +34,8 @@ public sealed class PathGuardTests : IDisposable
     private bool Ok(string path, string? ws = null) => _guard.Check(ws ?? _ws, path).Inside;
 
     /// <summary>A directory symbolic link, or a junction where symbolic links need rights this user lacks.</summary>
-    private static string Link(string link, string target)
+    /// <summary>A directory symlink, or a junction when symlinks need admin rights (this machine).</summary>
+    internal static string Link(string link, string target)
     {
         try
         {

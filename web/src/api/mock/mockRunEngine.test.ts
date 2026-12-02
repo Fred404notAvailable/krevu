@@ -82,7 +82,10 @@ describe('run simulator', () => {
     }
     for (const e of api.runs.events(runId)) {
       expect(e.runId).toBe(runId);
-      expect(typeof e.at).toBe('number');
+      // The contract: ISO 8601 times (UTC, milliseconds, Z) and a contract version on every event.
+      expect(e.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(Number.isNaN(Date.parse(e.at))).toBe(false);
+      expect(e.contractVersion).toBe(1);
       expect(e.payload).toBeTypeOf('object');
     }
   });

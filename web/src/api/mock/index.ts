@@ -70,7 +70,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
       return { ok: true, runId };
     },
     get: (id) => eng.summary(id),
-    list: () => eng.ids().map((id) => eng.summary(id)).filter((r) => r !== undefined).sort((a, b) => b.startedAt - a.startedAt),
+    list: () => eng.ids().map((id) => eng.summary(id)).filter((r) => r !== undefined).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)),
     events: (id) => eng.events(id),
     subscribe: (id, cb) => eng.subscribe(id, cb),
     subscribeAll: (cb) => eng.changed.on(cb),

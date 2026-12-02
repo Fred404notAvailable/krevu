@@ -114,9 +114,11 @@ const MAX_LOG = 400;
 
 /** Apply one event. Returns a new object; never mutates the input. */
 export function reduceRun(v: RunView, e: RunEvent): RunView {
-  const n: RunView = { ...v, lastAt: e.at };
+  // Events carry ISO 8601 times; the view keeps epoch milliseconds for the screens.
+  const at = Date.parse(e.at);
+  const n: RunView = { ...v, lastAt: at };
   let seq = v.activity.length + v.logs.length;
-  const act = (item: Omit<ActivityItem, 'id' | 'at'>) => { n.activity = [...n.activity, { ...item, id: ++seq, at: e.at }]; };
+  const act = (item: Omit<ActivityItem, 'id' | 'at'>) => { n.activity = [...n.activity, { ...item, id: ++seq, at }]; };
   const node = (a: AgentId, s: NodeState) => { n.nodes = { ...n.nodes, [a]: s }; };
   const startTestRun = (label: string) => {
     // Earlier failed runs are now superseded: the terminal folds them.
@@ -134,7 +136,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
     case 'run.started':
       n.chatId = e.payload.chatId;
       n.prompt = e.payload.prompt;
-      n.startedAt = e.at;
+      n.startedAt = at;
       n.status = 'planning';
       act({ kind: 'system', text: 'Run started.' });
       break;
@@ -156,7 +158,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'log.line': {
       const inTests = e.payload.agent === 'tests' && n.testRuns.length > 0 && n.testRuns[n.testRuns.length - 1].outcome === 'running';
-      n.logs = [...n.logs, { id: ++seq, at: e.at, agent: e.payload.agent, stream: e.payload.stream, text: e.payload.text, testRun: inTests ? n.testRuns.length - 1 : undefined }].slice(-MAX_LOG);
+      n.logs = [...n.logs, { id: ++seq, at, agent: e.payload.agent, stream: e.payload.stream, text: e.payload.text, testRun: inTests ? n.testRuns.length - 1 : undefined }].slice(-MAX_LOG);
       break;
     }
     case 'plan.proposed':
@@ -185,7 +187,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
           previous: prev ? prev.current : e.payload.before,
           current: e.payload.after,
           changedBy: e.payload.agent,
-          changedAt: e.at,
+          changedAt: at,
           crewChanged: (prev?.crewChanged ?? false) || e.payload.agent !== 'user',
         },
       };

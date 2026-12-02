@@ -8,7 +8,7 @@
 
 import type { RunEvent } from './events.ts';
 import type {
-  Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings,
+  Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings, StartRunResult,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -81,10 +81,9 @@ export interface ChatsApi {
   subscribe(cb: () => void): Unsubscribe;
 }
 
-export type StartBlock = 'docker' | 'no-key' | 'offline' | 'folder-missing';
 
 export interface RunsApi {
-  start(p: { chatId: string; prompt: string }): Promise<{ ok: true; runId: string } | { ok: false; reason: StartBlock }>;
+  start(p: { chatId: string; prompt: string }): Promise<StartRunResult>;
   get(runId: string): RunSummary | undefined;
   list(): RunSummary[];
   /** Past events, oldest first. */

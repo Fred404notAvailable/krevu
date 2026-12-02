@@ -5,6 +5,18 @@ makes `contracts/schema/` the one place a message is defined. This file starts
 with what existed before Phase 1, read from the code (Step 1), and later
 sections record the design and the generator choices.
 
+## Decisions (Phase 1)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Where messages are defined | `contracts/schema/*.schema.json`, one file per concept; definition names are unique across files | One source of truth; flat names keep the generated code readable |
+| Times | ISO 8601 in UTC with milliseconds and `Z` (`2026-12-02T09:30:00.000Z`, what JavaScript's `toISOString` writes) | The wire rule. One fixed form, so a message read and written back is byte-for-byte the same in every language |
+| Contract version | `contractVersion: 1` on every stand-alone message (events; commands and tool messages from Step 3). Records sent inside a response (`RunSummary`, `Project`) do not carry it themselves | The wire rule; the envelope is what a reader checks first |
+| "Reproduce today exactly" vs the wire rules | Every event keeps its name, its `type` and every payload field. Only the envelope changes: `at` becomes an ISO string and `contractVersion` is added | Both instructions hold: no event or field changed, and the wire rules apply |
+| Web app internals | The run view parses `at` once per event and keeps epoch milliseconds inside, so no screen changed. The mock writes ISO times and the version, and upgrades events saved in the browser by older versions when it loads them | "Do not change what the web app looks like or does" |
+| What the schema covers | Data that crosses between web, API and worker: run events, run summaries, start results, projects and files. The `useApi()` method signatures stay TypeScript (JSON Schema describes data, not methods). Sign-in, settings and chats are local to the web app today and stay hand-written until a later phase decides what the API stores | Do not invent messages nothing sends yet |
+| Unions | `oneOf` plus an annotation `"discriminator": {"propertyName": "type"}`. The annotation is an OpenAPI keyword that JSON Schema validators ignore; the Python and C# generators use it to build discriminated unions | Every language picks the member by `type`, without guessing |
+
 ## Before Phase 1 (read from the code)
 
 Read from `web/src/api/` on 2026-12-02: `events.ts` (the `RunEvent` union),

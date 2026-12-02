@@ -1,0 +1,1298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/run-event.schema.json",
+  "title": "RunEvent",
+  "description": "Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/RunStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/PlanProposedEvent"
+    },
+    {
+      "$ref": "#/$defs/GateOpenedEvent"
+    },
+    {
+      "$ref": "#/$defs/GateResolvedEvent"
+    },
+    {
+      "$ref": "#/$defs/AgentStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/AgentProgressEvent"
+    },
+    {
+      "$ref": "#/$defs/AgentFinishedEvent"
+    },
+    {
+      "$ref": "#/$defs/LogLineEvent"
+    },
+    {
+      "$ref": "#/$defs/FileChangedEvent"
+    },
+    {
+      "$ref": "#/$defs/TestsStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/TestsFailedEvent"
+    },
+    {
+      "$ref": "#/$defs/HealAttemptEvent"
+    },
+    {
+      "$ref": "#/$defs/HealExhaustedEvent"
+    },
+    {
+      "$ref": "#/$defs/HealStoppedEvent"
+    },
+    {
+      "$ref": "#/$defs/TestsPassedEvent"
+    },
+    {
+      "$ref": "#/$defs/ReviewOpenedEvent"
+    },
+    {
+      "$ref": "#/$defs/RunPausedEvent"
+    },
+    {
+      "$ref": "#/$defs/RunResumedEvent"
+    },
+    {
+      "$ref": "#/$defs/UserEditedEvent"
+    },
+    {
+      "$ref": "#/$defs/SteerReceivedEvent"
+    },
+    {
+      "$ref": "#/$defs/FilesRevertedEvent"
+    },
+    {
+      "$ref": "#/$defs/BudgetReachedEvent"
+    },
+    {
+      "$ref": "#/$defs/RunFinishedEvent"
+    },
+    {
+      "$ref": "#/$defs/RunFailedEvent"
+    },
+    {
+      "$ref": "#/$defs/CostUpdatedEvent"
+    }
+  ],
+  "discriminator": {
+    "propertyName": "type"
+  },
+  "$defs": {
+    "RunEventType": {
+      "enum": [
+        "run.started",
+        "plan.proposed",
+        "gate.opened",
+        "gate.resolved",
+        "agent.started",
+        "agent.progress",
+        "agent.finished",
+        "log.line",
+        "file.changed",
+        "tests.started",
+        "tests.failed",
+        "heal.attempt",
+        "heal.exhausted",
+        "heal.stopped",
+        "tests.passed",
+        "review.opened",
+        "run.paused",
+        "run.resumed",
+        "user.edited",
+        "steer.received",
+        "files.reverted",
+        "budget.reached",
+        "run.finished",
+        "run.failed",
+        "cost.updated"
+      ]
+    },
+    "RunStartedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.started"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunStartedPayload"
+        }
+      }
+    },
+    "RunStartedPayload": {
+      "type": "object",
+      "required": [
+        "chatId",
+        "projectId",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      }
+    },
+    "PlanProposedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "plan.proposed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/PlanProposedPayload"
+        }
+      }
+    },
+    "PlanProposedPayload": {
+      "type": "object",
+      "required": [
+        "version",
+        "markdown",
+        "estimatedCost",
+        "files"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "markdown": {
+          "type": "string"
+        },
+        "estimatedCost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "GateOpenedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "gate.opened"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/GateOpenedPayload"
+        }
+      }
+    },
+    "GateOpenedPayload": {
+      "type": "object",
+      "required": [
+        "gateId",
+        "kind",
+        "title",
+        "detail",
+        "estimatedCost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "gateId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/GateKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "estimatedCost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "GateResolvedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "gate.resolved"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/GateResolvedPayload"
+        }
+      }
+    },
+    "GateResolvedPayload": {
+      "type": "object",
+      "required": [
+        "gateId",
+        "kind",
+        "decision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "gateId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/GateKind"
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "edited": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AgentStartedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "agent.started"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/AgentStartedPayload"
+        }
+      }
+    },
+    "AgentStartedPayload": {
+      "type": "object",
+      "required": [
+        "agent",
+        "step"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "common.schema.json#/$defs/AgentId"
+        },
+        "step": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentProgressEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "agent.progress"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/AgentProgressPayload"
+        }
+      }
+    },
+    "AgentProgressPayload": {
+      "type": "object",
+      "required": [
+        "agent",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "common.schema.json#/$defs/AgentId"
+        },
+        "message": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentFinishedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "agent.finished"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/AgentFinishedPayload"
+        }
+      }
+    },
+    "AgentFinishedPayload": {
+      "type": "object",
+      "required": [
+        "agent",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "common.schema.json#/$defs/AgentId"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "LogLineEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "log.line"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/LogLinePayload"
+        }
+      }
+    },
+    "LogLinePayload": {
+      "type": "object",
+      "required": [
+        "stream",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "common.schema.json#/$defs/AgentId"
+        },
+        "stream": {
+          "enum": [
+            "stdout",
+            "stderr",
+            "system"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "FileChangedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "file.changed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/FileChangedPayload"
+        }
+      }
+    },
+    "FileChangedPayload": {
+      "type": "object",
+      "required": [
+        "path",
+        "before",
+        "after",
+        "agent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "before": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "null for a new file."
+        },
+        "after": {
+          "type": "string"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/AgentId"
+            },
+            {
+              "const": "user"
+            }
+          ]
+        }
+      }
+    },
+    "TestsStartedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tests.started"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/TestsStartedPayload"
+        }
+      }
+    },
+    "TestsStartedPayload": {
+      "type": "object",
+      "required": [
+        "tests"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "TestsFailedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tests.failed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/TestsFailedPayload"
+        }
+      }
+    },
+    "TestsFailedPayload": {
+      "type": "object",
+      "required": [
+        "failed",
+        "results"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "$ref": "common.schema.json#/$defs/FailedTest"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/TestResult"
+          }
+        }
+      }
+    },
+    "HealAttemptEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "heal.attempt"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/HealAttemptPayload"
+        }
+      }
+    },
+    "HealAttemptPayload": {
+      "type": "object",
+      "required": [
+        "attempt",
+        "max",
+        "path",
+        "diff"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    },
+    "HealExhaustedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "heal.exhausted"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/HealExhaustedPayload"
+        }
+      }
+    },
+    "HealExhaustedPayload": {
+      "type": "object",
+      "required": [
+        "attempts",
+        "path",
+        "lastDiff"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "lastDiff": {
+          "type": "string"
+        }
+      }
+    },
+    "HealStoppedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "heal.stopped"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/HealStoppedPayload"
+        }
+      }
+    },
+    "HealStoppedPayload": {
+      "type": "object",
+      "required": [
+        "attempt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "TestsPassedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "tests.passed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/TestsPassedPayload"
+        }
+      }
+    },
+    "TestsPassedPayload": {
+      "type": "object",
+      "required": [
+        "results"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/TestResult"
+          }
+        }
+      }
+    },
+    "ReviewOpenedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "review.opened"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/ReviewOpenedPayload"
+        }
+      }
+    },
+    "ReviewOpenedPayload": {
+      "type": "object",
+      "required": [
+        "files",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "RunPausedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.paused"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunPausedPayload"
+        }
+      }
+    },
+    "RunPausedPayload": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "user",
+            "user-edit",
+            "budget"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "RunResumedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.resumed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunResumedPayload"
+        }
+      }
+    },
+    "RunResumedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "UserEditedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "user.edited"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/UserEditedPayload"
+        }
+      }
+    },
+    "UserEditedPayload": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "SteerReceivedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "steer.received"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/SteerReceivedPayload"
+        }
+      }
+    },
+    "SteerReceivedPayload": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "FilesRevertedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "files.reverted"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/FilesRevertedPayload"
+        }
+      }
+    },
+    "FilesRevertedPayload": {
+      "type": "object",
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "BudgetReachedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "budget.reached"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/BudgetReachedPayload"
+        }
+      }
+    },
+    "BudgetReachedPayload": {
+      "type": "object",
+      "required": [
+        "cost",
+        "cap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cap": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "RunFinishedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.finished"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunFinishedPayload"
+        }
+      }
+    },
+    "RunFinishedPayload": {
+      "type": "object",
+      "required": [
+        "stats"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stats": {
+          "$ref": "common.schema.json#/$defs/RunSummaryStats"
+        }
+      }
+    },
+    "RunFailedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "run.failed"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RunFailedPayload"
+        }
+      }
+    },
+    "RunFailedPayload": {
+      "type": "object",
+      "required": [
+        "reason",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "$ref": "common.schema.json#/$defs/RunFailReason"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "CostUpdatedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "cost.updated"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/CostUpdatedPayload"
+        }
+      }
+    },
+    "CostUpdatedPayload": {
+      "type": "object",
+      "required": [
+        "cost",
+        "tokens"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

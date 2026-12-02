@@ -1,6 +1,16 @@
-/** Domain types shared by every API and every screen. */
+/**
+ * Domain types shared by every API and every screen.
+ *
+ * Types that travel between the web app, the API and the worker are generated
+ * from contracts/schema (generated/contracts.ts) and re-exported here. The rest
+ * (session, settings, chats) are local to the web app for now.
+ */
 
-export type AgentId = 'architect' | 'apiDev' | 'dbDev' | 'authDev' | 'tests' | 'review';
+import type { AgentId } from './generated/contracts.ts';
+
+export type {
+  AgentId, Project, ProjectFile, RunPhase, RunSummary, StartBlock, StartRunResult, TestResult,
+} from './generated/contracts.ts';
 
 export const AGENTS: ReadonlyArray<{ id: AgentId; label: string }> = [
   { id: 'architect', label: 'Architect' },
@@ -51,19 +61,6 @@ export interface Settings {
 
 export const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'Local model (Ollama)'] as const;
 
-export interface Project {
-  id: string;
-  name: string;
-  folder: string;
-  folderExists: boolean;
-  branch: string;
-}
-
-export interface ProjectFile {
-  path: string;
-  content: string;
-}
-
 /** The status word every list shows. */
 export type ChatStatus = 'running' | 'needs-you' | 'done' | 'failed' | 'idle';
 
@@ -100,26 +97,4 @@ export interface ChatSummary extends Chat {
   projectName: string;
   /** The project folder can't be found: open read-only. */
   folderMissing: boolean;
-}
-
-export type RunPhase =
-  | 'planning' | 'plan-gate' | 'building' | 'write-gate' | 'testing' | 'healing' | 'handback'
-  | 'review-gate' | 'done' | 'failed';
-
-export interface RunSummary {
-  id: string;
-  chatId: string;
-  projectId: string;
-  prompt: string;
-  phase: RunPhase;
-  paused: boolean;
-  startedAt: number;
-  finishedAt?: number;
-  cost: number;
-}
-
-export interface TestResult {
-  name: string;
-  status: 'pass' | 'fail' | 'pending';
-  ms?: number;
 }

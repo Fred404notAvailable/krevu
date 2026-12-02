@@ -1,65 +1,23 @@
 /**
  * Every change to a run arrives as a RunEvent. Screens build their state from
- * these events only (see features/workspace/runView.ts), so a mock and a real
+ * these events only (see features/runs/runView.ts), so a mock and a real
  * backend are interchangeable.
+ *
+ * The types are generated from contracts/schema (see generated/contracts.ts);
+ * this file only re-exports them and adds runtime values.
  */
 
-import type { AgentId, TestResult } from './types.ts';
+import type { RunEvent, RunEventType } from './generated/contracts.ts';
 
-interface Ev<T extends string, P> {
-  type: T;
-  runId: string;
-  /** Epoch ms. */
-  at: number;
-  payload: P;
-}
+export type {
+  ContractVersion, FailedTest, GateKind, RunEvent, RunEventType, RunFailReason, RunSummaryStats, Timestamp,
+} from './generated/contracts.ts';
 
-export type GateKind = 'plan' | 'write' | 'review';
+/** The contract version this web app writes and expects (contracts/schema/common.schema.json). */
+export const CONTRACT_VERSION = 1 as const;
 
-export interface FailedTest {
-  name: string;
-  /** Plain words: what failed and why. */
-  message: string;
-  /** The failing line of output, quoted as is. */
-  quote: string;
-}
-
-export interface RunSummaryStats {
-  filesChanged: number;
-  testsPassing: number;
-  testsTotal: number;
-  cost: number;
-  durationMs: number;
-}
-
-export type RunEvent =
-  | Ev<'run.started', { chatId: string; projectId: string; prompt: string }>
-  | Ev<'plan.proposed', { version: number; markdown: string; estimatedCost: number; files: string[] }>
-  | Ev<'gate.opened', { gateId: string; kind: GateKind; title: string; detail: string; estimatedCost: number; path?: string }>
-  | Ev<'gate.resolved', { gateId: string; kind: GateKind; decision: 'approved' | 'rejected'; reason?: string; edited?: boolean }>
-  | Ev<'agent.started', { agent: AgentId; step: string }>
-  | Ev<'agent.progress', { agent: AgentId; message: string; tool?: string }>
-  | Ev<'agent.finished', { agent: AgentId; summary: string }>
-  | Ev<'log.line', { agent?: AgentId; stream: 'stdout' | 'stderr' | 'system'; text: string }>
-  | Ev<'file.changed', { path: string; before: string | null; after: string; agent: AgentId | 'user' }>
-  | Ev<'tests.started', { tests: string[] }>
-  | Ev<'tests.failed', { failed: FailedTest; results: TestResult[] }>
-  | Ev<'heal.attempt', { attempt: number; max: number; path: string; diff: string; hint?: string }>
-  | Ev<'heal.exhausted', { attempts: number; path: string; lastDiff: string }>
-  | Ev<'heal.stopped', { attempt: number }>
-  | Ev<'tests.passed', { results: TestResult[] }>
-  | Ev<'review.opened', { files: string[]; summary: string }>
-  | Ev<'run.paused', { reason: 'user' | 'user-edit' | 'budget'; detail?: string }>
-  | Ev<'run.resumed', { note?: string }>
-  | Ev<'user.edited', { path: string }>
-  | Ev<'steer.received', { text: string }>
-  | Ev<'files.reverted', { paths: string[] }>
-  | Ev<'budget.reached', { cost: number; cap: number }>
-  | Ev<'run.finished', { stats: RunSummaryStats }>
-  | Ev<'run.failed', { reason: 'stopped' | 'rejected' | 'rolled-back'; message: string }>
-  | Ev<'cost.updated', { cost: number; tokens: number }>;
-
-export type RunEventType = RunEvent['type'];
+/** The payload of one event type. */
+export type PayloadOf<T extends RunEventType> = Extract<RunEvent, { type: T }>['payload'];
 
 /** All event types, for docs and tests. */
 export const RUN_EVENT_TYPES: ReadonlyArray<RunEventType> = [

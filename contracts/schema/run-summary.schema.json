@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/run-summary.schema.json",
+  "title": "RunSummary",
+  "description": "One line per run, for lists and badges. Derived from the run's events.",
+  "$ref": "#/$defs/RunSummary",
+  "$defs": {
+    "RunPhase": {
+      "enum": [
+        "planning",
+        "plan-gate",
+        "building",
+        "write-gate",
+        "testing",
+        "healing",
+        "handback",
+        "review-gate",
+        "done",
+        "failed"
+      ]
+    },
+    "RunSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "chatId",
+        "projectId",
+        "prompt",
+        "phase",
+        "paused",
+        "startedAt",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "chatId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/RunPhase"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "startedAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "finishedAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "US dollars so far."
+        }
+      }
+    },
+    "StartBlock": {
+      "description": "Why a run could not start.",
+      "enum": [
+        "docker",
+        "no-key",
+        "offline",
+        "folder-missing"
+      ]
+    },
+    "StartRunResult": {
+      "description": "The answer to starting a run: its ID, or why it could not start.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "ok",
+            "runId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": true
+            },
+            "runId": {
+              "$ref": "common.schema.json#/$defs/Id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "ok",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "reason": {
+              "$ref": "#/$defs/StartBlock"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

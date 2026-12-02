@@ -12,7 +12,7 @@
  * Developer), hand-back actions, edits by hand, steering and the cost cap.
  */
 
-import type { GateKind, RunEvent } from '../events.ts';
+import { CONTRACT_VERSION, type GateKind, type RunEvent } from '../events.ts';
 import type { AgentId, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
@@ -20,6 +20,19 @@ import {
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
+
+/** Epoch milliseconds as the contract's ISO 8601 time. */
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/**
+ * Events saved in this browser before the contract had versions and ISO times
+ * (at: epoch ms, no contractVersion) are upgraded when they are loaded.
+ */
+function upgradeEvent(e: RunEvent): RunEvent {
+  const old = e as unknown as { at: unknown; contractVersion?: unknown };
+  if (typeof old.at === 'string' && old.contractVersion === CONTRACT_VERSION) return e;
+  return { ...e, contractVersion: CONTRACT_VERSION, at: typeof old.at === 'number' ? iso(old.at) : String(old.at) } as RunEvent;
+}
 
 export const MAX_HEAL = 5;
 
@@ -104,7 +117,7 @@ export class MockRunEngine {
       const s = this.d.store.get<EngineState | null>(`run.${id}.state`, null);
       if (!s) continue;
       this.states.set(id, s);
-      this.logs.set(id, this.d.store.get<RunEvent[]>(`run.${id}.events`, []));
+      this.logs.set(id, this.d.store.get<RunEvent[]>(`run.${id}.events`, []).map(upgradeEvent));
     }
   }
 
@@ -124,7 +137,7 @@ export class MockRunEngine {
     if (!s) return undefined;
     return {
       id: s.runId, chatId: s.chatId, projectId: s.projectId, prompt: s.prompt, phase: s.phase,
-      paused: s.paused, startedAt: s.startedAt, finishedAt: s.finishedAt, cost: s.cost,
+      paused: s.paused, startedAt: iso(s.startedAt), finishedAt: s.finishedAt === undefined ? undefined : iso(s.finishedAt), cost: s.cost,
     };
   }
 
@@ -586,7 +599,7 @@ export class MockRunEngine {
   }
 
   private emit<T extends RunEvent['type']>(s: EngineState, type: T, payload: Extract<RunEvent, { type: T }>['payload']) {
-    const e = { type, runId: s.runId, at: this.now(), payload } as RunEvent;
+    const e = { contractVersion: CONTRACT_VERSION, type, runId: s.runId, at: iso(this.now()), payload } as RunEvent;
     const log = this.logs.get(s.runId) ?? [];
     log.push(e);
     this.logs.set(s.runId, log);

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://krevu.local/contracts/project.schema.json",
+  "title": "Project",
+  "description": "A project the crew works on, and its files.",
+  "$ref": "#/$defs/Project",
+  "$defs": {
+    "Project": {
+      "type": "object",
+      "required": ["id", "name", "folder", "folderExists", "branch"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Id" },
+        "name": { "type": "string" },
+        "folder": { "type": "string", "description": "Where the project lives, as the person chose it." },
+        "folderExists": { "type": "boolean" },
+        "branch": { "type": "string" }
+      }
+    },
+    "ProjectFile": {
+      "type": "object",
+      "required": ["path", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "description": "Relative to the project folder, with forward slashes." },
+        "content": { "type": "string" }
+      }
+    }
+  }
+}

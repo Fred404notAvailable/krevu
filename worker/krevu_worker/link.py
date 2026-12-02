@@ -1,0 +1,98 @@
+"""The worker's link to the API (docs/architecture.md).
+
+Both sides speak HTTP on 127.0.0.1 with the per-launch token from the API:
+
+    worker  GET  /health      -> 200 when ready
+    worker  POST /commands    <- WorkerCommand from the API; 202, acted on in the background
+    API     POST /internal/events  <- each RunEvent; answers EventAck {seq}
+    API     POST /internal/tool    <- ToolRequest; answers ToolResponse (blocking)
+
+Nothing here logs the token.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable
+
+from . import contract_io
+
+
+class ApiClient:
+    def __init__(self, base_url: str, token: str, timeout: float = 30):
+        self.base = base_url.rstrip("/")
+        self._token = token
+        self.timeout = timeout
+
+    def _post(self, path: str, body: dict) -> dict:
+        req = urllib.request.Request(
+            self.base + path, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._token}"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as res:
+            return json.loads(res.read().decode("utf-8"))
+
+    def post_event(self, event: dict) -> int:
+        return self._post("/internal/events", event)["seq"]
+
+    def post_tool(self, request: dict) -> dict:
+        return self._post("/internal/tool", request)
+
+
+class CommandServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port: int, token: str, on_command: Callable[[dict], bool]):
+        self.token = token
+        self.on_command = on_command
+        super().__init__(("127.0.0.1", port), _Handler)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: CommandServer
+
+    def _authorized(self) -> bool:
+        given = self.headers.get("Authorization", "")
+        return hmac.compare_digest(given.encode(), f"Bearer {self.server.token}".encode())
+
+    def _answer(self, status: int, body: dict | None = None) -> None:
+        data = json.dumps(body).encode() if body is not None else b""
+        self.send_response(status)
+        if body is not None:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self._authorized():
+            return self._answer(401, {"error": "unauthorized"})
+        if self.path == "/health":
+            return self._answer(200, {"status": "ok"})
+        self._answer(404, {"error": "not_found"})
+
+    def do_POST(self):
+        if not self._authorized():
+            return self._answer(401, {"error": "unauthorized"})
+        if self.path != "/commands":
+            return self._answer(404, {"error": "not_found"})
+        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            command = contract_io.write(contract_io.read("command", self.rfile.read(length)))
+        except ValueError as e:
+            return self._answer(400, {"error": "invalid_body", "message": str(e)[:500]})
+        self._answer(202 if self.server.on_command(command) else 404, {})
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("http: " + (fmt % args) + "\n")
+
+
+def serve_in_background(server: CommandServer) -> threading.Thread:
+    t = threading.Thread(target=server.serve_forever, name="commands", daemon=True)
+    t.start()
+    return t

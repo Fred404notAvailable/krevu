@@ -1,0 +1,318 @@
+/**
+ * runView.ts — everything a screen shows about a run, built from its events
+ * only. `reduceRun(view, event)` is pure, so replaying a run's history after a
+ * reload restores exactly what was on screen.
+ */
+
+import type { AgentId, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
+
+export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
+
+export interface ActivityItem {
+  id: number;
+  at: number;
+  kind: 'tool' | 'message' | 'user' | 'gate' | 'test' | 'system';
+  agent?: AgentId | 'user';
+  text: string;
+  tool?: string;
+}
+
+export interface LogLine {
+  id: number;
+  at: number;
+  agent?: AgentId;
+  stream: 'stdout' | 'stderr' | 'system';
+  text: string;
+  /** Which test run the line belongs to (index into RunView.testRuns), if any. */
+  testRun?: number;
+}
+
+export interface TestRun {
+  /** "First test run" or "Attempt 2 of 5". */
+  label: string;
+  outcome: 'running' | 'failed' | 'passed';
+  /** A later attempt replaced it: the terminal folds its lines. */
+  superseded: boolean;
+}
+
+export interface FileState {
+  /** Content before this run touched it (null: the run created it). */
+  original: string | null;
+  /** The version before the latest change (for the Diff tab). */
+  previous: string | null;
+  current: string;
+  changedBy: AgentId | 'user';
+  changedAt: number;
+  /** The crew changed this file at some point in the run. */
+  crewChanged: boolean;
+}
+
+export interface OpenGate {
+  gateId: string;
+  kind: GateKind;
+  title: string;
+  detail: string;
+  estimatedCost: number;
+  path?: string;
+}
+
+export type RunStatus =
+  | 'starting' | 'planning' | 'waiting' | 'building' | 'testing' | 'healing' | 'handback'
+  | 'paused' | 'budget' | 'done' | 'failed';
+
+export interface RunView {
+  runId: string;
+  chatId: string;
+  prompt: string;
+  status: RunStatus;
+  /** What the run is doing, in words ("Auth dev is writing the JWT check"). */
+  doing: string;
+  nodes: Record<AgentId, NodeState>;
+  /** A step that failed: its node scatters until the tests pass. */
+  failedNode: AgentId | null;
+  plan: { version: number; markdown: string; estimatedCost: number } | null;
+  gate: OpenGate | null;
+  files: Record<string, FileState>;
+  logs: LogLine[];
+  /** Every test run so far, oldest first. */
+  testRuns: TestRun[];
+  tests: TestResult[];
+  failing: FailedTest | null;
+  heal: { attempt: number; max: number; path: string; diff: string; hint?: string } | null;
+  handback: { attempts: number; path: string; lastDiff: string; reason: 'exhausted' | 'stopped' } | null;
+  activity: ActivityItem[];
+  cost: number;
+  tokens: number;
+  pausedReason: 'user' | 'user-edit' | 'budget' | null;
+  pausedDetail: string;
+  budget: { cost: number; cap: number } | null;
+  userEdits: string[];
+  review: { files: string[]; summary: string } | null;
+  finished: RunSummaryStats | null;
+  failure: { reason: 'stopped' | 'rejected' | 'rolled-back'; message: string } | null;
+  startedAt: number;
+  lastAt: number;
+}
+
+const AGENT_IDS: AgentId[] = ['architect', 'apiDev', 'dbDev', 'authDev', 'tests', 'review'];
+
+const AGENT_NAME: Record<AgentId, string> = {
+  architect: 'The Architect', apiDev: 'API dev', dbDev: 'DB dev', authDev: 'Auth dev', tests: 'Tests', review: 'Review',
+};
+
+export function emptyRun(runId: string): RunView {
+  return {
+    runId, chatId: '', prompt: '', status: 'starting', doing: 'Starting the run',
+    nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>,
+    failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
+    handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
+    userEdits: [], review: null, finished: null, failure: null, startedAt: 0, lastAt: 0,
+  };
+}
+
+const MAX_LOG = 400;
+
+/** Apply one event. Returns a new object; never mutates the input. */
+export function reduceRun(v: RunView, e: RunEvent): RunView {
+  const n: RunView = { ...v, lastAt: e.at };
+  let seq = v.activity.length + v.logs.length;
+  const act = (item: Omit<ActivityItem, 'id' | 'at'>) => { n.activity = [...n.activity, { ...item, id: ++seq, at: e.at }]; };
+  const node = (a: AgentId, s: NodeState) => { n.nodes = { ...n.nodes, [a]: s }; };
+  const startTestRun = (label: string) => {
+    // Earlier failed runs are now superseded: the terminal folds them.
+    n.testRuns = [...v.testRuns.map((r) => (r.outcome === 'failed' ? { ...r, superseded: true } : r)), { label, outcome: 'running', superseded: false }];
+  };
+  const endTestRun = (outcome: 'failed' | 'passed') => {
+    const runs = [...n.testRuns];
+    const last = runs.length - 1;
+    if (last >= 0) runs[last] = { ...runs[last], outcome };
+    if (outcome === 'passed') for (let i = 0; i < last; i++) if (runs[i].outcome === 'failed') runs[i] = { ...runs[i], superseded: true };
+    n.testRuns = runs;
+  };
+
+  switch (e.type) {
+    case 'run.started':
+      n.chatId = e.payload.chatId;
+      n.prompt = e.payload.prompt;
+      n.startedAt = e.at;
+      n.status = 'planning';
+      act({ kind: 'system', text: 'Run started.' });
+      break;
+    case 'agent.started':
+      node(e.payload.agent, e.payload.agent === 'review' ? 'gate' : 'running');
+      n.doing = `${AGENT_NAME[e.payload.agent]}: ${e.payload.step}`;
+      if (e.payload.agent === 'architect') n.status = 'planning';
+      else if (e.payload.agent === 'tests') n.status = n.status === 'healing' ? 'healing' : 'testing';
+      else if (e.payload.agent !== 'review') n.status = 'building';
+      act({ kind: 'message', agent: e.payload.agent, text: e.payload.step });
+      break;
+    case 'agent.progress':
+      n.doing = `${AGENT_NAME[e.payload.agent]}: ${e.payload.message}`;
+      act({ kind: e.payload.tool ? 'tool' : 'message', agent: e.payload.agent, text: e.payload.message, tool: e.payload.tool });
+      break;
+    case 'agent.finished':
+      node(e.payload.agent, 'done');
+      act({ kind: 'message', agent: e.payload.agent, text: e.payload.summary });
+      break;
+    case 'log.line': {
+      const inTests = e.payload.agent === 'tests' && n.testRuns.length > 0 && n.testRuns[n.testRuns.length - 1].outcome === 'running';
+      n.logs = [...n.logs, { id: ++seq, at: e.at, agent: e.payload.agent, stream: e.payload.stream, text: e.payload.text, testRun: inTests ? n.testRuns.length - 1 : undefined }].slice(-MAX_LOG);
+      break;
+    }
+    case 'plan.proposed':
+      n.plan = { version: e.payload.version, markdown: e.payload.markdown, estimatedCost: e.payload.estimatedCost };
+      break;
+    case 'gate.opened':
+      n.gate = { ...e.payload };
+      n.status = 'waiting';
+      n.doing = e.payload.title;
+      if (e.payload.kind === 'plan') node('architect', 'gate');
+      act({ kind: 'gate', text: e.payload.title });
+      break;
+    case 'gate.resolved':
+      n.gate = null;
+      if (e.payload.kind === 'plan') node('architect', 'done');
+      if (e.payload.kind === 'review' && e.payload.decision === 'approved') node('review', 'done');
+      act({ kind: 'user', agent: 'user', text: e.payload.decision === 'approved' ? (e.payload.edited ? 'You approved your edited plan.' : 'You approved.') : `You rejected: "${e.payload.reason ?? ''}"` });
+      if (e.payload.decision === 'approved') n.status = e.payload.kind === 'review' ? n.status : 'building';
+      break;
+    case 'file.changed': {
+      const prev = v.files[e.payload.path];
+      n.files = {
+        ...n.files,
+        [e.payload.path]: {
+          original: prev ? prev.original : e.payload.before,
+          previous: prev ? prev.current : e.payload.before,
+          current: e.payload.after,
+          changedBy: e.payload.agent,
+          changedAt: e.at,
+          crewChanged: (prev?.crewChanged ?? false) || e.payload.agent !== 'user',
+        },
+      };
+      break;
+    }
+    case 'user.edited':
+      n.userEdits = [...n.userEdits, e.payload.path];
+      act({ kind: 'user', agent: 'user', text: `You edited ${e.payload.path.split('/').pop()}` });
+      break;
+    case 'tests.started':
+      startTestRun(v.testRuns.length ? 'Test run' : 'First test run');
+      n.tests = e.payload.tests.map((name) => ({ name, status: 'pending' }));
+      if (n.status !== 'healing') n.status = 'testing';
+      act({ kind: 'test', agent: 'tests', text: `Running ${e.payload.tests.length} tests` });
+      break;
+    case 'tests.failed':
+      endTestRun('failed');
+      n.tests = e.payload.results;
+      n.failing = e.payload.failed;
+      n.failedNode = 'tests';
+      node('tests', 'failed');
+      n.status = 'healing';
+      n.doing = `${e.payload.failed.name} failed`;
+      act({ kind: 'test', agent: 'tests', text: `${e.payload.failed.name} failed: ${e.payload.failed.message}` });
+      break;
+    case 'heal.attempt':
+      startTestRun(`Attempt ${e.payload.attempt} of ${e.payload.max}`);
+      n.heal = { ...e.payload };
+      n.status = 'healing';
+      n.handback = null;
+      n.doing = `Healing, attempt ${e.payload.attempt} of ${e.payload.max}`;
+      break;
+    case 'heal.exhausted':
+      n.status = 'handback';
+      n.handback = { attempts: e.payload.attempts, path: e.payload.path, lastDiff: e.payload.lastDiff, reason: 'exhausted' };
+      n.doing = `Couldn't fix this in ${e.payload.attempts} attempts.`;
+      break;
+    case 'heal.stopped':
+      n.status = 'handback';
+      n.handback = { attempts: e.payload.attempt, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'stopped' };
+      n.doing = 'Healing stopped.';
+      act({ kind: 'user', agent: 'user', text: 'You stopped healing.' });
+      break;
+    case 'tests.passed':
+      endTestRun('passed');
+      n.tests = e.payload.results;
+      n.failing = null;
+      n.failedNode = null;
+      n.handback = null;
+      node('tests', 'done');
+      act({ kind: 'test', agent: 'tests', text: `All ${e.payload.results.length} tests pass` });
+      break;
+    case 'review.opened':
+      n.review = { ...e.payload };
+      break;
+    case 'run.paused':
+      n.status = e.payload.reason === 'budget' ? 'budget' : 'paused';
+      n.pausedReason = e.payload.reason;
+      n.pausedDetail = e.payload.detail ?? '';
+      act({ kind: 'system', text: e.payload.detail ?? 'Paused.' });
+      break;
+    case 'run.resumed':
+      n.pausedReason = null;
+      n.pausedDetail = '';
+      n.budget = null;
+      n.status = v.heal && !v.failing ? 'building' : v.failing ? 'healing' : 'building';
+      act({ kind: 'system', text: e.payload.note ?? 'Resumed.' });
+      break;
+    case 'budget.reached':
+      n.budget = { ...e.payload };
+      break;
+    case 'steer.received':
+      act({ kind: 'user', agent: 'user', text: e.payload.text });
+      break;
+    case 'files.reverted': {
+      const files = { ...n.files };
+      for (const p of e.payload.paths) delete files[p];
+      n.files = files;
+      act({ kind: 'system', text: `Rolled back ${e.payload.paths.length} files.` });
+      break;
+    }
+    case 'run.finished':
+      n.status = 'done';
+      n.finished = e.payload.stats;
+      n.gate = null;
+      n.doing = 'Done';
+      act({ kind: 'system', text: 'Run finished.' });
+      break;
+    case 'run.failed':
+      n.status = 'failed';
+      n.failure = { ...e.payload };
+      n.gate = null;
+      n.doing = e.payload.message;
+      for (const a of AGENT_IDS) if (n.nodes[a] === 'running' || n.nodes[a] === 'gate') node(a, 'waiting');
+      break;
+    case 'cost.updated':
+      n.cost = e.payload.cost;
+      n.tokens = e.payload.tokens;
+      break;
+  }
+  return n;
+}
+
+export function replay(runId: string, events: ReadonlyArray<RunEvent>): RunView {
+  return events.reduce(reduceRun, emptyRun(runId));
+}
+
+/** The status word and tone the top bar chip shows. */
+export function statusChip(v: RunView | null): { word: string; tone: 'signal' | 'pass' | 'caution' | 'fail' | null } {
+  if (!v) return { word: 'No run', tone: null };
+  switch (v.status) {
+    case 'waiting': return { word: 'Needs you', tone: 'signal' };
+    case 'handback': return { word: 'Needs you', tone: 'fail' };
+    case 'budget': return { word: 'Budget reached', tone: 'caution' };
+    case 'paused': return { word: 'Paused', tone: 'caution' };
+    case 'healing': return { word: 'Healing', tone: 'caution' };
+    case 'done': return { word: 'Done', tone: 'pass' };
+    case 'failed': return { word: 'Failed', tone: 'fail' };
+    default: return { word: 'Running', tone: 'caution' };
+  }
+}
+
+/** True while the crew is moving (Pause and Stop make sense). */
+export function isActive(v: RunView | null): boolean {
+  return !!v && ['starting', 'planning', 'building', 'testing', 'healing'].includes(v.status);
+}
+
+export function isOpen(v: RunView | null): boolean {
+  return !!v && v.status !== 'done' && v.status !== 'failed';
+}

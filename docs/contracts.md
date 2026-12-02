@@ -1,0 +1,152 @@
+# Contracts
+
+Every message between the web app, the C# API and the Python worker. Phase 1
+makes `contracts/schema/` the one place a message is defined. This file starts
+with what existed before Phase 1, read from the code (Step 1), and later
+sections record the design and the generator choices.
+
+## Before Phase 1 (read from the code)
+
+Read from `web/src/api/` on 2026-12-02: `events.ts` (the `RunEvent` union),
+`interfaces.ts` (the `Api` the screens call), `types.ts` (domain types) and
+`mock/` (the only backend). Screens never import the mock; they call `useApi()`.
+
+**How a screen sees an event.** Only two files touch `RunEvent` values: the
+mock engine (`api/mock/mockRunEngine.ts`) writes them, and
+`features/runs/runView.ts` folds them one by one into a `RunView`. Screens read
+the `RunView`. So "screens" below means the files that read a `RunView` field
+the event sets, found by searching for reads through a run view (`v.x`,
+`view.x`, `cur.view.x`). `GateCard.tsx` also reads `plan.proposed` and
+`file.changed` directly from `runs.events()`.
+
+### The event envelope
+
+| Field | Type | Notes |
+|---|---|---|
+| `type` | one of 25 strings | The discriminator, e.g. `run.started` |
+| `runId` | string | |
+| `at` | number | **Epoch milliseconds**, not an ISO string |
+| `payload` | object | Shape depends on `type` |
+
+No message carries a contract version.
+
+### Events (25)
+
+| Event | Payload fields | RunView fields it sets | Screens that read those fields |
+|---|---|---|---|
+| `run.started` | `{ chatId: string; projectId: string; prompt: string }` | activity, chatId, prompt, startedAt, status | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `plan.proposed` | `{ version: number; markdown: string; estimatedCost: number; files: string[] }` | plan | workspace/EditorPane.tsx, workspace/GateCard.tsx, workspace/hooks.ts |
+| `gate.opened` | `{ gateId: string; kind: GateKind; title: string; detail: string; estimatedCost: number; path?: string }` | activity, doing, gate, nodes, status | ide/IdePage.tsx, palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/GateCard.tsx, workspace/RunPanel.tsx, workspace/WorkspacePage.tsx, workspace/WorkspaceTopBar.tsx, workspace/hooks.ts, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `gate.resolved` | `{ gateId: string; kind: GateKind; decision: 'approved' \| 'rejected'; reason?: string; edited?: boolean }` | activity, gate, nodes, status | as `gate.opened` |
+| `agent.started` | `{ agent: AgentId; step: string }` | activity, doing, nodes, status | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `agent.progress` | `{ agent: AgentId; message: string; tool?: string }` | activity, doing | workspace/RunPanel.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/report.ts |
+| `agent.finished` | `{ agent: AgentId; summary: string }` | activity, nodes | workspace/RunPanel.tsx, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/model.ts, workspace/report.ts |
+| `log.line` | `{ agent?: AgentId; stream: 'stdout' \| 'stderr' \| 'system'; text: string }` | logs | workspace/TerminalPane.tsx, workspace/terminalSummary.ts |
+| `file.changed` | `{ path: string; before: string \| null; after: string; agent: AgentId \| 'user' }` | files | workspace/WorkspacePage.tsx, workspace/report.ts, workspace/useCurrent.ts (and GateCard.tsx, from the event) |
+| `tests.started` | `{ tests: string[] }` | activity, status, testRuns, tests | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/TerminalPane.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `tests.failed` | `{ failed: FailedTest; results: TestResult[] }` | activity, doing, failedNode, failing, nodes, status, testRuns, tests | ide/IdePage.tsx, palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/TerminalPane.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `heal.attempt` | `{ attempt: number; max: number; path: string; diff: string; hint?: string }` | doing, handback, heal, status, testRuns | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/TerminalPane.tsx, workspace/WorkspacePage.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `heal.exhausted` | `{ attempts: number; path: string; lastDiff: string }` | doing, handback, status | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/WorkspacePage.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `heal.stopped` | `{ attempt: number }` | activity, doing, handback, status | as `heal.exhausted` |
+| `tests.passed` | `{ results: TestResult[] }` | activity, failedNode, failing, handback, nodes, testRuns, tests | ide/IdePage.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/TerminalPane.tsx, workspace/WorkspacePage.tsx, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `review.opened` | `{ files: string[]; summary: string }` | review | workspace/GateCard.tsx |
+| `run.paused` | `{ reason: 'user' \| 'user-edit' \| 'budget'; detail?: string }` | activity, pausedDetail, pausedReason, status | palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/RunPanel.tsx, workspace/WorkspaceTopBar.tsx, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `run.resumed` | `{ note?: string }` | activity, budget, pausedDetail, pausedReason, status | as `run.paused` |
+| `user.edited` | `{ path: string }` | activity, userEdits | workspace/RunPanel.tsx, workspace/report.ts |
+| `steer.received` | `{ text: string }` | activity | workspace/RunPanel.tsx, workspace/report.ts |
+| `files.reverted` | `{ paths: string[] }` | activity, files | workspace/RunPanel.tsx, workspace/WorkspacePage.tsx, workspace/report.ts, workspace/useCurrent.ts |
+| `budget.reached` | `{ cost: number; cap: number }` | budget | workspace/RunPanel.tsx |
+| `run.finished` | `{ stats: RunSummaryStats }` | activity, doing, finished, gate, status | ide/IdePage.tsx, palette/CommandPalette.tsx, workspace/EditorPane.tsx, workspace/GateCard.tsx, workspace/RunPanel.tsx, workspace/WorkspacePage.tsx, workspace/WorkspaceTopBar.tsx, workspace/hooks.ts, workspace/layout.ts, workspace/pipeline/PipelineGraph.tsx, workspace/pipeline/PipelineStrip.tsx, workspace/pipeline/model.ts, workspace/report.ts, workspace/terminalSummary.ts |
+| `run.failed` | `{ reason: 'stopped' \| 'rejected' \| 'rolled-back'; message: string }` | doing, failure, gate, nodes, status | as `run.finished` |
+| `cost.updated` | `{ cost: number; tokens: number }` | cost, tokens | workspace/GateCard.tsx, workspace/WorkspaceTopBar.tsx |
+
+Every event also sets `lastAt`. Four `RunView` fields are set but read by no
+screen: `chatId`, `startedAt`, `lastAt` and `tokens`.
+
+### The API the screens call (`interfaces.ts`)
+
+Reads are synchronous over a local cache; every part has `subscribe`.
+`StartBlock` is `'docker' | 'no-key' | 'offline' | 'folder-missing'`.
+
+| Interface | Method | Signature (abridged) | Called from |
+|---|---|---|---|
+| `auth` | `current` | `() => Session \| null` | `useSession` in `api/index.ts` |
+| `auth` | `signIn` | `({ email, password, remember }) => Promise<SignInResult>` | components/auth/SignInForm.tsx |
+| `auth` | `signOut` | `() => void` | settings/SettingsPage.tsx |
+| `auth` | `oauthRedirect` | `(provider: 'github' \| 'google') => void` | components/auth/SignInForm.tsx |
+| `auth` | `subscribe` | `(cb) => Unsubscribe` | `useSession` in `api/index.ts` |
+| `settings` | `get` | `() => Settings` | chats/useOpenChat.ts, settings/SettingsPage.tsx, `useSettings` |
+| `settings` | `update` | `(patch: SettingsPatch) => void` | chats/useOpenChat.ts, settings/SettingsPage.tsx, setup/SetupPage.tsx, workspace/OpenFolderDialog.tsx, workspace/WorkspaceTopBar.tsx |
+| `settings` | `addModelKey` | `(provider, key) => void` | settings/SettingsPage.tsx, setup/SetupPage.tsx |
+| `settings` | `removeModelKey` | `(id) => void` | settings/SettingsPage.tsx |
+| `settings` | `testModelKey` | `(key) => Promise<{ ok, message }>` | settings/SettingsPage.tsx, setup/SetupPage.tsx |
+| `settings` | `checkDocker` | `() => Promise<{ running }>` | setup/SetupPage.tsx, stubs/StubPage.tsx, workspace/PromptBox.tsx |
+| `settings` | `resetDemoData` | `() => void` | settings/SettingsPage.tsx |
+| `settings` | `subscribe` | `(cb) => Unsubscribe` | `useSettings` in `api/index.ts` |
+| `projects` | `list` | `() => Project[]` | chats/ChatsDrawer.tsx, workspace/WorkspaceTopBar.tsx |
+| `projects` | `get` | `(id) => Project \| undefined` | setup/SetupPage.tsx, workspace/useCurrent.ts |
+| `projects` | `add` | `(folder) => Project` | setup/SetupPage.tsx, workspace/OpenFolderDialog.tsx |
+| `projects` | `addDemo` | `() => Project` | setup/SetupPage.tsx, workspace/OpenFolderDialog.tsx |
+| `projects` | `locate` | `(id, folder) => void` | workspace/OpenFolderDialog.tsx |
+| `projects` | `files` | `(id) => ProjectFile[]` | workspace/useCurrent.ts |
+| `projects` | `writeFile` | `(id, path, content) => void` | workspace/useCurrent.ts |
+| `projects` | `subscribe` | `(cb) => Unsubscribe` | chats/ChatsDrawer.tsx, workspace/WorkspaceTopBar.tsx, workspace/useCurrent.ts |
+| `chats` | `list` | `(filter?: ChatFilter) => ChatSummary[]` | chats/ChatsDrawer.tsx, palette/CommandPalette.tsx, workspace/WorkspaceTopBar.tsx |
+| `chats` | `get` | `(id) => ChatSummary \| undefined` | chats/useOpenChat.ts, workspace/useCurrent.ts |
+| `chats` | `create` | `({ projectId, prompt }) => Chat` | workspace/useStartRun.ts |
+| `chats` | `append` | `(id, msg) => void` | workspace/RunPanel.tsx, workspace/useStartRun.ts |
+| `chats` | `rename` | `(id, title) => void` | chats/ChatsDrawer.tsx, workspace/WorkspaceTopBar.tsx |
+| `chats` | `pin` | `(id, pinned) => void` | chats/ChatsDrawer.tsx |
+| `chats` | `archive` | `(id, archived) => void` | chats/ChatsDrawer.tsx |
+| `chats` | `remove` | `(id) => void` | chats/ChatsDrawer.tsx, workspace/RunPanel.tsx, workspace/useStartRun.ts |
+| `chats` | `restore` | `(id) => void` | chats/ChatsDrawer.tsx, workspace/RunPanel.tsx |
+| `chats` | `duplicate` | `(id) => Chat` | chats/ChatsDrawer.tsx |
+| `chats` | `exportMarkdown` | `(id) => string` | chats/ChatsDrawer.tsx |
+| `chats` | `summarize` | `(id, mode: 'continue' \| 'new') => Chat` | workspace/RunPanel.tsx |
+| `chats` | `subscribe` | `(cb) => Unsubscribe` | chats/ChatsDrawer.tsx, palette/CommandPalette.tsx, workspace/WorkspaceTopBar.tsx, workspace/useCurrent.ts |
+| `runs` | `start` | `({ chatId, prompt }) => Promise<{ ok: true, runId } \| { ok: false, reason: StartBlock }>` | workspace/useStartRun.ts |
+| `runs` | `get` | `(runId) => RunSummary \| undefined` | none outside `api/` |
+| `runs` | `list` | `() => RunSummary[]` | runs/hooks.ts |
+| `runs` | `events` | `(runId) => RunEvent[]` | runs/hooks.ts, workspace/GateCard.tsx |
+| `runs` | `subscribe` | `(runId, cb: (e: RunEvent) => void) => Unsubscribe` | runs/hooks.ts |
+| `runs` | `subscribeAll` | `(cb) => Unsubscribe` | runs/hooks.ts |
+| `runs` | `approve` | `(runId, gateId, editedPlan?) => void` | palette/CommandPalette.tsx, workspace/GateCard.tsx, workspace/hooks.ts |
+| `runs` | `reject` | `(runId, gateId, reason) => void` | workspace/GateCard.tsx |
+| `runs` | `pause` | `(runId) => void` | palette/CommandPalette.tsx, workspace/WorkspaceTopBar.tsx |
+| `runs` | `resume` | `(runId) => void` | palette/CommandPalette.tsx, workspace/RunPanel.tsx, workspace/WorkspaceTopBar.tsx |
+| `runs` | `stop` | `(runId) => void` | palette/CommandPalette.tsx, workspace/RunPanel.tsx, workspace/WorkspaceTopBar.tsx |
+| `runs` | `stopHealing` | `(runId) => void` | workspace/RunPanel.tsx |
+| `runs` | `retryWithHint` | `(runId, hint) => void` | workspace/RunPanel.tsx |
+| `runs` | `rollBack` | `(runId) => void` | workspace/RunPanel.tsx |
+| `runs` | `userEdit` | `(runId, path, content) => void` | workspace/useCurrent.ts |
+| `runs` | `steer` | `(runId, text) => void` | workspace/RunPanel.tsx |
+| `runs` | `raiseCap` | `(runId, by) => void` | workspace/RunPanel.tsx |
+
+### Domain types (`types.ts`)
+
+| Type | Fields |
+|---|---|
+| `AgentId` | `'architect' \| 'apiDev' \| 'dbDev' \| 'authDev' \| 'tests' \| 'review'` (labels: Architect, API dev, DB dev, Auth dev, Tests, Review) |
+| `GateKind` | `'plan' \| 'write' \| 'review'` |
+| `FailedTest` | `name`, `message` (plain words), `quote` (the failing line, as printed) |
+| `RunSummaryStats` | `filesChanged`, `testsPassing`, `testsTotal`, `cost`, `durationMs` |
+| `TestResult` | `name`, `status: 'pass' \| 'fail' \| 'pending'`, `ms?` |
+| `Session` | `userId`, `email`, `name` |
+| `ModelKey` | `id`, `provider`, `key`, `addedAt` (epoch ms) |
+| `DevSwitches` | `dockerDown`, `noModelKey`, `healingExhausted`, `slowMode`, `modelApiOffline` (booleans) |
+| `Settings` | `setupComplete`, `modelKeys`, `projectId: string \| null`, `costCap` (USD per run), `models: Record<AgentId, string>`, `approvals: { gateBeforeWrite }`, `dev: DevSwitches` |
+| `Project` | `id`, `name`, `folder`, `folderExists`, `branch` |
+| `ProjectFile` | `path`, `content` |
+| `ChatStatus` | `'running' \| 'needs-you' \| 'done' \| 'failed' \| 'idle'` |
+| `ChatMessage` | `id`, `role: 'user' \| 'crew' \| 'system'`, `text`, `at` (epoch ms) |
+| `Chat` | `id`, `title`, `projectId`, `createdAt`, `updatedAt` (epoch ms), `pinned`, `archived`, `messages`, `runIds` |
+| `ChatSummary` | `Chat` plus `status`, `lastMessage`, `projectName`, `folderMissing` |
+| `RunPhase` | `planning`, `plan-gate`, `building`, `write-gate`, `testing`, `healing`, `handback`, `review-gate`, `done`, `failed` |
+| `RunSummary` | `id`, `chatId`, `projectId`, `prompt`, `phase: RunPhase`, `paused`, `startedAt`, `finishedAt?` (epoch ms), `cost` |
+
+### Unknown or inconsistent
+
+- **Event count.** The project deck and script say "15 typed events in four groups". The code has 25, and no grouping exists in the code: the four groups are unknown.
+- **Commands to a worker, tool calls, attachments, skills, and plans with tasks** do not exist in the code. A plan is Markdown plus a file list (`plan.proposed`).
+- **Who emits each event in the real system** is unknown: only the mock exists.
+- **Times** are epoch milliseconds everywhere. The Phase 1 wire rule asks for ISO 8601 strings.

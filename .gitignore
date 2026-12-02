@@ -17,8 +17,8 @@ DevCrew-Vault.zip
 *.zip
 
 # --- Run data, logs, Docker volumes ---
-runs/
-run-data/
+/runs/
+/run-data/
 logs/
 *.log
 *.jsonl

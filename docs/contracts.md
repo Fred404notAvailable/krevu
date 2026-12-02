@@ -289,3 +289,27 @@ Reads are synchronous over a local cache; every part has `subscribe`.
 - **Commands to a worker, tool calls, attachments, skills, and plans with tasks** do not exist in the code. A plan is Markdown plus a file list (`plan.proposed`).
 - **Who emits each event in the real system** is unknown: only the mock exists.
 - **Times** are epoch milliseconds everywhere. The Phase 1 wire rule asks for ISO 8601 strings.
+
+## Phase 3, Step 0: what changed
+
+- **A stopped run ends with `run.stopped` alone.**
+  - The mock, the fake worker and the API no longer send `run.failed` with
+    reason `stopped` after it.
+  - `RunStoppedPayload.detail` carries the sentence the chat and the run panel
+    show: "You stopped the run." or "Stopped at your cost cap of $X.".
+  - The API sets the run's phase to `failed` on `run.stopped`. The web app's
+    `runView` shows the "Stopped" card from it.
+  - `RunFailReason` keeps `stopped` only so runs stored before Phase 3 still
+    read; both events in such a run are handled.
+  - The golden runs `stop-at-plan` and `heal-exhausted` changed accordingly
+    (re-recorded from the mock); the other three did not change.
+- **`ChatPatch`** (`PATCH /api/chats/{id}`): `title`, `pinned`, `archived`,
+  `removed`, at least one of them. A removed chat leaves every list and `GET`.
+  `removed: false` restores it.
+- **`TestModelKeyRequest` / `TestModelKeyResult`** (`POST
+  /api/secrets/model-key/test`):
+  - `called` says whether one tiny real call was made.
+  - The message never holds the key or the provider's answer.
+- **The real model needs a stored key.** With `KREVU_MODEL=deepseek`, starting a
+  run without one answers `{ok: false, reason: "no-key"}`. With the scripted
+  model no key is needed.

@@ -51,6 +51,9 @@ builder.Services.AddSingleton<IPathGuard>(sp => sp.GetRequiredService<PathGuard>
 builder.Services.AddSingleton<ToolPolicy>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
+// The key test's one tiny call; its own timeout comes from config/model.json.
+builder.Services.AddHttpClient("model", c => c.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddScoped<ModelKeyTest>();
 builder.Services.AddSingleton<WorkerLink>();
 builder.Services.AddSingleton<IWorkerCommands, WorkerClient>();
 builder.Services.AddHostedService<StartupTasks>();

@@ -93,7 +93,7 @@ export function createMockChats(
       const c = find(id);
       return c && !c.deletedAt ? summarize(c) : undefined;
     },
-    create({ projectId, prompt }) {
+    async create({ projectId, prompt }) {
       const t = now();
       return create({
         title: titleFromPrompt(prompt), projectId, createdAt: t, updatedAt: t, pinned: false, archived: false,
@@ -108,7 +108,7 @@ export function createMockChats(
     archive(id, archived) { update(id, (c) => ({ ...c, archived })); },
     remove(id) { update(id, (c) => ({ ...c, deletedAt: now() })); },
     restore(id) { update(id, (c) => ({ ...c, deletedAt: undefined })); },
-    duplicate(id) {
+    async duplicate(id) {
       const c = find(id);
       if (!c) throw new Error('No such chat');
       const t = now();
@@ -124,7 +124,7 @@ export function createMockChats(
       }
       return lines.join('\n');
     },
-    summarize(id, mode) {
+    async summarize(id, mode) {
       const c = find(id);
       if (!c) throw new Error('No such chat');
       const t = now();

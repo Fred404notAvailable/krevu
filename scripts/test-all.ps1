@@ -1,4 +1,4 @@
-﻿# Krevu: run every test in order and stop at the first failure.
+# Krevu: run every test in order and stop at the first failure.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\test-all.ps1
 #

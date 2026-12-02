@@ -142,7 +142,8 @@ All bodies are in `contracts/schema/api.schema.json` unless named otherwise.
 | `GET /api/projects/{id}/files` | | `ProjectFileList` | `projects.files` |
 | `GET /api/chats` | | `ChatList` | `chats.list`, `chats.get` |
 | `POST /api/chats` | `CreateChatRequest` | `Chat` | `chats.create` |
-| `GET /api/chats/{id}` | | `Chat` | (opening a chat) |
+| `GET /api/chats/{id}` | | `Chat` (404 when removed) | (opening a chat) |
+| `PATCH /api/chats/{id}` | `ChatPatch` | `Chat` | `chats.rename`, `pin`, `archive`, `remove` (`removed: true`), `restore` (`removed: false`) |
 | `POST /api/chats/{id}/messages` | `AppendMessageRequest` | `Chat` | `chats.append` |
 | `POST /api/runs` | `StartRunRequest` | `StartRunResult` | `runs.start` |
 | `GET /api/runs` | | `RunList` | `runs.list` |
@@ -154,6 +155,7 @@ All bodies are in `contracts/schema/api.schema.json` unless named otherwise.
 | `PATCH /api/settings` | `SettingsPatch` | `Settings` | `settings.update` |
 | `PUT /api/secrets/model-key` | `StoreModelKeyRequest` | `204` | `settings.addModelKey` |
 | `DELETE /api/secrets/model-key/{id}` | | `204` | `settings.removeModelKey` |
+| `POST /api/secrets/model-key/test` | `TestModelKeyRequest` | `TestModelKeyResult` | `settings.testModelKey`: with `KREVU_MODEL=deepseek`, one tiny call (`max_tokens` 1) with the typed or stored key; with the scripted model, nothing is called |
 | `WS /api/runs/{id}/stream?afterSeq=n` | | `SequencedEvent` messages | `runs.subscribe` |
 | `POST /internal/events` | `RunEvent` | `EventAck` | worker only |
 | `POST /internal/tool` | `ToolRequest` | `ToolResponse` | worker only |

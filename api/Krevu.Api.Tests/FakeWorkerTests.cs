@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using Krevu.Api.Worker;
 using Krevu.Contracts;
 
@@ -12,7 +12,7 @@ namespace Krevu.Api.Tests;
 public class FakeWorkerTests
 {
     private const string Prompt = "Build a REST API with auth";
-    private static readonly string[] Stops = ["gate.opened", "heal.exhausted", "run.finished", "run.failed"];
+    private static readonly string[] Stops = ["gate.opened", "heal.exhausted", "run.finished", "run.failed", "run.stopped"];
 
     private static KrevuFactory WithFakeWorker(Dictionary<string, string?>? extra = null)
     {
@@ -27,23 +27,19 @@ public class FakeWorkerTests
         return new KrevuFactory(settings, kestrel: true);
     }
 
-    private static async Task WaitFor(Func<Task<bool>> condition, string what, int seconds = 30)
-    {
-        var until = DateTime.UtcNow.AddSeconds(seconds);
-        while (!await condition())
-        {
-            if (DateTime.UtcNow > until) throw new TimeoutException("Timed out waiting for " + what);
-            await Task.Delay(50);
-        }
-    }
+    private static Task WaitFor(Func<Task<bool>> condition, string what) => Wait.Until(condition, what);
 
     private static async Task<HttpClient> Ready(KrevuFactory f)
     {
         var c = f.CreateClient();
         var link = f.Service<WorkerLink>();
-        await WaitFor(() => Task.FromResult(link.State == WorkerState.Running), "the worker");
+        await Wait.Until(() => link.State == WorkerState.Running, "the worker to be ready", f);
         return c;
     }
+
+    /// <summary>The run's event types and summary, for a failure message.</summary>
+    private static Func<Task<string>> RunState(HttpClient c, string runId) => async () =>
+        string.Join(", ", (await Events(c, runId)).Select(Type)) + Environment.NewLine + await c.GetStringAsync($"/api/runs/{runId}");
 
     private static async Task<List<JsonObject>> Events(HttpClient c, string runId)
     {
@@ -69,7 +65,7 @@ public class FakeWorkerTests
             }, $"the run to stop at a gate (round {n})");
             seen = events.Count;
             var last = events[^1];
-            if (Type(last) is "run.finished" or "run.failed") return events;
+            if (Type(last) is "run.finished" or "run.failed" or "run.stopped") return events;
             var a = Type(last) == "heal.exhausted" ? "stop" : answer(n);
             var res = a == "stop"
                 ? await c.PostAsync($"/api/runs/{runId}/stop", null)
@@ -167,7 +163,7 @@ public class FakeWorkerTests
         Assert.Equal(events.Count, (await Events(c, runId)).Count);
 
         await c.PostAsync($"/api/runs/{runId}/stop", null);
-        await WaitFor(async () => Type((await Events(c, runId))[^1]) == "run.failed", "the stop");
+        await WaitFor(async () => Type((await Events(c, runId))[^1]) == "run.stopped", "the stop");
     }
 
     [Fact]
@@ -179,16 +175,23 @@ public class FakeWorkerTests
         Assert.True(patch.IsSuccessStatusCode, await patch.Content.ReadAsStringAsync());
         var (_, _, runId) = await TestApi.StartRun(f);
 
+        // Wait for what the test checks: the stop event and the run summary that follows it.
         List<JsonObject> events = [];
-        await WaitFor(async () => Type((events = await Events(c, runId))[^1]) == "run.failed", "the run to stop");
-        Assert.Equal(["budget.reached", "run.stopped", "run.failed"], events.TakeLast(3).Select(Type));
-        Assert.Equal("cost_cap", (string)events[^2]["payload"]!["reason"]!);
-        Assert.Equal("Stopped at your cost cap of $0.05.", (string)events[^1]["payload"]!["message"]!);
+        RunSummary? run = null;
+        await Wait.Until(async () =>
+        {
+            events = await Events(c, runId);
+            if (events.Count == 0 || Type(events[^1]) != "run.stopped") return false;
+            run = await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"));
+            return run.Phase == RunPhase.Failed;
+        }, "the run to stop at the cost cap", f, RunState(c, runId));
+        Assert.Equal(["budget.reached", "run.stopped"], events.TakeLast(2).Select(Type));
+        Assert.Equal("cost_cap", (string)events[^1]["payload"]!["reason"]!);
+        Assert.Equal("Stopped at your cost cap of $0.05.", (string)events[^1]["payload"]!["detail"]!);
+        Assert.DoesNotContain(events, e => Type(e) == "run.failed");
         Assert.DoesNotContain(events, e => Type(e) == "gate.opened");
-        var run = await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"));
-        Assert.Equal(RunPhase.Failed, run.Phase);
         // As in the mock, the step that crosses the cap is counted, then nothing more.
-        Assert.InRange(run.Cost, 0.05, 0.10);
+        Assert.True(run!.Cost is >= 0.05 and <= 0.10, $"cost {run.Cost}{Environment.NewLine}{Wait.WorkerOutput(f)}");
     }
 
     private static async Task<string> GateId(HttpClient c, string runId)

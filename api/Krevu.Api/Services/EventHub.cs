@@ -156,6 +156,7 @@ public static class RunState
                 run.Paused = false;
                 run.FinishedAt = at;
                 break;
+            case "run.stopped":   // the last event of a stopped run (no run.failed follows since Phase 3)
             case "run.failed":
                 run.Phase = S("reason") == "interrupted" ? "interrupted" : "failed";
                 run.Paused = false;

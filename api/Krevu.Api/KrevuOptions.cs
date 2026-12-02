@@ -26,6 +26,17 @@ public sealed class KrevuOptions
 
     public required WorkerOptions Worker { get; init; }
 
+    /// <summary>"scripted" (the default: no key, no calls) or "deepseek". Config Krevu:Model:Mode, else KREVU_MODEL.</summary>
+    public required string ModelMode { get; init; }
+
+    /// <summary>config/model.json (Krevu:Model:Config): provider, base URL, model, prices. docs/model.md.</summary>
+    public required string ModelConfigPath { get; init; }
+
+    private ModelConfigCache? _model;
+    /// <summary>The real model's settings, read from <see cref="ModelConfigPath"/> on first use.</summary>
+    public Services.ModelConfig Model => (_model ??= new ModelConfigCache(Services.ModelConfig.Load(ModelConfigPath))).Value;
+    private sealed record ModelConfigCache(Services.ModelConfig Value);
+
     public string DatabasePath => Path.Combine(DataDir, "krevu.db");
     public string LogDir => Path.Combine(DataDir, "logs");
 
@@ -44,6 +55,9 @@ public sealed class KrevuOptions
             ?? [$"http://127.0.0.1:{port}", $"http://localhost:{port}", "http://localhost:5173", "http://127.0.0.1:5173"];
         var repo = k["RepoRoot"] ?? FindRepoRoot();
         var w = k.GetSection("Worker");
+        var m = k.GetSection("Model");
+        var mode = (m["Mode"] ?? Env("KREVU_MODEL") ?? "scripted").Trim().ToLowerInvariant();
+        if (mode is not ("scripted" or "deepseek")) throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted or deepseek.");
 
         return new KrevuOptions
         {
@@ -52,6 +66,8 @@ public sealed class KrevuOptions
             AllowedOrigins = origins,
             SecretStore = k["SecretStore"] ?? (OperatingSystem.IsWindows() ? "windows" : "memory"),
             RepoRoot = repo,
+            ModelMode = mode,
+            ModelConfigPath = m["Config"] ?? Path.Combine(repo, "config", "model.json"),
             VaultConfig = k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
             Worker = new WorkerOptions
             {

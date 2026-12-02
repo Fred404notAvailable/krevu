@@ -25,15 +25,15 @@ afterEach(() => { vi.useRealTimers(); });
 async function play(answer: (gate: { kind: string; gateId: string }, n: number) => 'approve' | 'reject' | 'stop', healingExhausted = false) {
   api.settings.addModelKey('Anthropic', 'sk-test-123');
   api.settings.update({ dev: { healingExhausted } });
-  const project = api.projects.addDemo();
-  const chat = api.chats.create({ projectId: project.id, prompt: PROMPT });
+  const project = await api.projects.addDemo();
+  const chat = await api.chats.create({ projectId: project.id, prompt: PROMPT });
   const r = await api.runs.start({ chatId: chat.id, prompt: PROMPT });
   if (!r.ok) throw new Error(r.reason);
   for (let n = 0; n < 10; n++) {
     vi.runAllTimers();
     const events = api.runs.events(r.runId);
-    const last = [...events].reverse().find((e) => e.type === 'gate.opened' || e.type === 'heal.exhausted' || e.type === 'run.finished' || e.type === 'run.failed');
-    if (!last || last.type === 'run.finished' || last.type === 'run.failed') break;
+    const last = [...events].reverse().find((e) => e.type === 'gate.opened' || e.type === 'heal.exhausted' || e.type === 'run.finished' || e.type === 'run.failed' || e.type === 'run.stopped');
+    if (!last || last.type === 'run.finished' || last.type === 'run.failed' || last.type === 'run.stopped') break;
     const gate = last.type === 'gate.opened' ? { kind: last.payload.kind, gateId: last.payload.gateId } : { kind: 'handback', gateId: '' };
     const a = answer(gate, n);
     if (a === 'stop' || gate.kind === 'handback') api.runs.stop(r.runId);

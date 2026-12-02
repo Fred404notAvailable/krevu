@@ -25,6 +25,8 @@ public sealed class ChatRow
     public required string UpdatedAt { get; set; }
     public bool Pinned { get; set; }
     public bool Archived { get; set; }
+    /// <summary>Set when the chat is removed; lists and GET skip it, PATCH removed:false restores it.</summary>
+    public string? RemovedAt { get; set; }
     /// <summary>ChatMessage[] as JSON.</summary>
     public required string MessagesJson { get; set; }
 }

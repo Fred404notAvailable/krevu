@@ -98,15 +98,15 @@ class Harness:
     def open_gate(self) -> dict | None:
         """The last event if it is an open gate, a hand-back, or the end."""
         last = self.events[-1]
-        return last if last["type"] in ("gate.opened", "heal.exhausted", "run.finished", "run.failed") else None
+        return last if last["type"] in ("gate.opened", "heal.exhausted", "run.finished", "run.failed", "run.stopped") else None
 
     def play(self, answer) -> list[dict]:
         """answer(gate_payload, n) -> 'approve' | 'reject' | 'stop', as golden.test.ts does."""
         self.run.start()
         for n in range(10):
-            self.wait(lambda ev: ev[-1]["type"] in ("gate.opened", "heal.exhausted", "run.finished", "run.failed"))
+            self.wait(lambda ev: ev[-1]["type"] in ("gate.opened", "heal.exhausted", "run.finished", "run.failed", "run.stopped"))
             last = self.events[-1]
-            if last["type"] in ("run.finished", "run.failed"):
+            if last["type"] in ("run.finished", "run.failed", "run.stopped"):
                 break
             a = "stop" if last["type"] == "heal.exhausted" else answer(last["payload"], n)
             if a == "stop":
@@ -159,7 +159,7 @@ def test_healing_stops_after_max_heal_attempts():
     assert [e["payload"]["max"] for e in events if e["type"] == "heal.attempt"] == [2, 2]
     exhausted = next(e for e in events if e["type"] == "heal.exhausted")
     assert exhausted["payload"]["attempts"] == 2
-    assert types[-2:] == ["run.stopped", "run.failed"]
+    assert types[-1] == "run.stopped" and "run.failed" not in types
 
 
 def test_qa_failing_five_times_passes_on_the_fifth_attempt():
@@ -177,9 +177,9 @@ def test_failures_can_be_scripted_in_the_prompt():
 def test_the_cost_cap_stops_the_run():
     events = Harness(cap=0.05).play(lambda g, n: "approve")
     types = [e["type"] for e in events]
-    assert types[-3:] == ["budget.reached", "run.stopped", "run.failed"]
-    assert events[-2]["payload"] == {"reason": "cost_cap"}
-    assert events[-1]["payload"] == {"reason": "stopped", "message": "Stopped at your cost cap of $0.05."}
+    assert types[-2:] == ["budget.reached", "run.stopped"]
+    assert events[-1]["payload"] == {"reason": "cost_cap", "detail": "Stopped at your cost cap of $0.05."}
+    assert "run.failed" not in types
     assert "gate.opened" not in types
 
 
@@ -190,8 +190,8 @@ def test_stop_ends_a_moving_run():
     h.wait(lambda ev: any(e["type"] == "agent.started" for e in ev))
     h.run.stop()
     h.run.thread.join(10)
-    assert [e["type"] for e in h.events[-2:]] == ["run.stopped", "run.failed"]
-    assert h.events[-1]["payload"]["reason"] == "stopped"
+    assert h.events[-1]["type"] == "run.stopped"
+    assert h.events[-1]["payload"] == {"reason": "user", "detail": "You stopped the run."}
 
 
 def test_every_run_makes_a_tool_request_and_obeys_a_denial():
@@ -296,6 +296,6 @@ def test_the_worker_posts_events_and_tools_to_the_api():
         assert not worker.on_command({"contractVersion": 1, "type": "stop_run", "runId": "run_none"})
         assert all(auth == "Bearer tok-abcdefgh" for _, _, auth in got)
         assert [p for p, _, _ in got].count("/internal/tool") == 1
-        assert got[-1][1]["type"] == "run.failed"
+        assert got[-1][1]["type"] == "run.stopped"
     finally:
         api.shutdown()

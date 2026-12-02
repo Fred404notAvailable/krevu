@@ -42,6 +42,7 @@ export function SetupPage() {
   const [key, setKey] = useState('');
   const [keyErr, setKeyErr] = useState<string | undefined>();
   const [keyTest, setKeyTest] = useState<'idle' | 'testing' | 'ok'>('idle');
+  const [keyTestMessage, setKeyTestMessage] = useState('');
 
   const project = settings.projectId ? api.projects.get(settings.projectId) : undefined;
   const [folder, setFolder] = useState('');
@@ -71,6 +72,7 @@ export function SetupPage() {
     setKeyTest('testing');
     const r = await api.settings.testModelKey(key);
     setKeyTest(r.ok ? 'ok' : 'idle');
+    setKeyTestMessage(r.message);
     if (!r.ok) setKeyErr(r.message);
   };
 
@@ -81,13 +83,18 @@ export function SetupPage() {
     setKeyTest('idle');
   };
 
-  const chooseFolder = () => {
+  const chooseFolder = async () => {
     if (!folder.trim()) { setFolderErr('Enter a folder path, or use the demo project.'); return; }
     const r = parseFolder(folder);
     if (!r.ok) { setFolderErr(r.error); return; }
     setFolderErr(undefined);
-    api.settings.update({ projectId: api.projects.add(r.path).id });
+    try {
+      api.settings.update({ projectId: (await api.projects.add(r.path)).id });
+    } catch (e) {
+      setFolderErr(e instanceof Error ? e.message : 'That folder could not be opened.');
+    }
   };
+  const pickDemo = async () => api.settings.update({ projectId: (await api.projects.addDemo()).id });
 
   const finish = () => {
     api.settings.update({ setupComplete: true });
@@ -121,7 +128,7 @@ export function SetupPage() {
                   </Button>
                   <Button variant="primary" onClick={saveKey}>Save key</Button>
                 </div>
-                {keyTest === 'ok' && <Line tone="pass">Key works.</Line>}
+                {keyTest === 'ok' && <Line tone="pass">{keyTestMessage}</Line>}
               </>
             )}
           </Step>
@@ -135,10 +142,10 @@ export function SetupPage() {
               </div>
             ) : (
               <>
-                <Field id="folder" label="Folder" placeholder="~/code/my-app" value={folder} error={folderErr} onChange={(e) => setFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') chooseFolder(); }} />
+                <Field id="folder" label="Folder" placeholder="~/code/my-app" value={folder} error={folderErr} onChange={(e) => setFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void chooseFolder(); }} />
                 <div className="mt-4 flex flex-wrap gap-3">
-                  <Button onClick={chooseFolder}>Use this folder</Button>
-                  <Button variant="primary" onClick={() => api.settings.update({ projectId: api.projects.addDemo().id })}>Use demo project</Button>
+                  <Button onClick={() => void chooseFolder()}>Use this folder</Button>
+                  <Button variant="primary" onClick={() => void pickDemo()}>Use demo project</Button>
                 </div>
               </>
             )}

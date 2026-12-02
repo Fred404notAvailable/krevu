@@ -13,11 +13,18 @@ export function OpenFolderDialog({ open, onClose, locateId }: { open: boolean; o
   const parsed = folder.trim() ? parseFolder(folder) : null;
 
   const done = () => { setFolder(''); setErr(undefined); onClose(); };
-  const submit = () => {
+  const submit = async () => {
     const r = parseFolder(folder);
     if (!r.ok) { setErr(r.error); return; }
     if (locateId) api.projects.locate(locateId, r.path);
-    else api.settings.update({ projectId: api.projects.add(r.path).id });
+    else {
+      try {
+        api.settings.update({ projectId: (await api.projects.add(r.path)).id });
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : 'That folder could not be opened.');
+        return;
+      }
+    }
     done();
   };
 
@@ -25,7 +32,7 @@ export function OpenFolderDialog({ open, onClose, locateId }: { open: boolean; o
     <Dialog open={open} onClose={onClose} title={locateId ? 'Locate folder' : 'Open an existing folder'}>
       <h2 className="m-0 text-[16px] font-semibold leading-6">{locateId ? 'Locate folder' : 'Open an existing folder'}</h2>
       <p className="mt-1 text-[13px] leading-5 text-mute">{locateId ? 'Where is this project now? The chat becomes editable again.' : 'Krevu reads the folder on this machine. Nothing leaves it.'}</p>
-      <form className="mt-4" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+      <form className="mt-4" onSubmit={(e) => { e.preventDefault(); void submit(); }} noValidate>
         <Field id="open-folder" label="Folder path" placeholder="~/code/my-app" value={folder} error={err} spellCheck={false} autoComplete="off" onChange={(e) => { setFolder(e.target.value); setErr(undefined); }} />
         <p className="m-0 mt-2 min-h-5 text-[12px] leading-4 text-mute" aria-live="polite">
           {parsed?.ok ? <>Project <span className="text-bone">{parsed.name}</span> · <span className="font-mono">{parsed.path}</span></> : 'A drive letter (C:\\), / or ~ at the start.'}
@@ -37,7 +44,7 @@ export function OpenFolderDialog({ open, onClose, locateId }: { open: boolean; o
           ) : (
             <>
               <Button type="submit">Open folder</Button>
-              <Button variant="primary" onClick={() => { api.settings.update({ projectId: api.projects.addDemo().id }); done(); }}>Use demo project</Button>
+              <Button variant="primary" onClick={() => { void api.projects.addDemo().then((p) => { api.settings.update({ projectId: p.id }); done(); }); }}>Use demo project</Button>
             </>
           )}
         </div>

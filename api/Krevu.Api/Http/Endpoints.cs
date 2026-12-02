@@ -65,7 +65,16 @@ public static class Endpoints
             return Wire.Json(await c.CreateAsync(body.Value.ProjectId, body.Value.Prompt, ct));
         });
         app.MapGet("/api/chats/{id}", async (string id, ChatService c, CancellationToken ct) =>
-            await c.FindAsync(id, ct) is { } row ? Wire.Json(await c.ToContractAsync(row, ct)) : Wire.NotFound($"chat {id}"));
+            await c.FindAsync(id, ct) is { RemovedAt: null } row ? Wire.Json(await c.ToContractAsync(row, ct)) : Wire.NotFound($"chat {id}"));
+        // Rename, pin, archive, remove and restore. A removed chat can still be patched (restored).
+        app.MapPatch("/api/chats/{id}", async (string id, HttpRequest req, ChatService c, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<ChatPatch>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (await c.FindAsync(id, ct) is not { } row) return Wire.NotFound($"chat {id}");
+            await c.PatchAsync(row, body.Value!, ct);
+            return Wire.Json(await c.ToContractAsync(row, ct));
+        });
         app.MapPost("/api/chats/{id}/messages", async (string id, HttpRequest req, ChatService c, CancellationToken ct) =>
         {
             var body = await Wire.ReadAsync<AppendMessageRequest>(req);
@@ -112,6 +121,12 @@ public static class Endpoints
             if (body.Problem is not null) return body.Problem;
             await s.AddModelKeyAsync(body.Value!.Provider, body.Value.Key, ct);
             return Results.NoContent();
+        });
+        app.MapPost("/api/secrets/model-key/test", async (HttpRequest req, ModelKeyTest test, CancellationToken ct) =>
+        {
+            var body = req.ContentLength is null or 0 ? new Body<TestModelKeyRequest>(new TestModelKeyRequest(), null) : await Wire.ReadAsync<TestModelKeyRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            return Wire.Json(await test.RunAsync(body.Value!, ct));
         });
         app.MapDelete("/api/secrets/model-key/{id}", async (string id, SettingsStore s, CancellationToken ct) =>
             await s.RemoveModelKeyAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"model key {id}"));

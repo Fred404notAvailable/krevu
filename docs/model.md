@@ -174,6 +174,46 @@ Each provider needs its own key; switch all three variables together.
 - Keys only from the environment: `KREVU_DEEPSEEK_API_KEY`. Never in a file.
 - Local first still holds for everything except the model call itself: prompts, code excerpts and images leave the machine when they are sent to DeepSeek.
 
+## How Krevu calls it (Phase 3)
+
+The agents talk to a model through one interface, `ModelClient`
+(`worker/krevu_worker/model/`). There are two clients:
+
+| `KREVU_MODEL` | Client | Used by |
+|---|---|---|
+| `scripted` (default) | `ScriptedModelClient` answers from a script keyed by agent and step. It can inject malformed JSON, an empty answer, a refusal, a timeout, a 429 or a 500 | every test, and runs that need no key |
+| `deepseek` | `DeepSeekClient`, the OpenAI-compatible chat completions API | real runs and `scripts\live-test.ps1` |
+
+The API reads the mode from `Krevu:Model:Mode` or `KREVU_MODEL` and passes it to
+the worker it starts.
+
+Nothing about the real model is written in code. Both the worker and the API
+read **`config/model.json`**:
+
+| Field | Meaning |
+|---|---|
+| `provider` | The provider name a stored key is filed under. The API passes the newest key with this provider, or else the newest key. |
+| `baseUrl`, `model` | Where calls go and which model answers: `POST {baseUrl}/chat/completions` with `model`. To use a router, change both (see "Choosing the provider"). |
+| `thinkingParam` | `deepseek` sends `"thinking": {"type": "enabled" or "disabled"}` (and `reasoning_effort`). `none` sends nothing, for routers that do not know the switch. |
+| `timeoutSeconds` | The limit for one call. A call that runs over is cancelled and counts as a timeout. |
+| `testTimeoutSeconds` | The limit for the "Test key" call. |
+| `retry` | 429 and 5xx answers, and timeouts, are retried. There are at most `maxAttempts` attempts in all. The wait is `baseDelaySeconds × 2^n`, capped at `maxDelaySeconds`, plus jitter, or the server's `Retry-After`. Other 4xx answers are not retried. |
+| `agents.<agent>` | `thinking` (only the Architect thinks), `reasoningEffort`, and `maxTokens`. `maxTokens` is sent as `max_tokens` on every call and is kept modest on purpose: the cost check before each call assumes all of it is used. |
+| `prices`, `peakHoursUtc` | USD per `perTokens` tokens (cache hit, cache miss, output) at peak and off-peak, and when peak applies. Chinese public holidays are not known, so peak rates are charged then, which can only overestimate. |
+| `reasoningTokensInCompletion` | `true`: `reasoning_tokens` are part of `completion_tokens` and are not added again. Unconfirmed (see above). Set it to `false` to bill them on top. |
+
+Prices and peak hours were re-checked against the pricing page on 2026-12-02
+and had not changed.
+
+**Keys and logging.**
+
+- The API reads the key from the credential store and passes it to the worker
+  in its environment, as `KREVU_DEEPSEEK_API_KEY`. It is never put in a
+  command, event, log line, file or prompt.
+- Prompts and answers are not logged. `KREVU_MODEL_DEBUG_FILE=<path>` writes
+  them to that local file for debugging. It is off by default, and the key is
+  never written there.
+
 ## Sources
 
 1. Models & Pricing: https://api-docs.deepseek.com/quick_start/pricing/

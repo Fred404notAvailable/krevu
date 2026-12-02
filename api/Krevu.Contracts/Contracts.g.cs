@@ -90,6 +90,23 @@ public sealed record CreateChatRequest
     public required string Prompt { get; init; }
 }
 
+/// <summary>PATCH /api/chats/{id}: only the fields to change. removed: true hides the chat from every list (it can be restored with removed: false).</summary>
+public sealed record ChatPatch
+{
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; init; }
+    [JsonPropertyName("pinned")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Pinned { get; init; }
+    [JsonPropertyName("archived")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Archived { get; init; }
+    [JsonPropertyName("removed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Removed { get; init; }
+}
+
 public sealed record AppendMessageRequest
 {
     [JsonPropertyName("role")]
@@ -212,6 +229,28 @@ public sealed record StoreModelKeyRequest
     [JsonPropertyName("key")]
     [JsonRequired]
     public required string Key { get; init; }
+}
+
+/// <summary>POST /api/secrets/model-key/test: test the key typed in (key), or the stored one when key is left out. With the scripted model nothing is called.</summary>
+public sealed record TestModelKeyRequest
+{
+    [JsonPropertyName("key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Key { get; init; }
+}
+
+/// <summary>called: whether a real call to the model was made (one tiny call). The message never contains the key.</summary>
+public sealed record TestModelKeyResult
+{
+    [JsonPropertyName("ok")]
+    [JsonRequired]
+    public required bool Ok { get; init; }
+    [JsonPropertyName("called")]
+    [JsonRequired]
+    public required bool Called { get; init; }
+    [JsonPropertyName("message")]
+    [JsonRequired]
+    public required string Message { get; init; }
 }
 
 public sealed record Attachment
@@ -516,7 +555,7 @@ public sealed record RunSummaryStats
     public required double DurationMs { get; init; }
 }
 
-/// <summary>Why a run ended without finishing. interrupted: the API restarted while it was in progress.</summary>
+/// <summary>Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunFailReason>))]
 public enum RunFailReason
 {
@@ -1671,12 +1710,13 @@ public sealed record RunStoppedEvent : RunEvent
     public required RunStoppedPayload Payload { get; init; }
 }
 
-/// <summary>The run was stopped: by the person, or at the cost cap.</summary>
+/// <summary>The run was stopped: by the person, or at the cost cap. This is the run's last event; no run.failed follows (since Phase 3).</summary>
 public sealed record RunStoppedPayload
 {
     [JsonPropertyName("reason")]
     [JsonRequired]
     public required RunStoppedPayloadReason Reason { get; init; }
+    /// <summary>What the chat and the run panel say, e.g. "You stopped the run." or "Stopped at your cost cap of $2.00."</summary>
     [JsonPropertyName("detail")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Detail { get; init; }

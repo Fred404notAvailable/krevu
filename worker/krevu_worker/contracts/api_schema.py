@@ -61,6 +61,16 @@ class OpenProjectRequest(BaseModel):
     folder: Annotated[str, Field(min_length=1)]
 
 
+class ChatPatch(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    title: Annotated[str | None, Field(min_length=1, pattern='\\S')] = None
+    pinned: bool | None = None
+    archived: bool | None = None
+    removed: bool | None = None
+
+
 class EventAck(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -87,6 +97,22 @@ class StoreModelKeyRequest(BaseModel):
     )
     provider: Annotated[str, Field(min_length=1)]
     key: Annotated[str, Field(min_length=1)]
+
+
+class TestModelKeyRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    key: Annotated[str | None, Field(min_length=1)] = None
+
+
+class TestModelKeyResult(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ok: bool
+    called: bool
+    message: str
 
 
 class ProjectList(BaseModel):

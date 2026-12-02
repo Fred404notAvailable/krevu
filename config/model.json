@@ -1,0 +1,25 @@
+{
+  "$comment": "The real model's settings. Read by the worker (krevu_worker/model) and the API (key test, worker launch). docs/model.md explains each field. Prices checked on 2026-12-02 at api-docs.deepseek.com/quick_start/pricing.",
+  "provider": "DeepSeek",
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "thinkingParam": "deepseek",
+  "reasoningTokensInCompletion": true,
+  "timeoutSeconds": 120,
+  "testTimeoutSeconds": 20,
+  "retry": { "maxAttempts": 4, "baseDelaySeconds": 1.0, "maxDelaySeconds": 20.0 },
+  "agents": {
+    "prompt_optimizer": { "thinking": false, "maxTokens": 800 },
+    "architect": { "thinking": true, "reasoningEffort": "high", "maxTokens": 6000 }
+  },
+  "prices": {
+    "currency": "USD",
+    "perTokens": 1000000,
+    "peak": { "inputCacheHit": 0.006, "inputCacheMiss": 0.30, "output": 1.20 },
+    "offPeak": { "inputCacheHit": 0.003, "inputCacheMiss": 0.15, "output": 0.60 }
+  },
+  "peakHoursUtc": {
+    "days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "windows": [["01:00", "04:00"], ["06:00", "10:00"]]
+  }
+}

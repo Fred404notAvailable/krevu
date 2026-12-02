@@ -17,7 +17,7 @@ export function seedDemoData(d: { engine: MockRunEngine; chats: MockChats; proje
   engine.clear();
   chats.clear();
   projects.clear();
-  const demo = projects.addDemo();
+  const demo = projects.addDemoNow();
   const old = projects.addMissing('old-api', '~/code/old-api');
   settings.update({ projectId: demo.id });
 

@@ -43,7 +43,7 @@ ROOTS: dict[str, type[BaseModel]] = {
 ROOTS.update({f"api.{name}": getattr(api_schema, name) for name in (
     "ApiError", "HealthReport", "ProjectList", "OpenProjectRequest", "ProjectFileList", "ChatList", "CreateChatRequest",
     "AppendMessageRequest", "StartRunRequest", "RunList", "ResolveGateRequest", "SequencedEvent", "EventList", "EventAck",
-    "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest")})
+    "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest", "ChatPatch", "TestModelKeyRequest", "TestModelKeyResult")})
 
 
 def _plans(node: Any) -> list[Plan]:
@@ -58,6 +58,10 @@ def _plans(node: Any) -> list[Plan]:
     return []
 
 
+#: API bodies whose schema says minProperties: 1.
+NEEDS_A_FIELD = {"api.ChatPatch"}
+
+
 def read(kind: str, text: str | bytes | dict) -> BaseModel:
     """Read and check one message of the given kind. Raises ValueError when it breaks the contract."""
     raw = text if isinstance(text, (str, bytes)) else json.dumps(text)
@@ -66,6 +70,9 @@ def read(kind: str, text: str | bytes | dict) -> BaseModel:
     except ValidationError as e:
         raise ValueError(str(e)) from None
     problems = [p for plan in _plans(model) for p in plan_problems(plan)]
+    # minProperties: 1 (the generated model does not check it).
+    if kind in NEEDS_A_FIELD and not model.model_fields_set:
+        problems.append(f"{kind[4:]} needs at least one field")
     if problems:
         raise ValueError("; ".join(problems))
     return model

@@ -3,7 +3,7 @@
  * interfaces (through useApi) and never a mock. M2 swaps in a real backend.
  *
  * Reads are synchronous over a local cache; every API has `subscribe` so a
- * real backend can push changes into that cache (local first).
+ * real backend can push changes into that cache (local first). Writes that\n * return something new (a chat, a project) are async.
  */
 
 import type { RunEvent } from './events.ts';
@@ -40,16 +40,16 @@ export interface SettingsApi {
   removeModelKey(id: string): void;
   testModelKey(key: string): Promise<{ ok: boolean; message: string }>;
   checkDocker(): Promise<{ running: boolean }>;
-  /** Clears chats and runs and loads the example chats. */
-  resetDemoData(): void;
+  /** Clears chats and runs and loads the example chats. Only the mock has it; the screens hide the button otherwise. */
+  resetDemoData?: () => void;
   subscribe(cb: () => void): Unsubscribe;
 }
 
 export interface ProjectsApi {
   list(): Project[];
   get(id: string): Project | undefined;
-  add(folder: string): Project;
-  addDemo(): Project;
+  add(folder: string): Promise<Project>;
+  addDemo(): Promise<Project>;
   locate(id: string, folder: string): void;
   files(id: string): ProjectFile[];
   writeFile(id: string, path: string, content: string): void;
@@ -66,7 +66,7 @@ export interface ChatFilter {
 export interface ChatsApi {
   list(filter?: ChatFilter): ChatSummary[];
   get(id: string): ChatSummary | undefined;
-  create(p: { projectId: string; prompt: string }): Chat;
+  create(p: { projectId: string; prompt: string }): Promise<Chat>;
   append(id: string, msg: Omit<ChatMessage, 'id' | 'at'>): void;
   rename(id: string, title: string): void;
   pin(id: string, pinned: boolean): void;
@@ -74,10 +74,10 @@ export interface ChatsApi {
   remove(id: string): void;
   /** Undo a remove. */
   restore(id: string): void;
-  duplicate(id: string): Chat;
+  duplicate(id: string): Promise<Chat>;
   exportMarkdown(id: string): string;
   /** Long chats: replace the history with a short summary and keep going. */
-  summarize(id: string, mode: 'continue' | 'new'): Chat;
+  summarize(id: string, mode: 'continue' | 'new'): Promise<Chat>;
   subscribe(cb: () => void): Unsubscribe;
 }
 

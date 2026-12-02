@@ -1861,10 +1861,11 @@
           ]
         },
         "detail": {
-          "type": "string"
+          "type": "string",
+          "description": "What the chat and the run panel say, e.g. \"You stopped the run.\" or \"Stopped at your cost cap of $2.00.\""
         }
       },
-      "description": "The run was stopped: by the person, or at the cost cap."
+      "description": "The run was stopped: by the person, or at the cost cap. This is the run's last event; no run.failed follows (since Phase 3)."
     },
     "SelectedSkill": {
       "type": "object",

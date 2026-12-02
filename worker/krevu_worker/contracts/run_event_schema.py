@@ -380,7 +380,12 @@ class RunStoppedPayload(BaseModel):
         extra='forbid',
     )
     reason: Literal['user', 'cost_cap']
-    detail: str | None = None
+    detail: Annotated[
+        str | None,
+        Field(
+            description='What the chat and the run panel say, e.g. "You stopped the run." or "Stopped at your cost cap of $2.00."'
+        ),
+    ] = None
 
 
 class SelectedSkill(BaseModel):

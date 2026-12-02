@@ -12,7 +12,7 @@ export function useStartRun() {
   const startNew = async (prompt: string): Promise<boolean> => {
     const projectId = settings.projectId;
     if (!projectId || !prompt.trim()) return false;
-    const chat = api.chats.create({ projectId, prompt });
+    const chat = await api.chats.create({ projectId, prompt });
     const r = await api.runs.start({ chatId: chat.id, prompt });
     if (!r.ok) {
       // Nothing ran: drop the empty chat and keep the prompt as a draft.

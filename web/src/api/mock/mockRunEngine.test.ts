@@ -8,18 +8,18 @@ import { diffLines, unifiedDiff, changedLines } from '../../lib/diff.ts';
 let store: KeyValueStore;
 let api: MockApi;
 
-function setup(s: KeyValueStore = memoryStore()) {
+async function setup(s: KeyValueStore = memoryStore()) {
   store = s;
   api = createMockApi({ store, speed: () => 1 });
   if (!api.settings.get().modelKeys.length) api.settings.addModelKey('Anthropic', 'sk-test-123');
-  const project = api.projects.addDemo();
+  const project = await api.projects.addDemo();
   api.settings.update({ projectId: project.id, setupComplete: true });
   return project;
 }
 
 async function startRun(prompt = 'Build a REST API with auth') {
-  const project = api.projects.addDemo();
-  const chat = api.chats.create({ projectId: project.id, prompt });
+  const project = await api.projects.addDemo();
+  const chat = await api.chats.create({ projectId: project.id, prompt });
   const r = await api.runs.start({ chatId: chat.id, prompt });
   if (!r.ok) throw new Error(`blocked: ${r.reason}`);
   return { chat, runId: r.runId };
@@ -30,7 +30,7 @@ const types = (runId: string) => api.runs.events(runId).map((e) => e.type);
 /** Run every pending timer until the run waits for a person or ends. */
 const settle = () => vi.runAllTimers();
 
-beforeEach(() => { vi.useFakeTimers(); setup(); });
+beforeEach(async () => { vi.useFakeTimers(); await setup(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('run simulator', () => {
@@ -67,7 +67,7 @@ describe('run simulator', () => {
     expect(Object.values(v.nodes).every((s) => s === 'done')).toBe(true);
     expect(api.chats.get(chat.id)?.status).toBe('done');
     // The review approval keeps the changes in the project.
-    expect(api.projects.files(api.projects.addDemo().id).map((f) => f.path)).toContain('src/users.ts');
+    expect(api.projects.files((await api.projects.addDemo()).id).map((f) => f.path)).toContain('src/users.ts');
   });
 
   test('emits every required event type with runId, at and a payload', async () => {
@@ -235,8 +235,8 @@ describe('run simulator', () => {
   });
 
   test('blocked starts say why', async () => {
-    const project = api.projects.addDemo();
-    const chat = api.chats.create({ projectId: project.id, prompt: 'x' });
+    const project = await api.projects.addDemo();
+    const chat = await api.chats.create({ projectId: project.id, prompt: 'x' });
     api.settings.update({ dev: { dockerDown: true } });
     expect(await api.runs.start({ chatId: chat.id, prompt: 'x' })).toEqual({ ok: false, reason: 'docker' });
     api.settings.update({ dev: { dockerDown: false, noModelKey: true } });
@@ -246,7 +246,7 @@ describe('run simulator', () => {
 
 describe('chats', () => {
   test('demo data covers every status and the special states', () => {
-    api.settings.resetDemoData();
+    api.settings.resetDemoData!();
     const list = api.chats.list();
     const by = Object.fromEntries(list.map((c) => [c.title, c]));
     expect(by['REST API with auth'].status).toBe('needs-you');
@@ -257,10 +257,10 @@ describe('chats', () => {
     expect(list[0].title).toBe('REST API with auth');
   });
 
-  test('search, pin, rename, archive, delete with undo, duplicate, export', () => {
-    const project = api.projects.addDemo();
-    const a = api.chats.create({ projectId: project.id, prompt: 'Fix the login redirect' });
-    const b = api.chats.create({ projectId: project.id, prompt: 'Add a webhook route' });
+  test('search, pin, rename, archive, delete with undo, duplicate, export', async () => {
+    const project = await api.projects.addDemo();
+    const a = await api.chats.create({ projectId: project.id, prompt: 'Fix the login redirect' });
+    const b = await api.chats.create({ projectId: project.id, prompt: 'Add a webhook route' });
     api.chats.append(a.id, { role: 'crew', text: 'Tests passing, 3 files changed' });
     expect(api.chats.list({ query: 'webhook' }).map((c) => c.id)).toEqual([b.id]);
     expect(api.chats.list({ query: '3 files' }).map((c) => c.id)).toEqual([a.id]);
@@ -274,7 +274,7 @@ describe('chats', () => {
     expect(api.chats.get(a.id)).toBeUndefined();
     api.chats.restore(a.id);
     expect(api.chats.get(a.id)?.title).toBe('Login redirect');
-    const d = api.chats.duplicate(a.id);
+    const d = await api.chats.duplicate(a.id);
     expect(d.title).toBe('Login redirect (copy)');
     expect(api.chats.exportMarkdown(a.id)).toContain('# Login redirect');
   });

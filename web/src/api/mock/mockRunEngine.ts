@@ -300,8 +300,9 @@ export class MockRunEngine {
     const s = this.states.get(runId);
     if (!s || s.phase === 'done' || s.phase === 'failed') return;
     s.gate = null;
-    this.emit(s, 'run.stopped', { reason: 'user' });
-    this.fail(s, 'stopped', 'You stopped the run.');
+    this.end(s);
+    this.emit(s, 'run.stopped', { reason: 'user', detail: 'You stopped the run.' });
+    this.say(s, 'You stopped the run.');
   }
 
   stopHealing(runId: string) {
@@ -535,12 +536,17 @@ export class MockRunEngine {
     this.save(s);
   }
 
-  private fail(s: EngineState, reason: 'stopped' | 'rejected' | 'rolled-back', message: string) {
+  /** The run is over without finishing (the caller emits the last event). */
+  private end(s: EngineState) {
     this.cancelTimer(s.runId);
     s.phase = 'failed';
     s.paused = false;
     s.pauseRequested = null;
     s.finishedAt = this.now();
+  }
+
+  private fail(s: EngineState, reason: 'rejected' | 'rolled-back', message: string) {
+    this.end(s);
     this.emit(s, 'run.failed', { reason, message });
     this.say(s, message);
     this.save(s);

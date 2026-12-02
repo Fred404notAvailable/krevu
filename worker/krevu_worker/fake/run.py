@@ -167,11 +167,9 @@ class FakeRun:
             self.wait(200)
             self.run_script()
         except Stopped:
-            self.emit("run.stopped", {"reason": "user"})
-            self.emit("run.failed", {"reason": "stopped", "message": "You stopped the run."})
+            self.emit("run.stopped", {"reason": "user", "detail": "You stopped the run."})
         except CapReached:
-            self.emit("run.stopped", {"reason": "cost_cap"})
-            self.emit("run.failed", {"reason": "stopped", "message": f"Stopped at your cost cap of ${S.money(self.cap)}."})
+            self.emit("run.stopped", {"reason": "cost_cap", "detail": f"Stopped at your cost cap of ${S.money(self.cap)}."})
         except Ended:
             pass
         except BaseException as e:   # noqa: BLE001 - reported, and the run must not hang

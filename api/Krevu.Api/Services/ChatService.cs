@@ -28,7 +28,7 @@ public sealed partial class ChatService(KrevuDb db, TimeProvider time)
     /// <summary>The list row, with the status word the mock gives (web/src/api/mock/mockChats.ts chatStatus).</summary>
     public async Task<List<ChatSummary>> ListAsync(CancellationToken ct = default)
     {
-        var chats = await db.Chats.AsNoTracking().ToListAsync(ct);
+        var chats = await db.Chats.AsNoTracking().Where(c => c.RemovedAt == null).ToListAsync(ct);
         var projects = await db.Projects.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
         var runs = await db.Runs.AsNoTracking().ToListAsync(ct);
         var list = new List<ChatSummary>();
@@ -80,6 +80,16 @@ public sealed partial class ChatService(KrevuDb db, TimeProvider time)
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>PATCH /api/chats/{id}. Renaming, pinning and archiving do not move the chat in the list (updatedAt stays).</summary>
+    public async Task PatchAsync(ChatRow row, ChatPatch p, CancellationToken ct = default)
+    {
+        if (p.Title is { } title) row.Title = title.Trim();
+        if (p.Pinned is { } pinned) row.Pinned = pinned;
+        if (p.Archived is { } archived) row.Archived = archived;
+        if (p.Removed is { } removed) row.RemovedAt = removed ? row.RemovedAt ?? Clock.Now(time) : null;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task TouchAsync(ChatRow row, CancellationToken ct = default)
     {
         var now = Clock.Now(time);
@@ -125,6 +135,7 @@ public sealed partial class ChatService(KrevuDb db, TimeProvider time)
             "run.finished" when p["stats"] is JsonObject st =>
                 $"Done. {st["filesChanged"]} files changed, {st["testsPassing"]} tests passing, ${st["cost"]!.GetValue<double>().ToString("0.00", CultureInfo.InvariantCulture)}.",
             "run.failed" => S("message"),
+            "run.stopped" => S("detail") ?? "You stopped the run.",
             "steer.received" => "Noted. The crew will use this from the next step.",
             _ => null,
         };

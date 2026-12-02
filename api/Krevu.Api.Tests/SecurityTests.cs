@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using Krevu.Contracts;
@@ -101,8 +101,14 @@ public class SecurityTests
         foreach (var cmd in f.Worker.Commands) Assert.DoesNotContain(Key, KrevuJson.Write(cmd));
         foreach (var file in Directory.EnumerateFiles(f.DataDir, "*", SearchOption.AllDirectories))
         {
-            using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            Assert.DoesNotContain(Key, await new StreamReader(s).ReadToEndAsync());
+            string text;
+            try
+            {
+                using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                text = await new StreamReader(s).ReadToEndAsync();
+            }
+            catch (FileNotFoundException) { continue; }   // SQLite removed its -wal/-shm file after it was listed
+            Assert.DoesNotContain(Key, text);
         }
 
         // Removing it leaves nothing behind.

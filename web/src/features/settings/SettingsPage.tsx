@@ -106,11 +106,12 @@ export function SettingsPage() {
             if (!key.trim()) return;
             const r = await api.settings.testModelKey(key);
             if (r.ok) { api.settings.addModelKey(provider, key.trim()); setKey(''); toast({ tone: 'pass', text: `${provider} key saved.`, detail: r.message }); }
+            else toast({ tone: 'fail', text: `${provider} key not saved.`, detail: r.message });
           }}>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="key-provider" className="font-mono text-[11px] uppercase text-mute">Provider</label>
               <select id="key-provider" value={provider} onChange={(e) => setProvider(e.target.value)} className="h-11 rounded-[10px] bg-graphite px-3 text-sm text-bone">
-                {['Anthropic', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
+                {['DeepSeek', 'Anthropic', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
               </select>
             </div>
             <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
@@ -146,10 +147,13 @@ export function SettingsPage() {
           {DEV.map((d) => (
             <Toggle key={d.key} id={`dev-${d.key}`} label={d.label} detail={d.detail} checked={s.dev[d.key]} onChange={(v) => api.settings.update({ dev: { [d.key]: v } })} />
           ))}
-          <div className="mt-4 border-t border-line pt-4">
-            <Button onClick={() => setConfirmReset(true)}>Reset demo data</Button>
-            <p className="m-0 mt-2 text-[13px] text-mute">Replaces every chat and run with five example chats (Needs you, Done, Failed, folder missing, a long chat).</p>
-          </div>
+          {/* Only the mock backend can replace its data with examples. */}
+          {api.settings.resetDemoData && (
+            <div className="mt-4 border-t border-line pt-4">
+              <Button onClick={() => setConfirmReset(true)}>Reset demo data</Button>
+              <p className="m-0 mt-2 text-[13px] text-mute">Replaces every chat and run with five example chats (Needs you, Done, Failed, folder missing, a long chat).</p>
+            </div>
+          )}
         </Section>
 
         <Section id="account" title="Account" intro="You are signed in on this machine.">
@@ -163,7 +167,7 @@ export function SettingsPage() {
         <div className="mt-5 flex justify-end gap-3">
           <Button onClick={() => setConfirmReset(false)}>Cancel</Button>
           <Button variant="primary" onClick={() => {
-            api.settings.resetDemoData();
+            api.settings.resetDemoData?.();
             const p = api.settings.get().projectId;
             if (p) useWorkspace.getState().setChat(p, null);
             setConfirmReset(false);

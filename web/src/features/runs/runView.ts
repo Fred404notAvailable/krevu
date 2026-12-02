@@ -346,7 +346,13 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       act({ kind: 'tool', agent: 'devops', text: `Committed ${e.payload.sha} to ${e.payload.branch}`, tool: 'git commit' });
       break;
     case 'run.stopped':
+      // The run's last event (runs stored before Phase 3 also have a run.failed after it).
       n.stopped = e.payload.reason;
+      n.status = 'failed';
+      n.failure = { reason: 'stopped', message: e.payload.detail ?? (e.payload.reason === 'cost_cap' ? 'Stopped at your cost cap.' : 'You stopped the run.') };
+      n.gate = null;
+      n.doing = n.failure.message;
+      for (const a of AGENT_IDS) if (n.nodes[a] === 'running' || n.nodes[a] === 'gate') node(a, 'waiting');
       break;
     case 'cost.updated':
       n.cost = e.payload.cost;

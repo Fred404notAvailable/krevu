@@ -230,14 +230,8 @@
   {
     "type": "run.stopped",
     "payload": {
-      "reason": "user"
-    }
-  },
-  {
-    "type": "run.failed",
-    "payload": {
-      "reason": "stopped",
-      "message": "You stopped the run."
+      "reason": "user",
+      "detail": "You stopped the run."
     }
   }
 ]

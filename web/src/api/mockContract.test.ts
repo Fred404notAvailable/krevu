@@ -83,9 +83,9 @@ describe('the mock backend speaks the contract', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   async function start() {
-    const project = api.projects.addDemo();
+    const project = await api.projects.addDemo();
     api.settings.update({ projectId: project.id, setupComplete: true });
-    const chat = api.chats.create({ projectId: project.id, prompt: 'Build a REST API with auth' });
+    const chat = await api.chats.create({ projectId: project.id, prompt: 'Build a REST API with auth' });
     const r = await api.runs.start({ chatId: chat.id, prompt: 'Build a REST API with auth' });
     if (!r.ok) throw new Error(r.reason);
     return r.runId;

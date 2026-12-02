@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
-    ChatService chats, ProjectService projects, TimeProvider time, ILogger<RunService> log)
+    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -28,6 +28,9 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
         if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
         if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
+        // The real model needs a stored key; the scripted model needs none.
+        if (options.ModelMode == "deepseek" && await settings.ModelKeyForAsync(options.Model.Provider, ct) is null)
+            return (Blocked(StartBlock.NoKey), null);
 
         var s = await settings.GetAsync(ct);
         var run = new RunRow
@@ -86,8 +89,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (!await worker.SendAsync(cmd, ct))
         {
             // No worker to stop it: the API ends the run itself, as the worker would have.
-            await hub.AppendAsync(hub.Make("run.stopped", runId, new JsonObject { ["reason"] = "user" }), ct);
-            await FailAsync(runId, "stopped", "You stopped the run.", ct);
+            await hub.AppendAsync(hub.Make("run.stopped", runId, new JsonObject { ["reason"] = "user", ["detail"] = "You stopped the run." }), ct);
         }
         return Results.NoContent();
     }

@@ -247,8 +247,8 @@ function Banners({ chat }: { chat: ChatSummary }) {
         <Card tone="signal" title="This chat is long." testId="long-chat">
           <p className="m-0">{chat.messages.length} messages. Summarise it to keep the crew focused.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => api.chats.summarize(chat.id, 'continue')}>Summarise and continue</Button>
-            <Button size="sm" variant="ghost" onClick={() => { const c = api.chats.summarize(chat.id, 'new'); ws.setChat(chat.projectId, c.id); }}>New chat with the summary</Button>
+            <Button size="sm" onClick={() => void api.chats.summarize(chat.id, 'continue')}>Summarise and continue</Button>
+            <Button size="sm" variant="ghost" onClick={() => { void api.chats.summarize(chat.id, 'new').then((c) => ws.setChat(chat.projectId, c.id)); }}>New chat with the summary</Button>
           </div>
         </Card>
       )}

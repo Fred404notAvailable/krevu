@@ -88,7 +88,7 @@ export type GateKind = 'plan' | 'write' | 'review';
  */
 export type AgentId = 'prompt_optimizer' | 'architect' | 'developer' | 'security' | 'qa' | 'review' | 'devops';
 /**
- * Why a run ended without finishing. interrupted: the API restarted while it was in progress.
+ * Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.
  */
 export type RunFailReason = 'stopped' | 'rejected' | 'rolled-back' | 'interrupted';
 /**
@@ -239,6 +239,15 @@ export interface ChatSummary {
 export interface CreateChatRequest {
   projectId: Id;
   prompt: string;
+}
+/**
+ * PATCH /api/chats/{id}: only the fields to change. removed: true hides the chat from every list (it can be restored with removed: false).
+ */
+export interface ChatPatch {
+  title?: string;
+  pinned?: boolean;
+  archived?: boolean;
+  removed?: boolean;
 }
 export interface AppendMessageRequest {
   role: ChatRole;
@@ -816,10 +825,13 @@ export interface RunStoppedEvent {
   payload: RunStoppedPayload;
 }
 /**
- * The run was stopped: by the person, or at the cost cap.
+ * The run was stopped: by the person, or at the cost cap. This is the run's last event; no run.failed follows (since Phase 3).
  */
 export interface RunStoppedPayload {
   reason: 'user' | 'cost_cap';
+  /**
+   * What the chat and the run panel say, e.g. "You stopped the run." or "Stopped at your cost cap of $2.00."
+   */
   detail?: string;
 }
 /**
@@ -865,6 +877,20 @@ export interface Approvals {
 export interface StoreModelKeyRequest {
   provider: string;
   key: string;
+}
+/**
+ * POST /api/secrets/model-key/test: test the key typed in (key), or the stored one when key is left out. With the scripted model nothing is called.
+ */
+export interface TestModelKeyRequest {
+  key?: string;
+}
+/**
+ * called: whether a real call to the model was made (one tiny call). The message never contains the key.
+ */
+export interface TestModelKeyResult {
+  ok: boolean;
+  called: boolean;
+  message: string;
 }
 export interface ChatMessage {
   id: Id;

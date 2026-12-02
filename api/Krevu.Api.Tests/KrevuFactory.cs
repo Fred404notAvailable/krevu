@@ -23,9 +23,14 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     /// <summary>With record: true, commands to the worker go to <see cref="Worker"/> instead of a process.</summary>
     public RecordingWorker Worker { get; } = new();
 
+    private readonly Action<IServiceCollection>? _services;
+
     /// <param name="kestrel">Serve on a real 127.0.0.1 port (not the in-memory test server), so a worker process can call back.</param>
-    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null, bool record = false, bool kestrel = false)
+    /// <param name="services">Extra service changes (a fake model provider, for example).</param>
+    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null, bool record = false, bool kestrel = false,
+        Action<IServiceCollection>? services = null)
     {
+        _services = services;
         if (kestrel) UseKestrel();
         _record = record;
         _ownsDataDir = dataDir is null;
@@ -53,6 +58,7 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
             s.AddSingleton<ISecretStore>(Secrets);
             s.RemoveAll<ILogSink>();
             s.AddSingleton<ILogSink>(Logs);
+            _services?.Invoke(s);
             if (_record)
             {
                 s.RemoveAll<Krevu.Api.Services.IWorkerCommands>();

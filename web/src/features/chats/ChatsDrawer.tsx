@@ -60,7 +60,7 @@ function Row({ chat }: { chat: ChatSummary }) {
         items={[
           { key: 'rename', label: 'Rename', onSelect: () => { setTitle(chat.title); setRenaming(true); } },
           { key: 'pin', label: chat.pinned ? 'Unpin' : 'Pin to top', onSelect: () => api.chats.pin(chat.id, !chat.pinned) },
-          { key: 'dup', label: 'Duplicate as new chat', onSelect: () => { const d = api.chats.duplicate(chat.id); toast({ tone: 'pass', text: `Created "${d.title}".` }); } },
+          { key: 'dup', label: 'Duplicate as new chat', onSelect: () => { void api.chats.duplicate(chat.id).then((d) => toast({ tone: 'pass', text: `Created "${d.title}".` })); } },
           { key: 'export', label: 'Export as Markdown', onSelect: () => download(`krevu-chat-${slug(chat.title)}.md`, api.chats.exportMarkdown(chat.id)) },
           { key: 'archive', label: chat.archived ? 'Unarchive' : 'Archive', onSelect: () => api.chats.archive(chat.id, !chat.archived) },
           { key: 'delete', label: 'Delete', onSelect: remove },

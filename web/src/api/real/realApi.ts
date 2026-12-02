@@ -6,9 +6,8 @@
  * settings, projects, chats and runs, filled from the API at start and refreshed
  * as events arrive. Sign-in stays in the browser (the mock's auth).
  *
- * Three writes return their result synchronously in the interface (chats.create,
- * projects.add, projects.addDemo). They use a synchronous same-origin request until
- * the interface becomes async (PHASE-2-RESULT.md, decisions).
+ * Writes that create something (chats.create, projects.add, projects.addDemo) are
+ * async and wait for the API's answer.
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
@@ -34,8 +33,6 @@ export interface RealApiOptions {
   fetch?: typeof fetch;
   /** WebSocket factory (tests). */
   socket?: (url: string) => SocketLike;
-  /** Synchronous request (tests). */
-  syncRequest?: (method: string, url: string, body?: unknown) => unknown;
   store?: KeyValueStore;
   authDelayMs?: number;
 }
@@ -53,20 +50,9 @@ export function chatStatus(run: RunSummary | undefined): ChatStatus {
   }
 }
 
-function syncXhr(method: string, url: string, body?: unknown): unknown {
-  const x = new XMLHttpRequest();
-  x.open(method, url, false);
-  x.setRequestHeader('Content-Type', 'application/json');
-  x.send(body === undefined ? null : JSON.stringify(body));
-  const parsed = x.responseText ? JSON.parse(x.responseText) : null;
-  if (x.status >= 400) throw new ApiRequestError(x.status, parsed);
-  return parsed;
-}
-
 export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { close(): void }> {
   const base = opts.base ?? '';
   const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  const sync = opts.syncRequest ?? syncXhr;
   const store = opts.store ?? localStore();
 
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -124,9 +110,17 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     const list = await call<C.ChatList>('GET', '/api/chats');
     await Promise.all(list.chats.map(async (s) => {
       const have = chats.get(s.id);
-      if (have && have.updatedAt === ms(s.updatedAt) && have.runIds.length === s.runIds.length) return;
+      if (have && have.updatedAt === ms(s.updatedAt) && have.runIds.length === s.runIds.length) {
+        // Housekeeping (rename, pin, archive) does not move updatedAt: take it from the list.
+        if (have.title !== s.title || have.pinned !== s.pinned || have.archived !== s.archived)
+          chats.set(s.id, { ...have, title: s.title, pinned: s.pinned, archived: s.archived });
+        return;
+      }
       chats.set(s.id, toChat(await call<C.Chat>('GET', `/api/chats/${s.id}`)));
     }));
+    // Removed elsewhere: gone from the list.
+    const listed = new Set(list.chats.map((s) => s.id));
+    for (const id of chats.keys()) if (!listed.has(id) && !hidden.has(id)) chats.delete(id);
     chatsChanged.emit();
   }
 
@@ -216,15 +210,16 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       settingsChanged.emit();
       quietly(call('DELETE', `/api/secrets/model-key/${id}`).then(loadSettings));
     },
+    // The API makes one tiny real call when the real model is in use, and says so; the
+    // typed key is tested, else the stored one.
     async testModelKey(key) {
-      return key.trim() ? { ok: true, message: 'Saved. Keys are not checked with the provider yet.' } : { ok: false, message: 'Enter a key first.' };
+      const r = await call<C.TestModelKeyResult>('POST', '/api/secrets/model-key/test', key.trim() ? { key: key.trim() } : {});
+      return { ok: r.ok, message: r.message };
     },
     async checkDocker() {
       return { running: !dev.dockerDown };
     },
-    resetDemoData() {
-      console.warn('[krevu api] Reset demo data is not available with the real backend.');
-    },
+    // No resetDemoData: the screens hide "Reset demo data" with the real API.
     subscribe: (cb) => settingsChanged.on(cb),
   };
 
@@ -233,18 +228,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const projectsApi: ProjectsApi = {
     list: () => [...projects.values()],
     get: (id) => projects.get(id),
-    add(folder) {
-      const p = sync('POST', base + '/api/projects', { folder }) as Project;
-      projects.set(p.id, p);
-      projectsChanged.emit();
-      return p;
-    },
-    addDemo() {
-      const p = sync('POST', base + '/api/projects/demo') as Project;
-      projects.set(p.id, p);
-      projectsChanged.emit();
-      return p;
-    },
+    add: async (folder) => keepProject(await call<Project>('POST', '/api/projects', { folder })),
+    addDemo: async () => keepProject(await call<Project>('POST', '/api/projects/demo')),
     locate(id, folder) {
       const p = projects.get(id);
       if (p) { projects.set(id, { ...p, folder: folder.trim(), folderExists: true }); projectsChanged.emit(); }
@@ -271,6 +256,11 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     },
     subscribe: (cb) => projectsChanged.on(cb),
   };
+  function keepProject(p: Project): Project {
+    projects.set(p.id, p);
+    projectsChanged.emit();
+    return p;
+  }
   const EMPTY_FILES: ProjectFile[] = [];
   const merged = new WeakMap<ProjectFile[], { edits: number; out: ProjectFile[] }>();
   function mergeEdits(list: ProjectFile[], edits: Map<string, string>): ProjectFile[] {
@@ -314,11 +304,18 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     const c = chats.get(id);
     if (c) { chats.set(id, { ...c, ...change }); chatsChanged.emit(); }
   };
-  const createChat = (projectId: string, prompt: string): Chat => {
-    const c = toChat(sync('POST', base + '/api/chats', { projectId, prompt }) as C.Chat);
+  const createChat = async (projectId: string, prompt: string): Promise<Chat> => {
+    const c = toChat(await call<C.Chat>('POST', '/api/chats', { projectId, prompt }));
     chats.set(c.id, c);
     chatsChanged.emit();
     return c;
+  };
+  /** Shown at once; stored with PATCH /api/chats/{id}, whose answer replaces it. */
+  const patchChat = (id: string, change: Partial<Chat>, body: C.ChatPatch) => {
+    local(id, change);
+    quietly(call<C.Chat>('PATCH', `/api/chats/${id}`, body).then((r) => {
+      if (!hidden.has(id)) { chats.set(id, toChat(r)); chatsChanged.emit(); }
+    }));
   };
 
   const chatsApi: ChatsApi = {
@@ -331,13 +328,12 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (c) local(id, { messages: [...c.messages, { ...msg, id: `local_${Date.now()}`, at: Date.now() }], updatedAt: Date.now() });
       quietly(call<C.Chat>('POST', `/api/chats/${id}/messages`, msg).then((r) => { chats.set(id, toChat(r)); chatsChanged.emit(); }));
     },
-    // Not stored by the API in Phase 2: kept in this tab.
-    rename: (id, title) => { if (title.trim()) local(id, { title: title.trim() }); },
-    pin: (id, pinned) => local(id, { pinned }),
-    archive: (id, archived) => local(id, { archived }),
-    remove: (id) => { hidden.add(id); chatsChanged.emit(); },
-    restore: (id) => { hidden.delete(id); chatsChanged.emit(); },
-    duplicate(id) {
+    rename: (id, title) => { if (title.trim()) patchChat(id, { title: title.trim() }, { title: title.trim() }); },
+    pin: (id, pinned) => patchChat(id, { pinned }, { pinned }),
+    archive: (id, archived) => patchChat(id, { archived }, { archived }),
+    remove: (id) => { hidden.add(id); patchChat(id, {}, { removed: true }); },
+    restore: (id) => { hidden.delete(id); patchChat(id, {}, { removed: false }); },
+    async duplicate(id) {
       const c = chats.get(id);
       if (!c) throw new Error('No such chat');
       return createChat(c.projectId, c.messages[0]?.text ?? c.title);
@@ -350,7 +346,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       for (const m of c.messages) lines.push(`**${m.role === 'user' ? 'You' : m.role === 'crew' ? 'Crew' : 'Krevu'}** · ${new Date(m.at).toISOString()}`, '', m.text, '');
       return lines.join('\n');
     },
-    summarize(id, mode) {
+    async summarize(id, mode) {
       const c = chats.get(id);
       if (!c) throw new Error('No such chat');
       return mode === 'continue' ? c : createChat(c.projectId, `Continue from "${c.title}".`);

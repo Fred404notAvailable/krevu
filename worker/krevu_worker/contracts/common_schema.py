@@ -122,6 +122,6 @@ class RunFailReason(
     root: Annotated[
         Literal['stopped', 'rejected', 'rolled-back', 'interrupted'],
         Field(
-            description='Why a run ended without finishing. interrupted: the API restarted while it was in progress.'
+            description='Why a run ended without finishing. interrupted: the API restarted while it was in progress. stopped: only in runs stored before Phase 3; a stopped run now ends with run.stopped alone.'
         ),
     ]

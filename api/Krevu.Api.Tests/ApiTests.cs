@@ -288,7 +288,7 @@ public class ApiTests
         var run = await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"));
         Assert.Equal(RunPhase.Failed, run.Phase);
         var events = await TestApi.Read<EventList>(await c.GetAsync($"/api/runs/{runId}/events"));
-        Assert.Equal(["run.started", "run.stopped", "run.failed"], events.Events.Select(e => TypeOf(e.Event)));
+        Assert.Equal(["run.started", "run.stopped"], events.Events.Select(e => TypeOf(e.Event)));
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/api/runs/{runId}/stop", null)).StatusCode);
     }
 

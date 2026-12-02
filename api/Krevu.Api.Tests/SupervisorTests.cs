@@ -50,15 +50,26 @@ public class SupervisorTests
     [Fact]
     public async Task TheWorkerEndsWithTheApi()
     {
-        int pid;
-        using (var f = WithStandIn())
+        Process worker;
+        var f = WithStandIn();
+        try
         {
             f.CreateClient();
             var link = f.Service<WorkerLink>();
-            await WaitFor(() => link.State == WorkerState.Running, "the worker");
-            pid = link.ProcessId!.Value;
+            await Wait.Until(() => link.State == WorkerState.Running && link.ProcessId is not null, "the worker to be ready", f);
+            // Hold the process itself, so its exit is observed even if the ID is reused.
+            worker = Process.GetProcessById(link.ProcessId!.Value);
         }
-        await WaitFor(() => !IsRunning(pid), "the worker to end", 10);
+        catch
+        {
+            f.Dispose();
+            throw;
+        }
+        f.Dispose();   // stops the API
+        using var exited = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try { await worker.WaitForExitAsync(exited.Token); }
+        catch (OperationCanceledException) { Assert.Fail($"The worker (pid {worker.Id}) still runs 60 s after the API stopped.{Environment.NewLine}{Wait.WorkerOutput(f)}"); }
+        Assert.True(worker.HasExited);
     }
 
     [Fact]
@@ -79,9 +90,4 @@ public class SupervisorTests
         Assert.DoesNotContain(f.Logs.Lines, l => l.Contains(first) || l.Contains(link.Token!));
     }
 
-    private static bool IsRunning(int pid)
-    {
-        try { return !Process.GetProcessById(pid).HasExited; }
-        catch (ArgumentException) { return false; }
-    }
 }

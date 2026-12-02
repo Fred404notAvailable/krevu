@@ -239,9 +239,19 @@ public sealed class WorkerSupervisor(
         if (_process is { } p) Kill(p);
     }
 
+    /// <summary>
+    /// End the worker and its children. Killing a tree races with processes in it that exit on their
+    /// own (Windows answers "the handle is invalid"); that must not stop the API from shutting down.
+    /// Whatever is left is ended by the job object when the API exits.
+    /// </summary>
     private static void Kill(Process p)
     {
-        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        try { if (!p.HasExited) p.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { }   // already gone
+        catch (Exception e) when (e is AggregateException or System.ComponentModel.Win32Exception)
+        {
+            try { if (!p.HasExited) p.Kill(); } catch (Exception) { }
+        }
     }
 
     public override async Task StopAsync(CancellationToken ct)

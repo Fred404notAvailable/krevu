@@ -1,0 +1,103 @@
+/**
+ * The key end-to-end tests again, against the real API and the Python fake worker
+ * (playwright.real.config.ts). The tests share one API, so each one starts its own chat.
+ */
+import type { Page } from '@playwright/test';
+import { approvePlan, expect, gate, signedIn, startExample, test } from '../e2e/helpers';
+
+const home = (page: Page) => page.getByRole('heading', { name: 'What should the crew build?' });
+
+/** Signed in, and setup done once for the shared API. */
+async function ready(page: Page) {
+  await signedIn(page);
+  await page.goto('/');
+  // The app loads from the API first, then shows setup or the Workspace.
+  const setup = page.getByRole('heading', { name: 'Set up Krevu' });
+  await expect(setup.or(home(page))).toBeVisible();
+  if (await setup.isVisible()) {
+    await page.locator('#model-key').fill('sk-test-local-0000');
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await page.getByRole('button', { name: 'Use demo project' }).click();
+    await expect(page.getByText('Docker is running.')).toBeVisible();
+    await page.getByRole('button', { name: 'Finish setup' }).click();
+  }
+  await expect(home(page)).toBeVisible();
+}
+
+async function startPrompt(page: Page, prompt: string) {
+  await page.locator('#first-prompt').fill(prompt);
+  await page.keyboard.press('Enter');
+  await expect(gate(page)).toContainText('Approve the plan?');
+}
+
+test('1. setup goes through the API and a run plays the whole story', async ({ page }) => {
+  await ready(page);
+  // What setup saved is on the server: a new tab (no local state but the session) sees it.
+  const api = await page.request.get('/api/settings');
+  const settings = await api.json();
+  expect(settings.setupComplete).toBe(true);
+  expect(settings.modelKeys).toHaveLength(1);
+  expect(JSON.stringify(settings)).not.toContain('sk-test-local-0000');
+
+  await startExample(page);
+  await expect(page.getByRole('tabpanel')).toContainText('Plan: Build a REST API with auth');
+  await approvePlan(page);
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', /running|done/);
+  await expect(page.getByTestId('heal-card')).toContainText('users.delete expected 404', { timeout: 30_000 });
+  await expect(gate(page)).toContainText('Approve the changes?', { timeout: 30_000 });
+  await expect(page.locator('[data-step="qa"]')).toHaveAttribute('data-state', 'done');
+  await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
+  const done = page.getByTestId('finished-card');
+  await expect(done).toContainText('Done');
+  await expect(done).toContainText('5 of 5');
+  await expect(page.getByTestId('status-chip')).toContainText('Done');
+});
+
+test('2. reject with a reason: the plan is revised once and the gate re-opens', async ({ page }) => {
+  await ready(page);
+  await startPrompt(page, 'Build a REST API with auth (reject test)');
+  await gate(page).getByRole('button', { name: /^Reject/ }).click();
+  await page.locator('#reject-reason').fill('Use sessions instead of JWT');
+  await page.getByRole('button', { name: 'Send reason' }).click();
+  await expect(gate(page)).toContainText('Approve the revised plan?');
+  await expect(page.getByRole('tabpanel')).toContainText('Version 2');
+  await expect(page.getByRole('tabpanel')).toContainText('Use sessions instead of JWT');
+});
+
+test('3. reload mid-run: the chat opens with its state and the stream carries on', async ({ page }) => {
+  await ready(page);
+  const prompt = 'Build a REST API with auth (reload test)';
+  await startPrompt(page, prompt);
+  await approvePlan(page);
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
+  await page.reload();
+  await page.goto('/chats');
+  const row = page.getByTestId('chat-row').filter({ hasText: prompt }).first();
+  await expect(row).toContainText(/Running|Needs you/);
+  await row.getByRole('button', { name: new RegExp(`^${prompt.replace(/[()]/g, '\\$&')}`) }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('[data-step="architect"]')).toHaveAttribute('data-state', 'done');
+  await expect(gate(page)).toContainText('Approve the changes?', { timeout: 60_000 });
+  await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
+  await expect(page.getByTestId('finished-card')).toBeVisible();
+
+  // Every event arrived once and in order: the page's run matches the API's.
+  const runs = await (await page.request.get('/api/runs')).json();
+  const run = runs.runs.find((r: { prompt?: string }) => r.prompt === prompt) ?? runs.runs[0];
+  const events = (await (await page.request.get(`/api/runs/${run.id}/events`)).json()).events as { seq: number }[];
+  expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
+  // The page shows each step once: nothing was repeated across the reload.
+  await page.getByRole('region', { name: 'Activity' }).getByRole('button', { name: /^Activity/ }).click();
+  const activity = page.getByRole('list', { name: 'Activity' });
+  await expect(activity.getByText('Plan approved. The crew is building.')).toHaveCount(1);
+  await expect(activity.getByText('Changes ready for your review')).toHaveCount(1);
+});
+
+test('4. stop: the run ends and the chat says so', async ({ page }) => {
+  await ready(page);
+  await startPrompt(page, 'Build a REST API with auth (stop test)');
+  await approvePlan(page);
+  await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByTestId('status-chip')).toContainText(/Stopped|Failed/, { timeout: 30_000 });
+});

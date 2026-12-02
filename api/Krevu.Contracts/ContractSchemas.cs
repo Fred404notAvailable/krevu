@@ -59,11 +59,25 @@ public static class ContractSchemas
         return locations;
     }
 
-    private static JsonSchema For(Type type) => ByName.GetOrAdd(type.Name, name =>
-        Locations.TryGetValue(name, out var location)
-            ? JsonSchema.FromText(JsonSerializer.Serialize(new Dictionary<string, string> { ["$ref"] = location }), Build,
-                new Uri($"https://krevu.local/contracts/check/{name}"))
-            : throw new InvalidOperationException($"No schema definition named {name}."));
+    /// <summary>
+    /// Building a schema writes to the shared registry, which is not thread-safe, so one
+    /// build at a time. A built schema is only read after that, by any number of threads.
+    /// </summary>
+    private static readonly object BuildLock = new();
+
+    private static JsonSchema For(Type type)
+    {
+        if (ByName.TryGetValue(type.Name, out var built)) return built;
+        lock (BuildLock)
+        {
+            if (ByName.TryGetValue(type.Name, out built)) return built;
+            if (!Locations.TryGetValue(type.Name, out var location)) throw new InvalidOperationException($"No schema definition named {type.Name}.");
+            built = JsonSchema.FromText(JsonSerializer.Serialize(new Dictionary<string, string> { ["$ref"] = location }), Build,
+                new Uri($"https://krevu.local/contracts/check/{type.Name}"));
+            ByName[type.Name] = built;
+            return built;
+        }
+    }
 
     /// <summary>The problems with this JSON as a <paramref name="type"/>, each with its path; empty when it follows the schema.</summary>
     public static IReadOnlyList<string> Problems(Type type, JsonElement json)

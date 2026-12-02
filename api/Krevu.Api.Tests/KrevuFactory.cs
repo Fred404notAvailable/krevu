@@ -23,8 +23,10 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     /// <summary>With record: true, commands to the worker go to <see cref="Worker"/> instead of a process.</summary>
     public RecordingWorker Worker { get; } = new();
 
-    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null, bool record = false)
+    /// <param name="kestrel">Serve on a real 127.0.0.1 port (not the in-memory test server), so a worker process can call back.</param>
+    public KrevuFactory(Dictionary<string, string?>? settings = null, string? dataDir = null, bool record = false, bool kestrel = false)
     {
+        if (kestrel) UseKestrel();
         _record = record;
         _ownsDataDir = dataDir is null;
         DataDir = dataDir ?? Path.Combine(Path.GetTempPath(), "krevu-test-" + Guid.NewGuid().ToString("N")[..12]);

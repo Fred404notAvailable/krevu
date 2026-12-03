@@ -10,7 +10,9 @@
 # (python -m venv worker\.venv, then worker\requirements-dev.txt); the .NET 10
 # SDK; Node with web/ dependencies installed (npm ci); Chrome (Playwright uses
 # channel 'chrome'); and the vault data folder (vault.data_dir, default
-# D:\krevu-vault).
+# D:\krevu-vault). Docker Desktop for the sandbox tests; without it they skip,
+# and the run says so. To leave them out on purpose:
+#   dotnet test api\Krevu.slnx --filter Category!=Docker
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -41,6 +43,16 @@ function Invoke-Step {
 
 $venv = Join-Path $root 'worker\.venv\Scripts\python.exe'
 
+# Tests that need Docker (the sandbox) carry Category=Docker in C# and skip themselves when Docker is
+# not running; the real-API Playwright tests skip too. Say up front which way this run goes.
+& docker.exe version --format '{{.Server.Version}}' *> $null
+$dockerUp = ($LASTEXITCODE -eq 0)
+if ($dockerUp) {
+    Write-Host "Docker is running: the Docker tests run (C# Category=Docker, Playwright on the real API)." -ForegroundColor Cyan
+} else {
+    Write-Host "Docker is NOT running: the Docker tests skip (C# Category=Docker, Playwright on the real API)." -ForegroundColor Yellow
+}
+
 Invoke-Step 'Encoding check'       '.'           $venv    @('scripts/check-encoding.py')
 Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
@@ -56,5 +68,6 @@ Invoke-Step 'Playwright (real API)' 'web'        'npx.cmd' @('playwright', 'test
 $total = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 Write-Host ""
 Write-Host "ALL PASSED in $total s" -ForegroundColor Green
+if ($dockerUp) { Write-Host "  Docker tests: ran" } else { Write-Host "  Docker tests: SKIPPED (Docker was not running)" -ForegroundColor Yellow }
 foreach ($r in $results) { Write-Host "  passed: $r" }
 exit 0

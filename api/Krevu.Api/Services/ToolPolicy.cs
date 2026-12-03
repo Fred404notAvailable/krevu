@@ -17,12 +17,14 @@ public readonly record struct PathCheck(bool Inside, string Reason, string? Full
 public enum ToolDecision { Allowed, Denied, NeedsApproval }
 
 /// <summary>
-/// Decides every tool request, runs the allowed ones and audits all of them (docs/vault-access.md).
-/// Phase 3 has only read-only tools: fs.list and fs.read inside the workspace (through PathGuard),
-/// vault.search_skills and vault.read_skill. Anything that touches a path outside is denied, and so
-/// is every other tool, whatever a model or a file asks for: nothing is ever written or run.
+/// Decides every tool request, runs the allowed ones and audits all of them (docs/tool-policy.md).
+/// Read-only tools: fs.list and fs.read inside the workspace (through PathGuard; the sandbox's copy
+/// once the run has one), vault.search_skills and vault.read_skill. Write and run tools (WorkTools):
+/// fs.write, fs.patch and fs.delete for the calling task's files only, shell.run, check.run,
+/// deps.install and test.run, all in the run's sandbox, never on the project folder or the host.
+/// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
-public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools)
+public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work)
 {
     /// <summary>The tools Phase 3 runs.</summary>
     public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "fs.list", "fs.read", "vault.search_skills", "vault.read_skill" };
@@ -41,7 +43,15 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools)
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
         }
         if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
-        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. Agents have read-only tools only: {string.Join(", ", ReadOnly)}.");
+        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names))}.");
+    }
+
+    /// <summary>Decide any request: the read-only rules, then the write and run rules for the run.</summary>
+    public (ToolDecision Decision, string Reason) Decide(ToolRequest req, string workspace, RunWork? run)
+    {
+        if (!WorkTools.Names.Contains(req.Tool)) return Decide(req.Tool, req.Arguments, workspace);
+        // Write and run tools name sandbox paths (relative, checked by SandboxPath and inside the container).
+        return WorkTools.Decide(req.Tool, req.Arguments, run!, req.Subagent is { } s ? Wire.Enum(s) : null);
     }
 
     private static IEnumerable<string> PathsIn(JsonObject args)
@@ -90,7 +100,8 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools)
     /// <summary>Decide, run (when allowed), audit, and answer one request.</summary>
     public async Task<ToolResponse> HandleAsync(ToolRequest req, string workspace, KrevuDb db, TimeProvider time, CancellationToken ct)
     {
-        var (decision, reason) = Decide(req.Tool, req.Arguments, workspace);
+        var run = WorkTools.Names.Contains(req.Tool) ? await RunWork.LoadAsync(db, req.RunId, workspace, ct) : null;
+        var (decision, reason) = Decide(req, workspace, run);
         var now = Clock.Now(time);
         db.ToolAudit.Add(new ToolAuditRow
         {
@@ -103,7 +114,9 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools)
         switch (decision)
         {
             case ToolDecision.Allowed:
-                var outcome = Run(req.Tool, req.Arguments, workspace);
+                var outcome = run is not null
+                    ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)
+                    : await work.ReadAsync(req.Tool, req.Arguments, req.RunId, ct) ?? Run(req.Tool, req.Arguments, workspace);
                 answer = outcome.Result is { } result
                     ? new ToolResult { ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId, Result = result }
                     : new ToolError

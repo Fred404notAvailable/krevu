@@ -195,15 +195,16 @@ public sealed class ToolGateTests : IDisposable
     // ---------------- no writes, ever; everything audited ----------------
 
     [Theory]
-    [InlineData("fs.write", """{"path":"evil.txt","content":"x"}""")]
-    [InlineData("write_file", """{"path":"evil.txt","content":"x"}""")]
-    [InlineData("run_command", """{"command":"rm -rf /"}""")]
-    [InlineData("fs.delete", """{"path":"package.json"}""")]
-    public async Task NoWriteToolIsAccepted(string tool, string args)
+    [InlineData("fs.write", """{"path":"evil.txt","content":"x","taskId":"db"}""", "before you approve the plan")]
+    [InlineData("write_file", """{"path":"evil.txt","content":"x"}""", "not a Krevu tool")]
+    [InlineData("run_command", """{"command":"rm -rf /"}""", "not a Krevu tool")]
+    [InlineData("fs.delete", """{"path":"package.json","taskId":"db"}""", "before you approve the plan")]
+    [InlineData("shell.run", """{"command":"echo hi"}""", "before you approve the plan")]
+    public async Task NoWriteToolIsAcceptedBeforeGate1(string tool, string args, string why)
     {
         var g = await Start();
         using var _ = g.F;
-        Denied(await Ask(g, tool, JsonNode.Parse(args)!.AsObject()), "read-only tools only");
+        Denied(await Ask(g, tool, JsonNode.Parse(args)!.AsObject()), why);
         Assert.False(File.Exists(Path.Combine(g.Workspace, "evil.txt")));
         Assert.True(File.Exists(Path.Combine(g.Workspace, "package.json")));
         // No gate was opened for it either: nobody can approve a write in Phase 3.

@@ -11,7 +11,9 @@ namespace Krevu.Api.Tests;
 public sealed class ToolPolicyUnitTests : IDisposable
 {
     private readonly string _workspace = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "krevu-policy-" + Guid.NewGuid().ToString("N")[..8])).FullName;
-    private readonly ToolPolicy _policy = new(new PathGuard([]), new ReadOnlyTools(VaultSettings.Load("none.yaml", Path.GetTempPath())));
+    private readonly ToolPolicy _policy = new(new PathGuard([]), new ReadOnlyTools(VaultSettings.Load("none.yaml", Path.GetTempPath())),
+        new WorkTools(new Krevu.Api.Sandbox.SandboxService(new Krevu.Api.Sandbox.SandboxOptions { Dir = ".", Instance = "unit" },
+            new Krevu.Api.Sandbox.DockerCli(), new PathGuard([]), Microsoft.Extensions.Logging.Abstractions.NullLogger<Krevu.Api.Sandbox.SandboxService>.Instance)));
 
     public void Dispose() { try { Directory.Delete(_workspace, true); } catch (IOException) { } }
 

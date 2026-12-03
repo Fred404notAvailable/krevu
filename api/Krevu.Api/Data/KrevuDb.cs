@@ -53,6 +53,11 @@ public sealed class RunRow
     public string? ResumePhase { get; set; }
     /// <summary>Interrupted by a restart: recover_run is sent when the worker is ready.</summary>
     public bool RecoverPending { get; set; }
+    /// <summary>
+    /// The workspace files the last failed test.run pointed at (a JSON array), null after a pass.
+    /// A heal attempt (task fix-n) may write these as well as the plan's files (docs/tool-policy.md).
+    /// </summary>
+    public string? FailingFilesJson { get; set; }
 }
 
 /// <summary>Append-only: rows are never changed or removed (SaveChanges refuses, and so do SQLite triggers).</summary>

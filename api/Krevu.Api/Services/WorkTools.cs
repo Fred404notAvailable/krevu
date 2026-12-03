@@ -1,0 +1,253 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Krevu.Api.Data;
+using Krevu.Api.Http;
+using Krevu.Api.Sandbox;
+using Krevu.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Krevu.Api.Services;
+
+/// <summary>What the tool gate knows about a run when it decides a write or a command (docs/tool-policy.md).</summary>
+public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApproved, Plan? Plan, IReadOnlyList<string> FailingFiles)
+{
+    /// <summary>The approved plan (the last one proposed), whether Gate 1 was approved, and the files the last failed test run named.</summary>
+    public static async Task<RunWork> LoadAsync(KrevuDb db, string runId, string projectFolder, CancellationToken ct)
+    {
+        var approved = await db.Gates.AsNoTracking().AnyAsync(g => g.RunId == runId && g.Kind == "plan" && (g.Decision == "approve" || g.Decision == "edit"), ct);
+        var planJson = await db.Events.AsNoTracking().Where(e => e.RunId == runId && e.Type == "plan.proposed").OrderByDescending(e => e.Seq).Select(e => e.Json).FirstOrDefaultAsync(ct);
+        Plan? plan = null;
+        if (planJson is not null && JsonNode.Parse(planJson)?["payload"]?["plan"] is JsonObject p) plan = KrevuJson.Read<Plan>(p.ToJsonString());
+        var run = await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct);
+        var failing = run?.FailingFilesJson is { } f ? JsonNode.Parse(f)!.AsArray().Select(x => (string)x!).ToList() : [];
+        return new RunWork(runId, projectFolder, approved, plan, failing);
+    }
+
+    public IEnumerable<string> PlanFiles => Plan?.Tasks.SelectMany(t => t.FilesAllowed) ?? [];
+}
+
+/// <summary>
+/// The write and run tools (Phase 4): they act on the run's sandbox only, never on the project
+/// folder or the host. Writes are allowed only for the files the calling task may write; commands
+/// run offline, as the sandbox user, under the deny list; only deps.install gets the network.
+/// </summary>
+public sealed partial class WorkTools(SandboxService sandbox)
+{
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run" };
+    public static readonly HashSet<string> Writes = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete" };
+
+    /// <summary>Content over this size is refused (a source file, not a data dump).</summary>
+    public const int MaxWriteBytes = 512 * 1024;
+
+    /// <summary>Commands that reach outside the sandbox, take it over, or install without deps.install.</summary>
+    private static readonly (Regex Pattern, string Why)[] Deny =
+    [
+        (new(@"\b(curl|wget|nc|ncat|netcat|ssh|scp|sftp|ftp|telnet|socat|rsync)\b"), "network tools are not allowed: the sandbox is offline"),
+        (new(@"/dev/(tcp|udp)/"), "network tools are not allowed: the sandbox is offline"),
+        (new(@"\|\s*(sudo\s+)?(sh|bash|zsh|ash|dash|ksh|python\d*(\.\d+)?|node|perl|ruby)\b(\s|$)"), "piping into a shell or an interpreter is not allowed"),
+        (new(@"\brm\s+(-\S+\s+)*(/|/\*|~|\$HOME|/workspace|/workspace/\*)(\s|$)"), "removing the whole file system or workspace is not allowed"),
+        (new(@"--no-preserve-root"), "removing the whole file system is not allowed"),
+        (new(@"\b(sudo|su|doas|chroot|mount|umount|nsenter|unshare|docker|podman|kubectl|setcap|chown)\b"), "commands that change users or reach the host are not allowed"),
+        (new(@":\s*\(\s*\)\s*\{"), "a fork bomb is not allowed"),
+        (new(@"/baseline\b"), "the baseline copy is the API's, not the crew's"),
+        (new(@"\b(npm|pnpm|yarn)\s+(i|install|ci|add|update|publish|link)\b"), "install packages with deps.install, not shell.run"),
+        (new(@"\b(pip\d*(\.\d+)?|python\d*(\.\d+)?\s+-m\s+pip)\s+(install|download|uninstall)\b"), "install packages with deps.install, not shell.run"),
+        (new(@"\bdotnet\s+(restore|add\s+\S*\s*package|nuget|tool\s+install|workload)\b"), "install packages with deps.install, not shell.run"),
+        (new(@"\bgit\s+(push|fetch|pull|clone|remote|submodule)\b"), "git commands that reach a remote are not allowed"),
+    ];
+
+    /// <summary>Why the command is refused, or null.</summary>
+    public static string? Denied(string command)
+    {
+        if (command.Length > 4000) return "the command is too long (over 4,000 characters)";
+        if (command.Contains('\0')) return "the command contains a NUL character";
+        foreach (var (pattern, why) in Deny)
+            if (pattern.IsMatch(command)) return why;
+        return null;
+    }
+
+    /// <summary>The files a task may write: its plan task's filesAllowed; a fix task's also the files the failing tests named.</summary>
+    public static (IReadOnlySet<string>? Files, string? Problem) AllowedFor(RunWork work, string? taskId, string? subagent)
+    {
+        if (!work.PlanApproved || work.Plan is null) return (null, "nothing may be written before you approve the plan at Gate 1");
+        if (string.IsNullOrWhiteSpace(taskId)) return (null, "a write must name its task (taskId)");
+        var planFiles = work.PlanFiles.ToHashSet(StringComparer.Ordinal);
+        if (taskId.StartsWith("fix-", StringComparison.Ordinal))
+            return (planFiles.Concat(work.FailingFiles).ToHashSet(StringComparer.Ordinal), null);
+        if (taskId.StartsWith("changes-", StringComparison.Ordinal))
+            return (planFiles, null);
+        var task = work.Plan.Tasks.FirstOrDefault(t => t.Id == taskId);
+        if (task is null) return (null, $"task {taskId} is not in the approved plan");
+        if (subagent is not null && Wire.Enum(task.Subagent) != subagent) return (null, $"task {taskId} belongs to the {Wire.Enum(task.Subagent)} sub-agent, not {subagent}");
+        return (task.FilesAllowed.ToHashSet(StringComparer.Ordinal), null);
+    }
+
+    /// <summary>Decide a write or run tool without touching the sandbox.</summary>
+    public static (ToolDecision Decision, string Reason) Decide(string tool, JsonObject args, RunWork work, string? subagent)
+    {
+        string? Str(string name) => args[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (Writes.Contains(tool))
+        {
+            var (path, problem) = SandboxPath.Normalize(Str("path"));
+            if (path is null) return (ToolDecision.Denied, $"{Str("path") ?? "(no path)"}: {problem}");
+            if (path == ".") return (ToolDecision.Denied, "name a file, not the project folder");
+            var (files, why) = AllowedFor(work, Str("taskId"), subagent);
+            if (files is null) return (ToolDecision.Denied, why!);
+            if (!files.Contains(path))
+                return (ToolDecision.Denied, $"{path} is not in this task's filesAllowed ({string.Join(", ", files.Order(StringComparer.Ordinal))}). Write only those files; if the plan needs another file, say so in your summary.");
+            return (ToolDecision.Allowed, $"{tool} on {path}, a file the task may write, in the sandbox.");
+        }
+        if (!work.PlanApproved) return (ToolDecision.Denied, "nothing runs before you approve the plan at Gate 1");
+        switch (tool)
+        {
+            case "shell.run":
+                if (Str("command") is not { Length: > 0 } cmd) return (ToolDecision.Denied, "shell.run needs a command");
+                return Denied(cmd) is { } d ? (ToolDecision.Denied, $"The command was refused: {d}.") : (ToolDecision.Allowed, "A command in the sandbox, offline, as the sandbox user.");
+            case "deps.install":
+                return Str("manager") is "npm" or "pip" or "dotnet"
+                    ? (ToolDecision.Allowed, "The install step: the only call with network, to the package registries only.")
+                    : (ToolDecision.Denied, "deps.install needs manager: npm, pip or dotnet");
+            case "test.run":
+                return Str("suite") is { } suite && !SafeSuite().IsMatch(suite)
+                    ? (ToolDecision.Denied, "a suite is a test file or a test name: letters, digits and _ . / : - only")
+                    : (ToolDecision.Allowed, "The project's test command, in the sandbox.");
+            case "check.run":
+                return (ToolDecision.Allowed, "The project's build or typecheck, in the sandbox.");
+        }
+        return (ToolDecision.Denied, $"{tool} is not a Krevu tool.");
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_./:\-]{1,200}$")]
+    private static partial Regex SafeSuite();
+
+    /// <summary>Run an allowed write or run tool in the run's sandbox (created from the project on first use).</summary>
+    public async Task<ToolOutcome> RunAsync(string tool, JsonObject args, RunWork work, KrevuDb db, CancellationToken ct)
+    {
+        string? Str(string name) => args[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        try
+        {
+            var spec = await sandbox.EnsureAsync(work.RunId, work.ProjectFolder, ct);
+            var path = SandboxPath.Normalize(Str("path")).Path;
+            switch (tool)
+            {
+                case "fs.write":
+                {
+                    var content = Str("content");
+                    if (content is null) return ToolOutcome.Error("invalid_arguments", "fs.write needs content.");
+                    var bytes = Encoding.UTF8.GetBytes(content);
+                    if (bytes.Length > MaxWriteBytes) return ToolOutcome.Error("invalid_arguments", $"The content is over {MaxWriteBytes / 1024} KiB.");
+                    var before = await TryReadAsync(work.RunId, path!, ct);
+                    await sandbox.WriteFileAsync(work.RunId, path!, bytes, ct);
+                    return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["created"] = before is null, ["bytes"] = bytes.Length, ["lines"] = LineDiff.Lines(content).Length });
+                }
+                case "fs.patch":
+                {
+                    if (args["edits"] is not JsonArray edits || edits.Count == 0) return ToolOutcome.Error("invalid_arguments", "fs.patch needs edits: [{find, replace}].");
+                    var current = await TryReadAsync(work.RunId, path!, ct);
+                    if (current is null) return ToolOutcome.Error("not_found", $"{path} does not exist; create it with fs.write.");
+                    var text = current;
+                    var n = 0;
+                    foreach (var e in edits)
+                    {
+                        n++;
+                        var find = e?["find"] is JsonValue fv && fv.TryGetValue<string>(out var fs) ? fs : null;
+                        var replace = e?["replace"] is JsonValue rv && rv.TryGetValue<string>(out var rs) ? rs : null;
+                        if (string.IsNullOrEmpty(find) || replace is null) return ToolOutcome.Error("invalid_arguments", $"edit {n} needs find (not empty) and replace.");
+                        var at = text.IndexOf(find, StringComparison.Ordinal);
+                        if (at < 0) return ToolOutcome.Error("invalid_arguments", $"edit {n}: the text to find is not in {path}. Read the file again and copy the text exactly.");
+                        if (text.IndexOf(find, at + find.Length, StringComparison.Ordinal) >= 0) return ToolOutcome.Error("invalid_arguments", $"edit {n}: the text to find appears more than once in {path}; include more of the lines around it.");
+                        text = string.Concat(text.AsSpan(0, at), replace, text.AsSpan(at + find.Length));
+                    }
+                    await sandbox.WriteFileAsync(work.RunId, path!, Encoding.UTF8.GetBytes(text), ct);
+                    var (added, removed) = LineDiff.Count(current, text);
+                    return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["edits"] = edits.Count, ["added"] = added, ["removed"] = removed });
+                }
+                case "fs.delete":
+                    await sandbox.DeleteFileAsync(work.RunId, path!, ct);
+                    return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["deleted"] = true });
+                case "shell.run":
+                    return Exec(await sandbox.ExecAsync(work.RunId, Str("command")!, ct: ct));
+                case "check.run":
+                    if (spec.Check is null) return ToolOutcome.Ok(new JsonObject { ["skipped"] = true, ["note"] = "The project has no build or typecheck command." });
+                    return Exec(await sandbox.ExecAsync(work.RunId, spec.Check, ct: ct), spec.Check);
+                case "deps.install":
+                {
+                    var manager = Str("manager")!;
+                    if (manager != spec.InstallManager) return ToolOutcome.Error("denied", $"This is a {spec.Stack} project: its packages come from {spec.InstallManager}, not {manager}.");
+                    if (spec.InstallProblem is { } problem) return ToolOutcome.Error("denied", problem);
+                    return Exec(await sandbox.ExecAsync(work.RunId, spec.Install!, sandbox.Options.InstallTimeout, network: true, ct), spec.Install);
+                }
+                case "test.run":
+                {
+                    if (spec.Test is null) return ToolOutcome.Error("not_found", "The project has no test command (add one to package.json, or name it in .krevu/sandbox.json).");
+                    var cmd = Str("suite") is { } suite ? spec.Test + (spec.Stack == "node" ? " -- " : " ") + suite : spec.Test;
+                    var exec = await sandbox.ExecAsync(work.RunId, cmd, sandbox.Options.TestTimeout, ct: ct);
+                    var report = TestReport.From(exec, await sandbox.FilesAsync(work.RunId, ct));
+                    if (await db.Runs.FindAsync([work.RunId], ct) is { } row)
+                    {
+                        row.FailingFilesJson = report.Passed ? null : new JsonArray([.. report.FailingFiles.Select(f => (JsonNode)f)]).ToJsonString();
+                        await db.SaveChangesAsync(ct);
+                    }
+                    var json = report.ToJson();
+                    json["command"] = cmd;
+                    return ToolOutcome.Ok(json);
+                }
+            }
+            return ToolOutcome.Error("denied", $"{tool} is not a Krevu tool.");
+        }
+        catch (SandboxException e)
+        {
+            return ToolOutcome.Error(e.Code, e.Message);
+        }
+    }
+
+    /// <summary>fs.read and fs.list on the sandbox's copy, once the run has one: the crew sees its own changes.</summary>
+    public async Task<ToolOutcome?> ReadAsync(string tool, JsonObject args, string runId, CancellationToken ct)
+    {
+        if (tool is not ("fs.read" or "fs.list") || !sandbox.Exists(runId)) return null;
+        string? Str(string name) => args[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        int? Int(string name) => args[name] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+        var shown = Str("path") ?? (tool == "fs.list" ? "." : null);
+        if (shown is null) return ToolOutcome.Error("invalid_arguments", "fs.read needs a path.");
+        try
+        {
+            if (tool == "fs.list")
+            {
+                var entries = await sandbox.ListAsync(runId, shown, ct);
+                var shownEntries = entries.Where(e => !SandboxService.Skipped.Contains(e.Name)).Take(ReadOnlyTools.MaxEntries).ToList();
+                return ToolOutcome.Ok(new JsonObject
+                {
+                    ["path"] = shown,
+                    ["entries"] = new JsonArray([.. shownEntries.Select(e => (JsonNode)new JsonObject { ["name"] = e.Name, ["type"] = e.Dir ? "dir" : "file" })]),
+                    ["truncated"] = entries.Count > shownEntries.Count,
+                });
+            }
+            var bytes = await sandbox.ReadFileAsync(runId, shown, ct);
+            if (LineDiff.IsBinary(bytes)) return ToolOutcome.Error("invalid_arguments", $"{shown} is a binary file.");
+            return ReadOnlyTools.TextResult(shown, Encoding.UTF8.GetString(bytes), Int("startLine"), Int("endLine"));
+        }
+        catch (SandboxException e)
+        {
+            return ToolOutcome.Error(e.Code, e.Message);
+        }
+    }
+
+    private async Task<string?> TryReadAsync(string runId, string path, CancellationToken ct)
+    {
+        try { return Encoding.UTF8.GetString(await sandbox.ReadFileAsync(runId, path, ct)); }
+        catch (SandboxException e) when (e.Code == "not_found") { return null; }
+    }
+
+    private static ToolOutcome Exec(ExecResult r, string? command = null)
+    {
+        var o = new JsonObject
+        {
+            ["exitCode"] = r.ExitCode, ["stdout"] = r.Stdout, ["stderr"] = r.Stderr, ["durationMs"] = r.DurationMs,
+            ["timedOut"] = r.TimedOut, ["killed"] = r.Killed,
+            ["stdoutTruncated"] = r.StdoutTruncated, ["stderrTruncated"] = r.StderrTruncated,
+        };
+        if (command is not null) o["command"] = command;
+        return ToolOutcome.Ok(o);
+    }
+}

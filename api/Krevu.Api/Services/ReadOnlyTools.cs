@@ -108,7 +108,15 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
         {
             return ToolOutcome.Error("failed", $"{shownPath} is a binary file (or not UTF-8 text); fs.read reads text files only.");
         }
-        if (text.Length > 0 && text[0] == '﻿') text = text[1..];
+        return TextResult(shownPath, text, startLine, endLine);
+    }
+
+    /// <summary>The fs.read answer for a text: lines startLine..endLine (1-based), cut at MaxReadChars.</summary>
+    public static ToolOutcome TextResult(string shownPath, string text, int? startLine, int? endLine)
+    {
+        if (startLine is < 1 || endLine is < 1 || (startLine is { } s0 && endLine is { } e0 && e0 < s0))
+            return ToolOutcome.Error("invalid_arguments", "startLine and endLine are 1-based and endLine is not before startLine.");
+        if (text.Length > 0 && text[0] == (char)0xFEFF) text = text[1..];
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var total = text.EndsWith('\n') ? lines.Length - 1 : lines.Length;
         var from = Math.Max(startLine ?? 1, 1);

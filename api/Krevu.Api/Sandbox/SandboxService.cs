@@ -333,7 +333,11 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         return diffs;
     }
 
-    /// <summary>The baseline's hash of each file (Export's conflict check).</summary>
+    /// <summary>The working copy's files (dependency and build folders left out), relative to /workspace.</summary>
+    public async Task<IReadOnlyCollection<string>> FilesAsync(string runId, CancellationToken ct = default) =>
+        (await ManifestAsync(Get(runId), Ws, ct)).Keys.ToList();
+
+    /// <summary>The hash of each file under root (the diff, and Export's conflict check).</summary>
     private async Task<Dictionary<string, string>> ManifestAsync(Box box, string root, CancellationToken ct)
     {
         var r = await docker.RunAsync(["exec", "-u", User, box.Container, "krevu-fs", "manifest", root], timeout: TimeSpan.FromMinutes(2), ct: ct);

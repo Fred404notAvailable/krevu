@@ -103,6 +103,8 @@ class Harness:
         self.run_id = run_id
         self.cap = cap
         self.fails = fails
+        #: Set to simulate the worker process dying: its later events are lost.
+        self.dead = False
         self.run = self.new_run()
 
     def new_run(self) -> GraphRun:
@@ -112,6 +114,8 @@ class Harness:
 
     def _emit(self, event: dict) -> int:
         contract_io.read("run-event", event)
+        if self.dead:
+            return 0          # the worker process is gone: nothing it emits reaches the API
         with self.cond:
             self.events.append(event)
             self.cond.notify_all()

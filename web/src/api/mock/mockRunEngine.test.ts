@@ -11,7 +11,7 @@ let api: MockApi;
 async function setup(s: KeyValueStore = memoryStore()) {
   store = s;
   api = createMockApi({ store, speed: () => 1 });
-  if (!api.settings.get().modelKeys.length) api.settings.addModelKey('Anthropic', 'sk-test-123');
+  if (!api.settings.get().modelKeys.length) api.settings.addModelKey('DeepSeek', 'sk-test-123');
   const project = await api.projects.addDemo();
   api.settings.update({ projectId: project.id, setupComplete: true });
   return project;

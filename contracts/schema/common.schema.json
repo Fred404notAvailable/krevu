@@ -136,6 +136,29 @@
         "interrupted",
         "agent-failed"
       ]
+    },
+    "EventOrigin": {
+      "description": "Which worker step emitted the event: the graph node, its step number in the run, and the attempt. A node that did not finish (a worker or API restart) runs again from its start as a new attempt of the same step; screens show only the latest attempt's events, the stored history keeps all of them.",
+      "type": "object",
+      "required": [
+        "node",
+        "step",
+        "attempt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     }
   }
 }

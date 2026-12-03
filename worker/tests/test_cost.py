@@ -84,3 +84,24 @@ def test_scripted_steps_stop_at_the_cap():
     with pytest.raises(CapReached):
         t.add(0.02, 100)
     assert [e[0] for e in events] == ["cost.updated", "budget.reached"]
+
+
+def test_the_estimate_against_real_usage_is_logged_in_debug_output(caplog):
+    """Phase 4, Step A: the precheck keeps its byte-based estimate; each real usage record logs the ratio."""
+    import logging
+    from krevu_worker.cost import CostTracker, call_model
+    from krevu_worker.model import ScriptedModelClient, load_config
+    from krevu_worker.model.base import count_tokens
+    config = load_config()
+    client = ScriptedModelClient({"prompt_optimizer/select": [{"json": {"skills": []}, "usage": {"input": 50, "output": 5}}]})
+    tracker = CostTracker(config, 1.0, lambda t, p: None)
+    messages = [{"role": "user", "content": "x" * 300}]
+    with caplog.at_level(logging.DEBUG, logger="krevu_worker.tokens"):
+        call_model(client, tracker, config, "prompt_optimizer", "select", messages)
+    estimate = count_tokens(messages)
+    line = next(r.getMessage() for r in caplog.records if r.name == "krevu_worker.tokens")
+    assert f"estimated {estimate} input tokens, real 50, ratio {estimate / 50:.3f}" in line
+    with caplog.at_level(logging.INFO, logger="krevu_worker.tokens"):
+        caplog.clear()
+        call_model(client, tracker, config, "prompt_optimizer", "select", messages)
+    assert not [r for r in caplog.records if r.name == "krevu_worker.tokens"]

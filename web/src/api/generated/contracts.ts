@@ -333,11 +333,20 @@ export interface RunStartedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunStartedPayload;
+  origin?: EventOrigin;
 }
 export interface RunStartedPayload {
   chatId: Id;
   projectId: Id;
   prompt: string;
+}
+/**
+ * Which worker step emitted the event: the graph node, its step number in the run, and the attempt. A node that did not finish (a worker or API restart) runs again from its start as a new attempt of the same step; screens show only the latest attempt's events, the stored history keeps all of them.
+ */
+export interface EventOrigin {
+  node: string;
+  step: number;
+  attempt: number;
 }
 export interface PlanProposedEvent {
   contractVersion: ContractVersion;
@@ -345,6 +354,7 @@ export interface PlanProposedEvent {
   runId: Id;
   at: Timestamp;
   payload: PlanProposedPayload;
+  origin?: EventOrigin;
 }
 export interface PlanProposedPayload {
   version: number;
@@ -376,6 +386,7 @@ export interface GateOpenedEvent {
   runId: Id;
   at: Timestamp;
   payload: GateOpenedPayload;
+  origin?: EventOrigin;
 }
 export interface GateOpenedPayload {
   gateId: Id;
@@ -391,6 +402,7 @@ export interface GateResolvedEvent {
   runId: Id;
   at: Timestamp;
   payload: GateResolvedPayload;
+  origin?: EventOrigin;
 }
 export interface GateResolvedPayload {
   gateId: Id;
@@ -405,6 +417,7 @@ export interface AgentStartedEvent {
   runId: Id;
   at: Timestamp;
   payload: AgentStartedPayload;
+  origin?: EventOrigin;
 }
 export interface AgentStartedPayload {
   agent: AgentId;
@@ -417,6 +430,7 @@ export interface AgentProgressEvent {
   runId: Id;
   at: Timestamp;
   payload: AgentProgressPayload;
+  origin?: EventOrigin;
 }
 export interface AgentProgressPayload {
   agent: AgentId;
@@ -430,6 +444,7 @@ export interface AgentFinishedEvent {
   runId: Id;
   at: Timestamp;
   payload: AgentFinishedPayload;
+  origin?: EventOrigin;
 }
 export interface AgentFinishedPayload {
   agent: AgentId;
@@ -442,6 +457,7 @@ export interface LogLineEvent {
   runId: Id;
   at: Timestamp;
   payload: LogLinePayload;
+  origin?: EventOrigin;
 }
 export interface LogLinePayload {
   agent?: AgentId;
@@ -455,6 +471,7 @@ export interface FileChangedEvent {
   runId: Id;
   at: Timestamp;
   payload: FileChangedPayload;
+  origin?: EventOrigin;
 }
 export interface FileChangedPayload {
   path: string;
@@ -472,6 +489,7 @@ export interface TestsStartedEvent {
   runId: Id;
   at: Timestamp;
   payload: TestsStartedPayload;
+  origin?: EventOrigin;
 }
 export interface TestsStartedPayload {
   tests: string[];
@@ -482,6 +500,7 @@ export interface TestsFailedEvent {
   runId: Id;
   at: Timestamp;
   payload: TestsFailedPayload;
+  origin?: EventOrigin;
 }
 export interface TestsFailedPayload {
   failed: FailedTest;
@@ -509,6 +528,7 @@ export interface HealAttemptEvent {
   runId: Id;
   at: Timestamp;
   payload: HealAttemptPayload;
+  origin?: EventOrigin;
 }
 export interface HealAttemptPayload {
   attempt: number;
@@ -523,6 +543,7 @@ export interface HealExhaustedEvent {
   runId: Id;
   at: Timestamp;
   payload: HealExhaustedPayload;
+  origin?: EventOrigin;
 }
 export interface HealExhaustedPayload {
   attempts: number;
@@ -535,6 +556,7 @@ export interface HealStoppedEvent {
   runId: Id;
   at: Timestamp;
   payload: HealStoppedPayload;
+  origin?: EventOrigin;
 }
 export interface HealStoppedPayload {
   attempt: number;
@@ -545,6 +567,7 @@ export interface TestsPassedEvent {
   runId: Id;
   at: Timestamp;
   payload: TestsPassedPayload;
+  origin?: EventOrigin;
 }
 export interface TestsPassedPayload {
   results: TestResult[];
@@ -555,6 +578,7 @@ export interface ReviewOpenedEvent {
   runId: Id;
   at: Timestamp;
   payload: ReviewOpenedPayload;
+  origin?: EventOrigin;
 }
 export interface ReviewOpenedPayload {
   files: string[];
@@ -566,6 +590,7 @@ export interface RunPausedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunPausedPayload;
+  origin?: EventOrigin;
 }
 export interface RunPausedPayload {
   reason: 'user' | 'user-edit' | 'budget';
@@ -577,6 +602,7 @@ export interface RunResumedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunResumedPayload;
+  origin?: EventOrigin;
 }
 export interface RunResumedPayload {
   note?: string;
@@ -587,6 +613,7 @@ export interface UserEditedEvent {
   runId: Id;
   at: Timestamp;
   payload: UserEditedPayload;
+  origin?: EventOrigin;
 }
 export interface UserEditedPayload {
   path: string;
@@ -597,6 +624,7 @@ export interface SteerReceivedEvent {
   runId: Id;
   at: Timestamp;
   payload: SteerReceivedPayload;
+  origin?: EventOrigin;
 }
 export interface SteerReceivedPayload {
   text: string;
@@ -607,6 +635,7 @@ export interface FilesRevertedEvent {
   runId: Id;
   at: Timestamp;
   payload: FilesRevertedPayload;
+  origin?: EventOrigin;
 }
 export interface FilesRevertedPayload {
   paths: string[];
@@ -617,6 +646,7 @@ export interface BudgetReachedEvent {
   runId: Id;
   at: Timestamp;
   payload: BudgetReachedPayload;
+  origin?: EventOrigin;
 }
 export interface BudgetReachedPayload {
   cost: number;
@@ -628,6 +658,7 @@ export interface RunFinishedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunFinishedPayload;
+  origin?: EventOrigin;
 }
 export interface RunFinishedPayload {
   stats: RunSummaryStats;
@@ -648,6 +679,7 @@ export interface RunFailedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunFailedPayload;
+  origin?: EventOrigin;
 }
 export interface RunFailedPayload {
   reason: RunFailReason;
@@ -659,6 +691,7 @@ export interface CostUpdatedEvent {
   runId: Id;
   at: Timestamp;
   payload: CostUpdatedPayload;
+  origin?: EventOrigin;
 }
 export interface CostUpdatedPayload {
   cost: number;
@@ -678,6 +711,7 @@ export interface SkillsSelectedEvent {
   runId: Id;
   at: Timestamp;
   payload: SkillsSelectedPayload;
+  origin?: EventOrigin;
 }
 /**
  * The Prompt Optimizer chose these vault skills for the run.
@@ -701,6 +735,7 @@ export interface ToolRequestedEvent {
   runId: Id;
   at: Timestamp;
   payload: ToolRequestedPayload;
+  origin?: EventOrigin;
 }
 export interface ToolRequestedPayload {
   requestId: Id;
@@ -721,6 +756,7 @@ export interface ToolDecidedEvent {
   runId: Id;
   at: Timestamp;
   payload: ToolDecidedPayload;
+  origin?: EventOrigin;
 }
 export interface ToolDecidedPayload {
   requestId: Id;
@@ -734,6 +770,7 @@ export interface ToolResultEvent {
   runId: Id;
   at: Timestamp;
   payload: ToolResultPayload;
+  origin?: EventOrigin;
 }
 export interface ToolResultPayload {
   requestId: Id;
@@ -750,6 +787,7 @@ export interface AttachmentAddedEvent {
   runId: Id;
   at: Timestamp;
   payload: AttachmentAddedPayload;
+  origin?: EventOrigin;
 }
 export interface AttachmentAddedPayload {
   attachment: Attachment;
@@ -772,6 +810,7 @@ export interface SecurityFindingsEvent {
   runId: Id;
   at: Timestamp;
   payload: SecurityFindingsPayload;
+  origin?: EventOrigin;
 }
 /**
  * The Security agent's findings; an empty list means it found nothing.
@@ -793,6 +832,7 @@ export interface ReviewVerdictEvent {
   runId: Id;
   at: Timestamp;
   payload: ReviewVerdictPayload;
+  origin?: EventOrigin;
 }
 /**
  * The Review agent's verdict on the change, before the person's review gate.
@@ -813,6 +853,7 @@ export interface CommitCreatedEvent {
   runId: Id;
   at: Timestamp;
   payload: CommitCreatedPayload;
+  origin?: EventOrigin;
 }
 /**
  * The DevOps agent committed the approved change.
@@ -829,6 +870,7 @@ export interface RunStoppedEvent {
   runId: Id;
   at: Timestamp;
   payload: RunStoppedPayload;
+  origin?: EventOrigin;
 }
 /**
  * The run was stopped: by the person, or at the cost cap. This is the run's last event; no run.failed follows (since Phase 3).

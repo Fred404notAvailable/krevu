@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 async function play(answer: (gate: { kind: string; gateId: string }, n: number) => 'approve' | 'reject' | 'stop', healingExhausted = false) {
-  api.settings.addModelKey('Anthropic', 'sk-test-123');
+  api.settings.addModelKey('DeepSeek', 'sk-test-123');
   api.settings.update({ dev: { healingExhausted } });
   const project = await api.projects.addDemo();
   const chat = await api.chats.create({ projectId: project.id, prompt: PROMPT });

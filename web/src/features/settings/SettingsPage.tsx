@@ -47,7 +47,7 @@ export function Toggle({ id, label, detail, checked, disabled, onChange }: { id:
 
 const DEV: ReadonlyArray<{ key: keyof DevSwitches; label: string; detail: string }> = [
   { key: 'dockerDown', label: 'Docker down', detail: 'Setup, Sandbox and new runs show "Docker isn\'t running."' },
-  { key: 'noModelKey', label: 'No model key', detail: 'New runs show "Add a model key to start."' },
+  { key: 'noModelKey', label: 'No model key', detail: 'New runs show "Add a DeepSeek API key to start."' },
   { key: 'healingExhausted', label: 'Healing exhausted', detail: 'Every heal attempt fails, so the run hands back to you after 5.' },
   { key: 'slowMode', label: 'Slow mode', detail: 'Every simulated step takes three times as long.' },
   { key: 'modelApiOffline', label: 'Model API offline', detail: 'New runs show the connection-lost state.' },
@@ -60,7 +60,7 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [key, setKey] = useState('');
-  const [provider, setProvider] = useState('Anthropic');
+  const [provider, setProvider] = useState('DeepSeek');
   const [cap, setCap] = useState(String(s.costCap));
   const [capErr, setCapErr] = useState<string | undefined>();
   const [confirmReset, setConfirmReset] = useState(false);
@@ -111,7 +111,7 @@ export function SettingsPage() {
             <div className="flex flex-col gap-1.5">
               <label htmlFor="key-provider" className="font-mono text-[11px] uppercase text-mute">Provider</label>
               <select id="key-provider" value={provider} onChange={(e) => setProvider(e.target.value)} className="h-11 rounded-[10px] bg-graphite px-3 text-sm text-bone">
-                {['DeepSeek', 'Anthropic', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
+                {['DeepSeek', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
               </select>
             </div>
             <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />

@@ -178,6 +178,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunStartedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -226,6 +229,9 @@
         },
         "payload": {
           "$ref": "#/$defs/PlanProposedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -287,6 +293,9 @@
         },
         "payload": {
           "$ref": "#/$defs/GateOpenedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -347,6 +356,9 @@
         },
         "payload": {
           "$ref": "#/$defs/GateResolvedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -404,6 +416,9 @@
         },
         "payload": {
           "$ref": "#/$defs/AgentStartedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -451,6 +466,9 @@
         },
         "payload": {
           "$ref": "#/$defs/AgentProgressPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -501,6 +519,9 @@
         },
         "payload": {
           "$ref": "#/$defs/AgentFinishedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -548,6 +569,9 @@
         },
         "payload": {
           "$ref": "#/$defs/LogLinePayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -602,6 +626,9 @@
         },
         "payload": {
           "$ref": "#/$defs/FileChangedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -668,6 +695,9 @@
         },
         "payload": {
           "$ref": "#/$defs/TestsStartedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -711,6 +741,9 @@
         },
         "payload": {
           "$ref": "#/$defs/TestsFailedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -758,6 +791,9 @@
         },
         "payload": {
           "$ref": "#/$defs/HealAttemptPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -815,6 +851,9 @@
         },
         "payload": {
           "$ref": "#/$defs/HealExhaustedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -864,6 +903,9 @@
         },
         "payload": {
           "$ref": "#/$defs/HealStoppedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -905,6 +947,9 @@
         },
         "payload": {
           "$ref": "#/$defs/TestsPassedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -948,6 +993,9 @@
         },
         "payload": {
           "$ref": "#/$defs/ReviewOpenedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -995,6 +1043,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunPausedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1042,6 +1093,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunResumedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1079,6 +1133,9 @@
         },
         "payload": {
           "$ref": "#/$defs/UserEditedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1119,6 +1176,9 @@
         },
         "payload": {
           "$ref": "#/$defs/SteerReceivedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1159,6 +1219,9 @@
         },
         "payload": {
           "$ref": "#/$defs/FilesRevertedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1202,6 +1265,9 @@
         },
         "payload": {
           "$ref": "#/$defs/BudgetReachedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1248,6 +1314,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunFinishedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1288,6 +1357,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunFailedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1332,6 +1404,9 @@
         },
         "payload": {
           "$ref": "#/$defs/CostUpdatedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1387,6 +1462,9 @@
         },
         "payload": {
           "$ref": "#/$defs/SkillsSelectedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1431,6 +1509,9 @@
         },
         "payload": {
           "$ref": "#/$defs/ToolRequestedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1486,6 +1567,9 @@
         },
         "payload": {
           "$ref": "#/$defs/ToolDecidedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1541,6 +1625,9 @@
         },
         "payload": {
           "$ref": "#/$defs/ToolResultPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1592,6 +1679,9 @@
         },
         "payload": {
           "$ref": "#/$defs/AttachmentAddedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1669,6 +1759,9 @@
         },
         "payload": {
           "$ref": "#/$defs/SecurityFindingsPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1732,6 +1825,9 @@
         },
         "payload": {
           "$ref": "#/$defs/ReviewVerdictPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1787,6 +1883,9 @@
         },
         "payload": {
           "$ref": "#/$defs/CommitCreatedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },
@@ -1844,6 +1943,9 @@
         },
         "payload": {
           "$ref": "#/$defs/RunStoppedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     },

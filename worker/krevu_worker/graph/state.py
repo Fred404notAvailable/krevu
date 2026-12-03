@@ -39,6 +39,9 @@ class RunState(BaseModel):
     rejections: int = 0
     revise_comment: str | None = None
 
+    #: Nodes finished so far: the `step` in each event's origin (see GraphRun._tagged).
+    nodes_done: int = 0
+
     cost: float = 0.0
     tokens: int = 0
     status: Status = "running"

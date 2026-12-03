@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\test-all.ps1
 #
-# Steps: vault tests, contracts schema (meta-schema, fixtures, drift), C# tests
+# Steps: the encoding check (no byte-order marks or mojibake in tracked files), vault tests, contracts schema (meta-schema, fixtures, drift), C# tests
 # (contracts, API unit, integration with the fake worker, security), Python
 # tests (contracts, fake worker), web typecheck, web lint, Vitest, Playwright
 # on the mock, and Playwright on the real API (VITE_API=real).
@@ -41,6 +41,7 @@ function Invoke-Step {
 
 $venv = Join-Path $root 'worker\.venv\Scripts\python.exe'
 
+Invoke-Step 'Encoding check'       '.'           $venv    @('scripts/check-encoding.py')
 Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'C# tests (xUnit)'     'api'         'dotnet' @('test', 'Krevu.slnx', '--nologo', '-v', 'q', '--logger', 'console;verbosity=minimal')

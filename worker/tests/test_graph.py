@@ -421,3 +421,46 @@ def test_every_event_follows_the_contract_and_nodes_draw_what_the_screens_need(t
     finished = [e["payload"]["agent"] for e in h.events if e["type"] == "agent.finished"]
     assert started == finished == ["prompt_optimizer", "architect"]
     assert {"skills.selected", "plan.proposed", "agent.progress"} <= set(h.types())
+
+
+# ---------------- Phase 4, Step A: events after a restart are tagged by attempt ----------------
+
+def test_a_node_restarted_mid_step_tags_its_events_as_a_new_attempt(tmp_path):
+    """The worker dies inside the Architect's node, after its first events reached the API. The
+    restarted node runs again from its start at the same step as attempt 2; the screens keep only
+    attempt 2 (web: runView.latestAttempts), the stored history keeps both."""
+    h = Harness(tmp_path)
+    inner, died = h.client.complete, []
+
+    def dies_once(*args, **kw):
+        if kw.get("agent") == "architect" and not died:
+            died.append(1)
+            h.dead = True
+            raise RuntimeError("the worker process died")
+        return inner(*args, **kw)
+
+    h.client.complete = dies_once
+    h.start()
+    h.wait(lambda ev: any(e["type"] == "agent.started" and e["payload"]["agent"] == "architect" for e in ev))
+    h.idle()
+    h.dead = False
+    h.run._set(status="running", reason=None)            # what a worker death leaves: running, mid-node
+    h.run = h.new_run()
+    assert h.run.recover() == "resumed"
+    h.gate()
+
+    started = [e for e in h.events if e["type"] == "agent.started" and e["payload"]["agent"] == "architect"]
+    assert [e["origin"]["attempt"] for e in started] == [1, 2]
+    assert started[0]["origin"]["node"] == started[1]["origin"]["node"] == "architect"
+    assert started[0]["origin"]["step"] == started[1]["origin"]["step"]
+    # Every event a node emitted is tagged; the API's run.started and the restart note are not.
+    assert all("origin" in e for e in h.events if e["type"] in ("agent.started", "agent.progress", "plan.proposed", "gate.opened"))
+    assert "origin" not in h.events[0] and "origin" not in h.wait_type("run.resumed")
+    # The optimizer finished before the death: one attempt only.
+    assert {e["origin"]["attempt"] for e in h.events if e.get("origin", {}).get("node") == "prompt_optimizer"} == {1}
+    # The web test (runView.test.ts) plays a recording of this run: keep it in step with what the worker emits.
+    from pathlib import Path
+    rec = Path(__file__).resolve().parents[2] / "web" / "src" / "features" / "runs" / "restart-mid-architect.json"
+    recorded = json.loads(rec.read_text(encoding="utf-8"))
+    shape = lambda evs: [(e["type"], e.get("origin", {}).get("node"), e.get("origin", {}).get("attempt")) for e in evs]
+    assert shape(recorded) == shape(h.events)

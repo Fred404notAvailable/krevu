@@ -14,6 +14,8 @@ the run's checkpointed state and the ledger (see graph/runner.py).
 
 from __future__ import annotations
 
+import logging
+
 import datetime as dt
 from typing import Callable
 
@@ -96,4 +98,19 @@ def call_model(client, tracker: CostTracker, config: ModelConfig, agent: str, st
     completion = client.complete(messages, tools, response_format, max_tokens=a.max_tokens, thinking=a.thinking,
                                  reasoning_effort=a.reasoning_effort if a.thinking else None, agent=agent, step=step)
     tracker.record(completion.usage)
+    _log_estimate(agent, step, messages, completion.usage)
     return completion
+
+
+_tokens_log = logging.getLogger("krevu_worker.tokens")
+
+
+def _log_estimate(agent: str, step: str, messages: list[Message], usage) -> None:
+    """The precheck's byte-based input estimate against the provider's real count, for tuning later
+    (debug output only: KREVU_WORKER_LOG=debug). The cap rules do not use it."""
+    if not _tokens_log.isEnabledFor(logging.DEBUG):
+        return
+    estimate = count_tokens(messages)
+    real = usage.input_tokens
+    ratio = f"{estimate / real:.3f}" if real else "n/a"
+    _tokens_log.debug("token estimate %s/%s: estimated %d input tokens, real %d, ratio %s", agent, step, estimate, real, ratio)

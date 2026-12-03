@@ -363,7 +363,28 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
 }
 
 export function replay(runId: string, events: ReadonlyArray<RunEvent>): RunView {
-  return events.reduce(reduceRun, emptyRun(runId));
+  return latestAttempts(events).reduce(reduceRun, emptyRun(runId));
+}
+
+/**
+ * A worker step that did not finish (a worker or API restart) runs again from its start as a
+ * new attempt, tagged in each event's `origin`. The stored history keeps every attempt; the
+ * screens show only the latest attempt of each step, so nothing appears twice.
+ */
+export function latestAttempts(events: ReadonlyArray<RunEvent>): ReadonlyArray<RunEvent> {
+  const latest = new Map<string, number>();
+  for (const e of events) {
+    if (!e.origin) continue;
+    const key = `${e.origin.node}#${e.origin.step}`;
+    latest.set(key, Math.max(latest.get(key) ?? 0, e.origin.attempt));
+  }
+  if (![...latest.values()].some((a) => a > 1)) return events;
+  return events.filter((e) => !e.origin || e.origin.attempt === latest.get(`${e.origin.node}#${e.origin.step}`));
+}
+
+/** True when an event starts a later attempt of a step: the view must be built again from the history. */
+export function supersedes(e: RunEvent): boolean {
+  return !!e.origin && e.origin.attempt > 1;
 }
 
 /** The status word and tone the top bar chip shows. */

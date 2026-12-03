@@ -78,14 +78,13 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     }
 
     /// <summary>
-    /// The key the real model uses: the newest key filed under <paramref name="provider"/>,
-    /// else the newest key. Null when none is stored. Only for the worker launch and the key test.
+    /// The key the real model uses: the newest key filed under <paramref name="provider"/>
+    /// (DeepSeek). A key filed under another provider never counts. Null when there is none. Only for the worker launch and the key test.
     /// </summary>
     public async Task<string?> ModelKeyForAsync(string provider, CancellationToken ct = default)
     {
         var keys = (await GetAsync(ct)).ModelKeys;
-        var pick = keys.Where(k => string.Equals(k.Provider, provider, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.AddedAt, StringComparer.Ordinal).LastOrDefault()
-            ?? keys.OrderBy(k => k.AddedAt, StringComparer.Ordinal).LastOrDefault();
+        var pick = keys.Where(k => string.Equals(k.Provider, provider, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.AddedAt, StringComparer.Ordinal).LastOrDefault();
         return pick is null ? null : secrets.Read(SecretName(pick.Id));
     }
 

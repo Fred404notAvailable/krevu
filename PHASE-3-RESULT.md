@@ -131,7 +131,7 @@ Other changed tests:
 ## Anything unexpected
 
 - **Mangled characters from PowerShell.** Editing files with Windows
-  PowerShell 5.1 (`Get-Content`/`Set-Content`) turned "·" into "Â·" in two
+  PowerShell 5.1 (`Get-Content`/`Set-Content`) turned "·" into mojibake (an "A" with a circumflex before it) in two
   mock files and added byte-order marks to a few others. All were found and
   repaired before committing, and I no longer edit files that way.
 - **LangGraph was already installed.** LangGraph 1.2.25 was in the worker's

@@ -405,6 +405,7 @@ class RunStartedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunStartedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class PlanProposedPayload(BaseModel):
@@ -430,6 +431,7 @@ class GateOpenedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: GateOpenedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class GateResolvedEvent(BaseModel):
@@ -441,6 +443,7 @@ class GateResolvedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: GateResolvedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class AgentStartedEvent(BaseModel):
@@ -452,6 +455,7 @@ class AgentStartedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AgentStartedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class AgentProgressEvent(BaseModel):
@@ -463,6 +467,7 @@ class AgentProgressEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AgentProgressPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class AgentFinishedEvent(BaseModel):
@@ -474,6 +479,7 @@ class AgentFinishedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AgentFinishedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class LogLineEvent(BaseModel):
@@ -485,6 +491,7 @@ class LogLineEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: LogLinePayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class FileChangedEvent(BaseModel):
@@ -496,6 +503,7 @@ class FileChangedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: FileChangedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class TestsStartedEvent(BaseModel):
@@ -507,6 +515,7 @@ class TestsStartedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: TestsStartedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class TestsFailedEvent(BaseModel):
@@ -518,6 +527,7 @@ class TestsFailedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: TestsFailedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class HealAttemptEvent(BaseModel):
@@ -529,6 +539,7 @@ class HealAttemptEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: HealAttemptPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class HealExhaustedEvent(BaseModel):
@@ -540,6 +551,7 @@ class HealExhaustedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: HealExhaustedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class HealStoppedEvent(BaseModel):
@@ -551,6 +563,7 @@ class HealStoppedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: HealStoppedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class TestsPassedEvent(BaseModel):
@@ -562,6 +575,7 @@ class TestsPassedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: TestsPassedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class ReviewOpenedEvent(BaseModel):
@@ -573,6 +587,7 @@ class ReviewOpenedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: ReviewOpenedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunPausedEvent(BaseModel):
@@ -584,6 +599,7 @@ class RunPausedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunPausedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunResumedEvent(BaseModel):
@@ -595,6 +611,7 @@ class RunResumedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunResumedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class UserEditedEvent(BaseModel):
@@ -606,6 +623,7 @@ class UserEditedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: UserEditedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class SteerReceivedEvent(BaseModel):
@@ -617,6 +635,7 @@ class SteerReceivedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: SteerReceivedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class FilesRevertedEvent(BaseModel):
@@ -628,6 +647,7 @@ class FilesRevertedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: FilesRevertedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class BudgetReachedEvent(BaseModel):
@@ -639,6 +659,7 @@ class BudgetReachedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: BudgetReachedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunFinishedEvent(BaseModel):
@@ -650,6 +671,7 @@ class RunFinishedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunFinishedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunFailedEvent(BaseModel):
@@ -661,6 +683,7 @@ class RunFailedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunFailedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class CostUpdatedEvent(BaseModel):
@@ -672,6 +695,7 @@ class CostUpdatedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: CostUpdatedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class SkillsSelectedPayload(BaseModel):
@@ -701,6 +725,7 @@ class ToolDecidedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: ToolDecidedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class ToolResultEvent(BaseModel):
@@ -712,6 +737,7 @@ class ToolResultEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: ToolResultPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class AttachmentAddedPayload(BaseModel):
@@ -730,6 +756,7 @@ class SecurityFindingsEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: SecurityFindingsPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class ReviewVerdictEvent(BaseModel):
@@ -741,6 +768,7 @@ class ReviewVerdictEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: ReviewVerdictPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class CommitCreatedEvent(BaseModel):
@@ -752,6 +780,7 @@ class CommitCreatedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: CommitCreatedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunStoppedEvent(BaseModel):
@@ -763,6 +792,7 @@ class RunStoppedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: RunStoppedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class PlanProposedEvent(BaseModel):
@@ -774,6 +804,7 @@ class PlanProposedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: PlanProposedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class SkillsSelectedEvent(BaseModel):
@@ -785,6 +816,7 @@ class SkillsSelectedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: SkillsSelectedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class ToolRequestedEvent(BaseModel):
@@ -796,6 +828,7 @@ class ToolRequestedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: ToolRequestedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class AttachmentAddedEvent(BaseModel):
@@ -807,6 +840,7 @@ class AttachmentAddedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AttachmentAddedPayload
+    origin: common_schema.EventOrigin | None = None
 
 
 class RunEvent(

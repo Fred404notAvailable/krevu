@@ -76,6 +76,25 @@ public class KeyRuleTests
     }
 
     [Fact]
+    public async Task OnlyAKeyFiledUnderDeepSeekCounts()
+    {
+        var handler = FakeModelHandler.Status(HttpStatusCode.OK);
+        using var f = Real(handler);
+        var c = f.CreateClient();
+        await StoreKey(c, "OpenAI");
+        var r = await Start(f);
+        Assert.False(r.Ok);
+        Assert.Equal(StartBlock.NoKey, r.Reason);
+        var t = await Test(c);
+        Assert.False(t.Ok);
+        Assert.Contains("No DeepSeek key", t.Message);
+        Assert.Empty(handler.Requests);
+
+        await StoreKey(c);
+        Assert.True((await Start(f)).Ok);
+    }
+
+    [Fact]
     public async Task TestKeyWithoutAKeySaysSoAndCallsNothing()
     {
         var handler = FakeModelHandler.Status(HttpStatusCode.OK);

@@ -78,7 +78,7 @@ describe('the mock backend speaks the contract', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api = createMockApi({ store: memoryStore(), speed: () => 1 });
-    api.settings.addModelKey('Anthropic', 'sk-test-123');
+    api.settings.addModelKey('DeepSeek', 'sk-test-123');
   });
   afterEach(() => { vi.useRealTimers(); });
 

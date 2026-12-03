@@ -103,8 +103,8 @@ export function StartBlocked({ reason, onRetry }: { reason: StartBlock; onRetry:
   if (reason === 'no-key') {
     return (
       <Notice tone="caution" actions={<Button size="sm" onClick={() => navigate('/settings#models')}>Open Settings</Button>}>
-        <p className="m-0">Add a model key to start.</p>
-        <p className="m-0 mt-0.5 text-mute">Your prompt is kept as a draft.</p>
+        <p className="m-0">Add a DeepSeek API key to start.</p>
+        <p className="m-0 mt-0.5 text-mute">Runs use DeepSeek; a key filed under another provider does not count. Your prompt is kept as a draft.</p>
       </Notice>
     );
   }

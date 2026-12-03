@@ -626,6 +626,20 @@ public enum RunFailReason
     [JsonStringEnumMemberName("agent-failed")] AgentFailed,
 }
 
+/// <summary>Which worker step emitted the event: the graph node, its step number in the run, and the attempt. A node that did not finish (a worker or API restart) runs again from its start as a new attempt of the same step; screens show only the latest attempt's events, the stored history keeps all of them.</summary>
+public sealed record EventOrigin
+{
+    [JsonPropertyName("node")]
+    [JsonRequired]
+    public required string Node { get; init; }
+    [JsonPropertyName("step")]
+    [JsonRequired]
+    public required int Step { get; init; }
+    [JsonPropertyName("attempt")]
+    [JsonRequired]
+    public required int Attempt { get; init; }
+}
+
 public sealed record Plan
 {
     /// <summary>What will be built, in a few plain sentences.</summary>
@@ -791,6 +805,9 @@ public sealed record RunStartedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunStartedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record RunStartedPayload
@@ -820,6 +837,9 @@ public sealed record PlanProposedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required PlanProposedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record PlanProposedPayload
@@ -856,6 +876,9 @@ public sealed record GateOpenedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required GateOpenedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record GateOpenedPayload
@@ -894,6 +917,9 @@ public sealed record GateResolvedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required GateResolvedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record GateResolvedPayload
@@ -929,6 +955,9 @@ public sealed record AgentStartedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required AgentStartedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record AgentStartedPayload
@@ -958,6 +987,9 @@ public sealed record AgentProgressEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required AgentProgressPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record AgentProgressPayload
@@ -990,6 +1022,9 @@ public sealed record AgentFinishedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required AgentFinishedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record AgentFinishedPayload
@@ -1019,6 +1054,9 @@ public sealed record LogLineEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required LogLinePayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record LogLinePayload
@@ -1051,6 +1089,9 @@ public sealed record FileChangedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required FileChangedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record FileChangedPayload
@@ -1087,6 +1128,9 @@ public sealed record TestsStartedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required TestsStartedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record TestsStartedPayload
@@ -1110,6 +1154,9 @@ public sealed record TestsFailedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required TestsFailedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record TestsFailedPayload
@@ -1136,6 +1183,9 @@ public sealed record HealAttemptEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required HealAttemptPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record HealAttemptPayload
@@ -1171,6 +1221,9 @@ public sealed record HealExhaustedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required HealExhaustedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record HealExhaustedPayload
@@ -1200,6 +1253,9 @@ public sealed record HealStoppedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required HealStoppedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record HealStoppedPayload
@@ -1223,6 +1279,9 @@ public sealed record TestsPassedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required TestsPassedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record TestsPassedPayload
@@ -1246,6 +1305,9 @@ public sealed record ReviewOpenedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required ReviewOpenedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record ReviewOpenedPayload
@@ -1272,6 +1334,9 @@ public sealed record RunPausedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunPausedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record RunPausedPayload
@@ -1298,6 +1363,9 @@ public sealed record RunResumedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunResumedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record RunResumedPayload
@@ -1321,6 +1389,9 @@ public sealed record UserEditedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required UserEditedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record UserEditedPayload
@@ -1344,6 +1415,9 @@ public sealed record SteerReceivedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required SteerReceivedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record SteerReceivedPayload
@@ -1367,6 +1441,9 @@ public sealed record FilesRevertedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required FilesRevertedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record FilesRevertedPayload
@@ -1390,6 +1467,9 @@ public sealed record BudgetReachedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required BudgetReachedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record BudgetReachedPayload
@@ -1416,6 +1496,9 @@ public sealed record RunFinishedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunFinishedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record RunFinishedPayload
@@ -1439,6 +1522,9 @@ public sealed record RunFailedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunFailedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record RunFailedPayload
@@ -1465,6 +1551,9 @@ public sealed record CostUpdatedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required CostUpdatedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record CostUpdatedPayload
@@ -1499,6 +1588,9 @@ public sealed record SkillsSelectedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required SkillsSelectedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 /// <summary>The Prompt Optimizer chose these vault skills for the run.</summary>
@@ -1523,6 +1615,9 @@ public sealed record ToolRequestedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required ToolRequestedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record ToolRequestedPayload
@@ -1558,6 +1653,9 @@ public sealed record ToolDecidedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required ToolDecidedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record ToolDecidedPayload
@@ -1591,6 +1689,9 @@ public sealed record ToolResultEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required ToolResultPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record ToolResultPayload
@@ -1624,6 +1725,9 @@ public sealed record AttachmentAddedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required AttachmentAddedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 public sealed record AttachmentAddedPayload
@@ -1669,6 +1773,9 @@ public sealed record SecurityFindingsEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required SecurityFindingsPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 /// <summary>The Security agent's findings; an empty list means it found nothing.</summary>
@@ -1706,6 +1813,9 @@ public sealed record ReviewVerdictEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required ReviewVerdictPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 /// <summary>The Review agent's verdict on the change, before the person's review gate.</summary>
@@ -1736,6 +1846,9 @@ public sealed record CommitCreatedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required CommitCreatedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 /// <summary>The DevOps agent committed the approved change.</summary>
@@ -1769,6 +1882,9 @@ public sealed record RunStoppedEvent : RunEvent
     [JsonPropertyName("payload")]
     [JsonRequired]
     public required RunStoppedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
 }
 
 /// <summary>The run was stopped: by the person, or at the cost cap. This is the run's last event; no run.failed follows (since Phase 3).</summary>

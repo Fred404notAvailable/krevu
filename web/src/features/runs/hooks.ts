@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useApi, useLive, type RunsApi } from '../../api';
-import { reduceRun, replay, type RunView } from './runView';
+import { reduceRun, replay, supersedes, type RunView } from './runView';
 
 /** One cached view per run, advanced by the events that arrived since the last read. */
 const caches = new WeakMap<RunsApi, Map<string, { view: RunView; count: number }>>();
@@ -11,7 +11,9 @@ export function readRunView(runs: RunsApi, runId: string): RunView {
   const events = runs.events(runId);
   let c = m.get(runId);
   if (!c || c.count !== events.length) {
-    const view = c && events.length > c.count ? events.slice(c.count).reduce(reduceRun, c.view) : replay(runId, events);
+    const fresh = c && events.length > c.count ? events.slice(c.count) : null;
+    // A later attempt of a step drops the earlier attempt's events: build the view again from the history.
+    const view = c && fresh && !fresh.some(supersedes) ? fresh.reduce(reduceRun, c.view) : replay(runId, events);
     c = { view, count: events.length };
     m.set(runId, c);
   }

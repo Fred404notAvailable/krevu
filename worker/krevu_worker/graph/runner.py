@@ -68,6 +68,17 @@ class Checkpoints:
         self.lock = threading.Lock()
         with self.lock:
             self._ledger.execute("CREATE TABLE IF NOT EXISTS krevu_cost_ledger (run_id TEXT PRIMARY KEY, cost REAL NOT NULL, tokens INTEGER NOT NULL)")
+            self._ledger.execute("CREATE TABLE IF NOT EXISTS krevu_node_attempts (run_id TEXT NOT NULL, node TEXT NOT NULL, step INTEGER NOT NULL, "
+                                 "attempts INTEGER NOT NULL, PRIMARY KEY (run_id, node, step))")
+
+    def next_attempt(self, run_id: str, node: str, step: int) -> int:
+        """Counts one more start of this node at this step (saved at once, so a restart sees it) and returns the count."""
+        with self.lock:
+            self._ledger.execute("INSERT INTO krevu_node_attempts (run_id, node, step, attempts) VALUES (?, ?, ?, 1) "
+                                 "ON CONFLICT(run_id, node, step) DO UPDATE SET attempts = attempts + 1", (run_id, node, step))
+            row = self._ledger.execute("SELECT attempts FROM krevu_node_attempts WHERE run_id = ? AND node = ? AND step = ?",
+                                       (run_id, node, step)).fetchone()
+        return int(row[0])
 
     def ledger(self, run_id: str) -> tuple[float, int] | None:
         """The run's cost so far, saved after every cost update (calls inside a node that did not finish count too)."""
@@ -111,12 +122,16 @@ class GraphRun:
         self.thread: threading.Thread | None = None
         self.error: BaseException | None = None
         self.started_monotonic = time.monotonic()
+        #: The node running now: every event it emits carries it as `origin` (see EventOrigin in the contracts).
+        self._origin: dict[str, Any] | None = None
         self.graph = self._build().compile(checkpointer=checkpoints.saver)
 
     # ---------------- events ----------------
 
     def emit(self, type_: str, payload: dict[str, Any]) -> None:
         event = {"contractVersion": 1, "type": type_, "runId": self.run_id, "at": now_iso(), "payload": payload}
+        if self._origin is not None:
+            event["origin"] = dict(self._origin)
         contract_io.read("run-event", event)   # a wrong event never leaves the worker
         self._emit_event(event)
 
@@ -277,7 +292,7 @@ class GraphRun:
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("handback", handback), ("open_review", open_review),
                          ("review_gate", review_gate), ("commit", commit)]:
-            g.add_node(name, fn)
+            g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
         g.add_edge("prompt_optimizer", "architect")
         g.add_edge("architect", "open_gate1")
@@ -289,6 +304,22 @@ class GraphRun:
         g.add_conditional_edges("review_gate", lambda s: END if s.status == "failed" else "commit", ["commit", END])
         g.add_edge("commit", END)
         return g
+
+    def _tagged(self, name: str, fn: Callable[[RunState], dict]) -> Callable[..., dict]:
+        """The node, with its events tagged by node, step and attempt. A node that runs again at the same
+        step (after a restart, or when an interrupt resumes it) is a new attempt; screens keep the latest."""
+        def node(s: RunState) -> dict:
+            # The step is the number of nodes finished before this one: a state update (a failure, a raised
+            # cap, a stop) leaves it alone, so a node that runs again is the same step.
+            step = s.nodes_done
+            attempt = self.checkpoints.next_attempt(self.run_id, name, step)
+            self._origin = {"node": name, "step": step, "attempt": attempt}
+            try:
+                out = fn(s)
+            finally:
+                self._origin = None
+            return {**out, "nodes_done": step + 1}
+        return node
 
     # ---------------- driving it ----------------
 

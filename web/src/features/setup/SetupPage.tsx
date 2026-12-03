@@ -78,7 +78,7 @@ export function SetupPage() {
 
   const saveKey = () => {
     if (!key.trim()) { setKeyErr('Enter a key first.'); return; }
-    api.settings.addModelKey('Anthropic', key.trim());
+    api.settings.addModelKey('DeepSeek', key.trim());
     setKey('');
     setKeyTest('idle');
   };
@@ -117,7 +117,7 @@ export function SetupPage() {
             ) : (
               <>
                 <PasswordField
-                  id="model-key" label="Anthropic API key" placeholder="sk-ant-…" autoComplete="off" spellCheck={false}
+                  id="model-key" label="DeepSeek API key" placeholder="sk-…" autoComplete="off" spellCheck={false}
                   value={key} error={keyErr}
                   onChange={(e) => { setKey(e.target.value); setKeyTest('idle'); }}
                 />

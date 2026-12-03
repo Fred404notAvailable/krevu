@@ -14,6 +14,7 @@ Optional:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -107,6 +108,9 @@ class Worker:
 
 
 def main() -> None:
+    # Debug output (KREVU_WORKER_LOG=debug) includes the token estimate against real usage per call.
+    level = os.environ.get("KREVU_WORKER_LOG", "info").strip().upper() or "INFO"
+    logging.basicConfig(stream=sys.stderr, level=getattr(logging, level, logging.INFO), format="%(levelname)s %(name)s: %(message)s")
     api = ApiClient(os.environ["KREVU_API_URL"], os.environ["KREVU_TOKEN"])
     engine = os.environ.get("KREVU_WORKER_ENGINE", "graph").strip().lower() or "graph"
     if engine not in ("graph", "fake"):

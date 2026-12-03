@@ -117,11 +117,11 @@ class Harness:
             self.cond.notify_all()
             return len(self.events)
 
-    def start(self) -> None:
+    def start(self, prompt: str = PROMPT) -> None:
         # The API writes run.started before it sends start_run.
         self._emit({"contractVersion": 1, "type": "run.started", "runId": self.run_id, "at": "2026-12-03T00:00:00.000Z",
-                    "payload": {"chatId": "chat_1", "projectId": "prj_1", "prompt": PROMPT}})
-        self.run.start({"contractVersion": 1, "type": "start_run", "runId": self.run_id, "prompt": PROMPT, "attachments": [],
+                    "payload": {"chatId": "chat_1", "projectId": "prj_1", "prompt": prompt}})
+        self.run.start({"contractVersion": 1, "type": "start_run", "runId": self.run_id, "prompt": prompt, "attachments": [],
                         "project": {"projectId": "prj_1"}, "settings": {"costCap": self.cap}})
 
     def types(self) -> list[str]:

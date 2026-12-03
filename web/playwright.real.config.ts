@@ -13,6 +13,9 @@ import { defineConfig } from '@playwright/test';
  *
  *   npx playwright test -c playwright.real.config.ts
  */
+// No test may reach the real model: the API and the worker started below never see a key.
+delete process.env.KREVU_DEEPSEEK_API_KEY;
+
 const WEB = 4181;
 const API = 5318;
 process.env.KREVU_E2E_DATA ??= path.join(os.tmpdir(), `krevu-e2e-${process.pid}-${Date.now()}`);

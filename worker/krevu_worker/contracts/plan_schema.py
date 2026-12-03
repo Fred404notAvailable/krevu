@@ -3,11 +3,41 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import common_schema
+
+
+class PlanPackage(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: Annotated[
+        str,
+        Field(
+            description="The package's name as its registry spells it (an npm scope allowed).",
+            pattern='^(@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]{0,213}$',
+        ),
+    ]
+    version: Annotated[
+        str,
+        Field(
+            description='One exact version: no ranges, no ^ or ~, no wildcards.',
+            pattern='^[0-9]+(\\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$',
+        ),
+    ]
+    manager: Literal['npm', 'pip', 'dotnet']
+    reason: Annotated[
+        str, Field(description='Why the task needs it, in a sentence.', min_length=1)
+    ]
+    project: Annotated[
+        str | None,
+        Field(
+            description='dotnet only: the .csproj to add it to, when the project has more than one.'
+        ),
+    ] = None
 
 
 class PlanTask(BaseModel):
@@ -31,6 +61,12 @@ class PlanTask(BaseModel):
     acceptance: Annotated[
         list[str], Field(description='Checks that show the task is done.')
     ]
+    packages: Annotated[
+        list[PlanPackage] | None,
+        Field(
+            description='Packages this task installs (deps.add). Absent or empty: none. Any other package is refused.'
+        ),
+    ] = None
 
 
 class Plan(BaseModel):

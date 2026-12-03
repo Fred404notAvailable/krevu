@@ -1,0 +1,27 @@
+{
+  "summary": "Validate request bodies with zod.",
+  "risks": [],
+  "tasks": [
+    {
+      "id": "validate",
+      "title": "Body validation",
+      "description": "Validate POST /users bodies.",
+      "subagent": "api_backend",
+      "filesAllowed": [
+        "src/users.ts"
+      ],
+      "dependsOn": [],
+      "acceptance": [
+        "A bad body gets 400"
+      ],
+      "packages": [
+        {
+          "name": "zod",
+          "version": "3.23.8",
+          "manager": "npm",
+          "reason": "Schema validation for request bodies."
+        }
+      ]
+    }
+  ]
+}

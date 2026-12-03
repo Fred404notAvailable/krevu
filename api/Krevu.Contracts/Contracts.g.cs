@@ -724,6 +724,34 @@ public sealed record PlanTask
     [JsonPropertyName("acceptance")]
     [JsonRequired]
     public required IReadOnlyList<string> Acceptance { get; init; }
+    /// <summary>Packages this task installs (deps.add). Absent or empty: none. Any other package is refused.</summary>
+    [JsonPropertyName("packages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlanPackage>? Packages { get; init; }
+}
+
+/// <summary>A package a task needs, approved with the plan at Gate 1. deps.add installs only these, with this exact version.</summary>
+public sealed record PlanPackage
+{
+    /// <summary>The package's name as its registry spells it (an npm scope allowed).</summary>
+    [JsonPropertyName("name")]
+    [JsonRequired]
+    public required string Name { get; init; }
+    /// <summary>One exact version: no ranges, no ^ or ~, no wildcards.</summary>
+    [JsonPropertyName("version")]
+    [JsonRequired]
+    public required string Version { get; init; }
+    [JsonPropertyName("manager")]
+    [JsonRequired]
+    public required PlanPackageManager Manager { get; init; }
+    /// <summary>Why the task needs it, in a sentence.</summary>
+    [JsonPropertyName("reason")]
+    [JsonRequired]
+    public required string Reason { get; init; }
+    /// <summary>dotnet only: the .csproj to add it to, when the project has more than one.</summary>
+    [JsonPropertyName("project")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Project { get; init; }
 }
 
 public sealed record Project
@@ -2323,6 +2351,14 @@ public enum TestResultStatus
     [JsonStringEnumMemberName("pass")] Pass,
     [JsonStringEnumMemberName("fail")] Fail,
     [JsonStringEnumMemberName("pending")] Pending,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PlanPackageManager>))]
+public enum PlanPackageManager
+{
+    [JsonStringEnumMemberName("npm")] Npm,
+    [JsonStringEnumMemberName("pip")] Pip,
+    [JsonStringEnumMemberName("dotnet")] Dotnet,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GateResolvedPayloadDecision>))]

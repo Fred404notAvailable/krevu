@@ -324,6 +324,32 @@ export interface PlanTask {
    * Checks that show the task is done.
    */
   acceptance: string[];
+  /**
+   * Packages this task installs (deps.add). Absent or empty: none. Any other package is refused.
+   */
+  packages?: PlanPackage[];
+}
+/**
+ * A package a task needs, approved with the plan at Gate 1. deps.add installs only these, with this exact version.
+ */
+export interface PlanPackage {
+  /**
+   * The package's name as its registry spells it (an npm scope allowed).
+   */
+  name: string;
+  /**
+   * One exact version: no ranges, no ^ or ~, no wildcards.
+   */
+  version: string;
+  manager: 'npm' | 'pip' | 'dotnet';
+  /**
+   * Why the task needs it, in a sentence.
+   */
+  reason: string;
+  /**
+   * dotnet only: the .csproj to add it to, when the project has more than one.
+   */
+  project?: string;
 }
 /**
  * A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.

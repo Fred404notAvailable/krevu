@@ -24,6 +24,7 @@ instruction.
 | `shell.run` | `command` | Gate 1 approved, and the command passes the deny list | the sandbox, as `krevu` | **no** | 120 s, killed from the host; output capped at 64 KiB each |
 | `check.run` | none | Gate 1 approved | the project's build or typecheck in the sandbox | no | the command comes from the project (docs/sandbox.md), not the model |
 | `deps.install` | `manager`: `npm`, `pip` or `dotnet` | Gate 1 approved, the manager is the project's, and versions are locked or pinned | the sandbox | **yes, the registries only** | `npm ci` with a lockfile (else `npm install` only if every version is exact), `pip install --user -r requirements.txt` with `name==version` lines, `dotnet restore` with exact `PackageReference` versions; 300 s |
+| `deps.add` | `name`, `version`, `manager`, `taskId` | Gate 1 approved, and the calling task's `packages` in the plan list this exact name, version and manager (a `fix-`/`changes-` task: any package the plan lists) | the sandbox | **yes, the registries only** | `npm install --save-exact`, `pip install --user` (and the line in `requirements.txt`), `dotnet add package --version`. A name one character away from a listed one is refused as a look-alike. 300 s |
 | `test.run` | `suite` (optional: a test file or name, `[A-Za-z0-9_./:-]`) | Gate 1 approved | the project's test command in the sandbox | no | a structured result (below); 300 s |
 
 Any other tool is denied. Every argument named like a path (`path`, `paths`, `file`, `files`,

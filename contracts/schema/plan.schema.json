@@ -81,6 +81,52 @@
             "type": "string"
           },
           "description": "Checks that show the task is done."
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanPackage"
+          },
+          "description": "Packages this task installs (deps.add). Absent or empty: none. Any other package is refused."
+        }
+      }
+    },
+    "PlanPackage": {
+      "description": "A package a task needs, approved with the plan at Gate 1. deps.add installs only these, with this exact version.",
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "manager",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]{0,213}$",
+          "description": "The package's name as its registry spells it (an npm scope allowed)."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$",
+          "description": "One exact version: no ranges, no ^ or ~, no wildcards."
+        },
+        "manager": {
+          "enum": [
+            "npm",
+            "pip",
+            "dotnet"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the task needs it, in a sentence."
+        },
+        "project": {
+          "type": "string",
+          "description": "dotnet only: the .csproj to add it to, when the project has more than one."
         }
       }
     }

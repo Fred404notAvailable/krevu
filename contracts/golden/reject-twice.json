@@ -81,7 +81,7 @@
     "payload": {
       "agent": "architect",
       "stream": "stdout",
-      "text": "Found Express 5, no auth, no database layer yet."
+      "text": "Found Node 24 and no dependencies; no auth and no users yet."
     }
   },
   {
@@ -122,7 +122,7 @@
     "type": "plan.proposed",
     "payload": {
       "version": 1,
-      "markdown": "# Plan: Build a REST API with auth\n\nVersion 1 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A Postgres `users` table and two queries\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
+      "markdown": "# Plan: Build a REST API with auth\n\nVersion 1 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A `users` table (in memory) and its queries\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
       "estimatedCost": 0.38,
       "files": [
         "src/server.ts",
@@ -132,7 +132,7 @@
         "tests/users.test.ts"
       ],
       "plan": {
-        "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+        "summary": "A users API guarded by signed tokens, on a users table (in memory in the demo), with tests.",
         "risks": [
           "Deleting a user who does not exist must answer 404, not crash.",
           "Tokens are signed with a development secret until JWT_SECRET is set."
@@ -141,7 +141,7 @@
           {
             "id": "db",
             "title": "Users table and queries",
-            "description": "A Postgres pool and two queries: find a user, delete a user row.",
+            "description": "A users table and the queries: find, list and delete a user.",
             "subagent": "db",
             "filesAllowed": [
               "src/db.ts"
@@ -264,7 +264,7 @@
     "payload": {
       "agent": "architect",
       "stream": "stdout",
-      "text": "Found Express 5, no auth, no database layer yet."
+      "text": "Found Node 24 and no dependencies; no auth and no users yet."
     }
   },
   {
@@ -305,7 +305,7 @@
     "type": "plan.proposed",
     "payload": {
       "version": 2,
-      "markdown": "# Plan: Build a REST API with auth\n\nVersion 2 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A Postgres `users` table and two queries\n\n## Changed after your note\n> Use sessions.\n\n- Revised the routes and checks to follow your note.\n- Kept the same files, so the estimate is unchanged.\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
+      "markdown": "# Plan: Build a REST API with auth\n\nVersion 2 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A `users` table (in memory) and its queries\n\n## Changed after your note\n> Use sessions.\n\n- Revised the routes and checks to follow your note.\n- Kept the same files, so the estimate is unchanged.\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
       "estimatedCost": 0.38,
       "files": [
         "src/server.ts",
@@ -315,7 +315,7 @@
         "tests/users.test.ts"
       ],
       "plan": {
-        "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+        "summary": "A users API guarded by signed tokens, on a users table (in memory in the demo), with tests.",
         "risks": [
           "Deleting a user who does not exist must answer 404, not crash.",
           "Tokens are signed with a development secret until JWT_SECRET is set."
@@ -324,7 +324,7 @@
           {
             "id": "db",
             "title": "Users table and queries",
-            "description": "A Postgres pool and two queries: find a user, delete a user row.",
+            "description": "A users table and the queries: find, list and delete a user.",
             "subagent": "db",
             "filesAllowed": [
               "src/db.ts"

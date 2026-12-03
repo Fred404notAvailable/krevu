@@ -42,7 +42,10 @@ def system_prompt(nonce: str) -> str:
         "Answer with JSON only: one Plan object, exactly this shape and nothing else:\n"
         '{"summary": "<what will be built, a few plain sentences>", "risks": ["<what could go wrong>"], '
         '"tasks": [{"id": "<short-id>", "title": "...", "description": "...", "subagent": "<one of the subagents>", '
-        '"filesAllowed": ["<relative/path>"], "dependsOn": ["<task id>"], "acceptance": ["<how we know it is done>"]}]}\n'
+        '"filesAllowed": ["<relative/path>"], "dependsOn": ["<task id>"], "acceptance": ["<how we know it is done>"], '
+        '"packages": [{"name": "<package>", "version": "<exact version>", "manager": "npm|pip|dotnet", "reason": "..."}]}]}\n'
+        "Leave packages out unless a task cannot be done without a new package; the person approves each one, and no "
+        "other package can be installed.\n"
         "Rules: task ids are unique; dependsOn names existing tasks and has no cycles; two tasks that can run at the "
         "same time (neither depends on the other, directly or not) never list the same file; paths are relative to "
         "the project, use forward slashes, and never contain '..'.\n"
@@ -159,6 +162,10 @@ def markdown(prompt: str, plan: dict, version: int, files: list[tuple[str, bool]
         lines.append(f"- **{t['title']}** ({t['subagent']}{after}): {t['description']}")
         if t["acceptance"]:
             lines.append(f"  Done when: {'; '.join(t['acceptance'])}")
+    packages = [(t["id"], p) for t in plan["tasks"] for p in t.get("packages", []) or []]
+    if packages:
+        lines += ["", "## Packages to install", "Approving the plan approves these, at these exact versions; nothing else can be installed."]
+        lines += [f"- `{p['name']}@{p['version']}` ({p['manager']}, task {tid}): {p['reason']}" for tid, p in packages]
     if plan["risks"]:
         lines += ["", "## Risks"] + [f"- {r}" for r in plan["risks"]]
     lines += ["", "## Estimate", f"About {tokens:,} tokens, ${money(cost)}. Your cap is ${money(cap)} per run.", ""]

@@ -43,7 +43,7 @@ ROLE = {
 }
 
 
-def tool_specs(writes: bool) -> list[dict]:
+def tool_specs(writes: bool, packages: bool = False) -> list[dict]:
     """The function tools a sub-agent may call (OpenAI format)."""
     def fn(name: str, description: str, props: dict, required: list[str]) -> dict:
         return {"type": "function", "function": {"name": name, "description": description,
@@ -63,6 +63,10 @@ def tool_specs(writes: bool) -> list[dict]:
                                                                   "required": ["find", "replace"]}}}, ["path", "edits"]),
             fn("fs_delete", "Delete a file. Only the files your task may write.", {"path": path}, ["path"]),
         ]
+    if packages:
+        specs.append(fn("deps_add", "Install one of the packages your task lists (exact name and version). No other package can be installed.",
+                        {"name": {"type": "string"}, "version": {"type": "string"}, "manager": {"type": "string", "enum": ["npm", "pip", "dotnet"]}},
+                        ["name", "version", "manager"]))
     specs.append(fn("finish", "Say the task is done, with one sentence about what you changed.", {"summary": {"type": "string"}}, ["summary"]))
     return specs
 
@@ -147,7 +151,7 @@ def run_task(ctx: AgentContext, task: dict, messages: list[dict], *, task_id: st
     result = TaskResult(tid, sub, "")
     ctx.emit("agent.started", {"agent": AGENT, "step": title or task["title"], "subagent": sub})
     for round_ in range(CHECK_RETRIES + 1):
-        result.summary = tool_loop(ctx, sub, tid, step, messages, result)
+        result.summary = tool_loop(ctx, sub, tid, step, messages, result, packages=bool(task.get("packages")))
         ctx.check()
         check = ctx.tools.call(AGENT, "check.run", {}, subagent=sub)
         output = _check_output(check)
@@ -173,9 +177,10 @@ def _check_output(a: ToolAnswer) -> str:
     return (r.get("stdout", "") + ("\n" + r["stderr"] if r.get("stderr") else "")).strip() or f"exit code {r.get('exitCode')}"
 
 
-def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[dict], result: TaskResult) -> str:
+def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[dict], result: TaskResult,
+              packages: bool = False) -> str:
     """Model turns until the sub-agent calls finish (or answers without a tool call). Returns its summary."""
-    tools = tool_specs(writes=True)
+    tools = tool_specs(writes=True, packages=packages)
     for _ in range(MAX_TURNS):
         completion: Completion = ctx.call_tools(AGENT, step, messages, tools)
         if not completion.tool_calls:
@@ -206,6 +211,16 @@ def run_call(ctx: AgentContext, sub: str, tid: str, name: str, raw_args: str, re
         return as_data(name, "error: the arguments are not a JSON object", ctx.nonce), None
     if name == "finish":
         return "ok", str(args.get("summary", "")).strip()[:300] or "Done."
+    if name == "deps_add":
+        gate_args = {k: str(args.get(k, "")) for k in ("name", "version", "manager")} | {"taskId": tid}
+        answer = ctx.tools.call(AGENT, "deps.add", gate_args, subagent=sub)
+        what = f"{gate_args['name']}@{gate_args['version']}"
+        if not answer.ok:
+            ctx.emit("agent.progress", {"agent": AGENT, "subagent": sub, "message": f"Refused: install {what} ({answer.message})", "tool": "deps.add"})
+            return as_data("deps.add", f"refused ({answer.code}): {answer.message}", ctx.nonce), None
+        ctx.emit("agent.progress", {"agent": AGENT, "subagent": sub, "message": f"Installed {what}", "tool": "deps.add"})
+        r = answer.result
+        return as_data("deps.add", json.dumps({k: r.get(k) for k in ("exitCode", "stdout", "stderr", "manifest")}), ctx.nonce), None
     tool = GATE_TOOL.get(name)
     if tool is None:
         return as_data(name, f"error: {name} is not one of your tools", ctx.nonce), None
@@ -245,6 +260,10 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 
 def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
+    pkgs = task.get("packages") or []
+    if pkgs:
+        allowed += "\n\nPackages you may install with deps_add (exactly these):\n" + "\n".join(
+            f"- {p['name']} {p['version']} ({p['manager']})" for p in pkgs)
     user = (f"Your task ({task['id']}): {task['title']}\n{task['description']}\n\n"
             f"Done when:\n" + "\n".join(f"- {a}" for a in task["acceptance"]) + "\n\n"
             f"Files you may write:\n{allowed}\n\n"

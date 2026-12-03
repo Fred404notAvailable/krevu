@@ -1,4 +1,5 @@
-"""The simulated run's content, ported from web/src/api/mock/script.ts (and diff.ts).
+"""The simulated run's content, ported from web/src/api/mock/script.ts (and diff.ts). The files'
+content comes from contracts/demo-project.json and contracts/demo-story.json, as the mock's does.
 
 Keep the two in step: contracts/golden/*.json holds the mock's events, and the
 worker tests check that the fake worker sends the same ones.
@@ -9,133 +10,22 @@ from __future__ import annotations
 import math
 import re
 
-SERVER_BEFORE = """import express from 'express';
+from . import demo
 
-const app = express();
-app.use(express.json());
+# The story's code: contracts/demo-project.json and contracts/demo-story.json (fake/demo.py reads them).
+SERVER_BEFORE = demo.SERVER_BEFORE
+SERVER_AFTER = demo.SERVER_AFTER
+DB = demo.DB
+AUTH = demo.AUTH
+USERS_V1 = demo.USERS_V1
+#: The first heal attempt, which still fails, and the fix.
+USERS_V2 = demo.USERS_PARTIAL
+USERS_V3 = demo.USERS_FIXED
+TESTS_FILE = demo.TESTS
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
+TEST_NAMES = list(demo.TEST_NAMES)
 
-app.listen(3000, () => console.log('Listening on :3000'));
-"""
-
-SERVER_AFTER = """import express from 'express';
-import { requireAuth } from './auth';
-import { usersRouter } from './users';
-
-const app = express();
-app.use(express.json());
-
-app.get('/health', (_req, res) => res.json({ ok: true }));
-app.use('/users', requireAuth, usersRouter);
-
-app.listen(3000, () => console.log('Listening on :3000'));
-"""
-
-DB = """import { Pool } from 'pg';
-
-export const db = new Pool({ connectionString: process.env.DATABASE_URL });
-
-export interface User {
-  id: string;
-  email: string;
-  passwordHash: string;
-}
-
-export async function findUser(id: string): Promise<User | undefined> {
-  const { rows } = await db.query('select * from users where id = $1', [id]);
-  return rows[0];
-}
-
-export async function deleteUserRow(id: string): Promise<void> {
-  await db.query('delete from users where id = $1', [id]);
-}
-"""
-
-AUTH = """import jwt from 'jsonwebtoken';
-import type { Request, Response, NextFunction } from 'express';
-
-const SECRET = process.env.JWT_SECRET ?? 'dev-only-secret';
-
-export interface AuthedRequest extends Request {
-  user?: { id: string; email: string };
-}
-
-export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Sign in first.' });
-  try {
-    req.user = jwt.verify(token, SECRET) as AuthedRequest['user'];
-    next();
-  } catch {
-    res.status(401).json({ error: 'Your session has expired.' });
-  }
-}
-
-export function signToken(user: { id: string; email: string }) {
-  return jwt.sign(user, SECRET, { expiresIn: '15m' });
-}
-"""
-
-USERS_HEAD = """import { Router } from 'express';
-import type { AuthedRequest } from './auth';
-import { findUser, deleteUserRow } from './db';
-
-export const usersRouter = Router();
-
-usersRouter.get('/:id', async (req, res) => {
-  const user = await findUser(req.params.id);
-  if (!user) return res.status(404).json({ error: 'No such user.' });
-  res.json({ id: user.id, email: user.email });
-});
-
-usersRouter.delete('/:id', async (req: AuthedRequest, res) => {
-  const target = await findUser(req.params.id);
-"""
-USERS_TAIL = """  if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });
-  await deleteUserRow(req.params.id);
-  res.status(204).end();
-});
-"""
-
-USERS_V1 = USERS_HEAD + USERS_TAIL
-USERS_V2 = USERS_HEAD + "  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n" + USERS_TAIL
-USERS_V3 = USERS_HEAD + "  if (!target) return res.status(404).json({ error: 'No such user.' });\n" + USERS_TAIL
-
-TESTS_FILE = """import { describe, it, expect } from 'vitest';
-import request from 'supertest';
-import { app } from '../src/server';
-import { signToken } from '../src/auth';
-
-const token = signToken({ id: 'u1', email: 'ada@example.com' });
-const auth = { Authorization: `Bearer ${token}` };
-
-describe('users', () => {
-  it('auth.login rejects a missing token', async () => {
-    expect((await request(app).get('/users/u1')).status).toBe(401);
-  });
-  it('auth.refresh accepts a fresh token', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).status).toBe(200);
-  });
-  it('users.create stores a user', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).body.email).toBe('ada@example.com');
-  });
-  it('users.delete returns 404 for an unknown user', async () => {
-    expect((await request(app).delete('/users/nobody').set(auth)).status).toBe(404);
-  });
-  it('users.list hides password hashes', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).body.passwordHash).toBeUndefined();
-  });
-});
-"""
-
-TEST_NAMES = ["auth.login", "auth.refresh", "users.create", "users.delete", "users.list"]
-
-FAILING_TEST = {
-    "name": "users.delete",
-    "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-    "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14",
-}
+FAILING_TEST = dict(demo.FAILING_TEST)
 
 HEAL_PATH = "src/users.ts"
 
@@ -161,11 +51,11 @@ SKILLS = [
 ]
 
 PLAN = {
-    "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+    "summary": "A users API guarded by signed tokens, on a users table (in memory in the demo), with tests.",
     "risks": ["Deleting a user who does not exist must answer 404, not crash.",
               "Tokens are signed with a development secret until JWT_SECRET is set."],
     "tasks": [
-        {"id": "db", "title": "Users table and queries", "description": "A Postgres pool and two queries: find a user, delete a user row.",
+        {"id": "db", "title": "Users table and queries", "description": "A users table and the queries: find, list and delete a user.",
          "subagent": "db", "filesAllowed": ["src/db.ts"], "dependsOn": [], "acceptance": ["findUser returns undefined for an unknown id"]},
         {"id": "auth", "title": "JWT middleware", "description": "requireAuth checks the bearer token; signToken issues one for 15 minutes.",
          "subagent": "api_backend", "filesAllowed": ["src/auth.ts"], "dependsOn": [], "acceptance": ["A missing token gets 401"]},
@@ -198,7 +88,7 @@ def plan_markdown(prompt: str, version: int, cap: float, reason: str | None = No
         "## What will be built",
         "- REST routes for users: `GET /users/:id` and `DELETE /users/:id`",
         "- JWT auth middleware that guards `/users`",
-        "- A Postgres `users` table and two queries",
+        "- A `users` table (in memory) and its queries",
     ]
     if reason:
         lines += ["", "## Changed after your note", f"> {reason}", "",

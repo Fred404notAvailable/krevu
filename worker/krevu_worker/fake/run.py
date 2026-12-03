@@ -221,7 +221,7 @@ class FakeRun:
             if answer["type"] == "tool_error":
                 self.log(f"read_file package.json was not allowed: {answer.get('message', 'rejected')}", "architect", "stderr")
             self.progress("architect", "Read package.json and src/server.ts", "read_file")
-            self.log("Found Express 5, no auth, no database layer yet.", "architect")
+            self.log("Found Node 24 and no dependencies; no auth and no users yet.", "architect")
             self.charge(0.03, 3400)
         self.step(1200, read)
 

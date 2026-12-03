@@ -81,7 +81,7 @@
     "payload": {
       "agent": "architect",
       "stream": "stdout",
-      "text": "Found Express 5, no auth, no database layer yet."
+      "text": "Found Node 24 and no dependencies; no auth and no users yet."
     }
   },
   {
@@ -122,7 +122,7 @@
     "type": "plan.proposed",
     "payload": {
       "version": 1,
-      "markdown": "# Plan: Build a REST API with auth\n\nVersion 1 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A Postgres `users` table and two queries\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
+      "markdown": "# Plan: Build a REST API with auth\n\nVersion 1 · Architect\n\n## What will be built\n- REST routes for users: `GET /users/:id` and `DELETE /users/:id`\n- JWT auth middleware that guards `/users`\n- A `users` table (in memory) and its queries\n\n## Files\n- `src/server.ts` (change)\n- `src/db.ts` (new)\n- `src/auth.ts` (new)\n- `src/users.ts` (new)\n- `tests/users.test.ts` (new)\n\n## Crew\n- API developer: auth in `src/auth.ts`, routes in `src/users.ts` and `src/server.ts`\n- DB developer: `src/db.ts`\n- Test engineer: 5 tests in `tests/users.test.ts`\n- QA runs the tests; Security checks the change; Review and you approve it; DevOps commits it\n\n## Estimate\nAbout 42,000 tokens, $0.38. Your cap is $2.00 per run.\n",
       "estimatedCost": 0.38,
       "files": [
         "src/server.ts",
@@ -132,7 +132,7 @@
         "tests/users.test.ts"
       ],
       "plan": {
-        "summary": "A users API guarded by JWT auth, on a Postgres users table, with tests.",
+        "summary": "A users API guarded by signed tokens, on a users table (in memory in the demo), with tests.",
         "risks": [
           "Deleting a user who does not exist must answer 404, not crash.",
           "Tokens are signed with a development secret until JWT_SECRET is set."
@@ -141,7 +141,7 @@
           {
             "id": "db",
             "title": "Users table and queries",
-            "description": "A Postgres pool and two queries: find a user, delete a user row.",
+            "description": "A users table and the queries: find, list and delete a user.",
             "subagent": "db",
             "filesAllowed": [
               "src/db.ts"
@@ -284,7 +284,7 @@
     "payload": {
       "path": "src/db.ts",
       "before": null,
-      "after": "import { Pool } from 'pg';\n\nexport const db = new Pool({ connectionString: process.env.DATABASE_URL });\n\nexport interface User {\n  id: string;\n  email: string;\n  passwordHash: string;\n}\n\nexport async function findUser(id: string): Promise<User | undefined> {\n  const { rows } = await db.query('select * from users where id = $1', [id]);\n  return rows[0];\n}\n\nexport async function deleteUserRow(id: string): Promise<void> {\n  await db.query('delete from users where id = $1', [id]);\n}\n",
+      "after": "export interface User {\n  id: string;\n  email: string;\n}\n\n/** The users table (in memory in the demo; a Postgres pool in production). */\nconst users = new Map<string, User>();\n\nexport function addUser(user: User): User {\n  users.set(user.id, user);\n  return user;\n}\n\nexport function findUser(id: string): User | undefined {\n  return users.get(id);\n}\n\nexport function listUsers(): User[] {\n  return [...users.values()];\n}\n\nexport function deleteUser(id: string): boolean {\n  return users.delete(id);\n}\n\nexport function resetUsers(): void {\n  users.clear();\n}\n",
       "agent": "developer",
       "subagent": "db"
     }
@@ -340,7 +340,7 @@
     "payload": {
       "path": "src/users.ts",
       "before": null,
-      "after": "import { Router } from 'express';\nimport type { AuthedRequest } from './auth';\nimport { findUser, deleteUserRow } from './db';\n\nexport const usersRouter = Router();\n\nusersRouter.get('/:id', async (req, res) => {\n  const user = await findUser(req.params.id);\n  if (!user) return res.status(404).json({ error: 'No such user.' });\n  res.json({ id: user.id, email: user.email });\n});\n\nusersRouter.delete('/:id', async (req: AuthedRequest, res) => {\n  const target = await findUser(req.params.id);\n  if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });\n  await deleteUserRow(req.params.id);\n  res.status(204).end();\n});\n",
+      "after": "import type { IncomingMessage, ServerResponse } from 'node:http';\nimport { requireAuth } from './auth.ts';\nimport { deleteUser, findUser, listUsers } from './db.ts';\nimport { json } from './server.ts';\n\n/** GET /users, GET /users/:id and DELETE /users/:id, behind requireAuth. True when it answered. */\nexport function usersRoutes(req: IncomingMessage, res: ServerResponse): boolean {\n  const match = /^\\/users(?:\\/([^/]+))?$/.exec(req.url ?? '');\n  if (!match) return false;\n  const me = requireAuth(req);\n  if (!me) {\n    json(res, 401, { error: 'Sign in first.' });\n    return true;\n  }\n  const id = match[1];\n  if (req.method === 'GET' && !id) {\n    json(res, 200, listUsers());\n    return true;\n  }\n  if (req.method === 'GET' && id) {\n    const user = findUser(id);\n    json(res, user ? 200 : 404, user ?? { error: 'No such user.' });\n    return true;\n  }\n  if (req.method === 'DELETE' && id) {\n    if (id !== me) {\n      json(res, 403, { error: 'You can only delete yourself.' });\n      return true;\n    }\n    deleteUser(id);\n    json(res, 200, { deleted: id });\n    return true;\n  }\n  json(res, 405, { error: 'Method not allowed.' });\n  return true;\n}\n",
       "agent": "developer",
       "subagent": "api_backend"
     }
@@ -396,7 +396,7 @@
     "payload": {
       "path": "src/auth.ts",
       "before": null,
-      "after": "import jwt from 'jsonwebtoken';\nimport type { Request, Response, NextFunction } from 'express';\n\nconst SECRET = process.env.JWT_SECRET ?? 'dev-only-secret';\n\nexport interface AuthedRequest extends Request {\n  user?: { id: string; email: string };\n}\n\nexport function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {\n  const token = req.headers.authorization?.replace('Bearer ', '');\n  if (!token) return res.status(401).json({ error: 'Sign in first.' });\n  try {\n    req.user = jwt.verify(token, SECRET) as AuthedRequest['user'];\n    next();\n  } catch {\n    res.status(401).json({ error: 'Your session has expired.' });\n  }\n}\n\nexport function signToken(user: { id: string; email: string }) {\n  return jwt.sign(user, SECRET, { expiresIn: '15m' });\n}\n",
+      "after": "import { createHmac, timingSafeEqual } from 'node:crypto';\nimport type { IncomingMessage } from 'node:http';\n\nconst SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-me';\nconst FIFTEEN_MINUTES = 15 * 60 * 1000;\n\nfunction sign(payload: string): string {\n  return createHmac('sha256', SECRET).update(payload).digest('base64url');\n}\n\n/** A token for the user, valid for 15 minutes. */\nexport function signToken(userId: string, now = Date.now()): string {\n  const payload = Buffer.from(JSON.stringify({ sub: userId, exp: now + FIFTEEN_MINUTES })).toString('base64url');\n  return `${payload}.${sign(payload)}`;\n}\n\n/** The user id in a valid bearer token, or null. */\nexport function requireAuth(req: IncomingMessage, now = Date.now()): string | null {\n  const header = req.headers.authorization ?? '';\n  const token = header.startsWith('Bearer ') ? header.slice(7) : '';\n  const [payload, signature] = token.split('.');\n  if (!payload || !signature) return null;\n  const expected = Buffer.from(sign(payload));\n  const given = Buffer.from(signature);\n  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;\n  const { sub, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());\n  return exp > now ? sub : null;\n}\n",
       "agent": "developer",
       "subagent": "api_backend"
     }
@@ -478,8 +478,8 @@
     "type": "file.changed",
     "payload": {
       "path": "src/server.ts",
-      "before": "import express from 'express';\n\nconst app = express();\napp.use(express.json());\n\napp.get('/health', (_req, res) => res.json({ ok: true }));\n\napp.listen(3000, () => console.log('Listening on :3000'));\n",
-      "after": "import express from 'express';\nimport { requireAuth } from './auth';\nimport { usersRouter } from './users';\n\nconst app = express();\napp.use(express.json());\n\napp.get('/health', (_req, res) => res.json({ ok: true }));\napp.use('/users', requireAuth, usersRouter);\n\napp.listen(3000, () => console.log('Listening on :3000'));\n",
+      "before": "import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';\n\nexport type Handler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;\n\nexport function json(res: ServerResponse, status: number, body: unknown): void {\n  res.writeHead(status, { 'content-type': 'application/json' });\n  res.end(JSON.stringify(body));\n}\n\n/** The service: /health, and 404 for anything else. */\nexport function app(): Handler {\n  return (req, res) => {\n    if (req.url === '/health') return json(res, 200, { ok: true });\n    json(res, 404, { error: 'Not found' });\n  };\n}\n\nif (import.meta.main) {\n  createServer(app()).listen(Number(process.env.PORT ?? 3000));\n}\n",
+      "after": "import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';\nimport { usersRoutes } from './users.ts';\n\nexport type Handler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;\n\nexport function json(res: ServerResponse, status: number, body: unknown): void {\n  res.writeHead(status, { 'content-type': 'application/json' });\n  res.end(JSON.stringify(body));\n}\n\n/** The service: /health, and 404 for anything else. */\nexport function app(): Handler {\n  return (req, res) => {\n    if (req.url === '/health') return json(res, 200, { ok: true });\n    if (usersRoutes(req, res)) return;\n    json(res, 404, { error: 'Not found' });\n  };\n}\n\nif (import.meta.main) {\n  createServer(app()).listen(Number(process.env.PORT ?? 3000));\n}\n",
       "agent": "developer",
       "subagent": "api_backend"
     }
@@ -565,7 +565,7 @@
     "payload": {
       "path": "tests/users.test.ts",
       "before": null,
-      "after": "import { describe, it, expect } from 'vitest';\nimport request from 'supertest';\nimport { app } from '../src/server';\nimport { signToken } from '../src/auth';\n\nconst token = signToken({ id: 'u1', email: 'ada@example.com' });\nconst auth = { Authorization: `Bearer ${token}` };\n\ndescribe('users', () => {\n  it('auth.login rejects a missing token', async () => {\n    expect((await request(app).get('/users/u1')).status).toBe(401);\n  });\n  it('auth.refresh accepts a fresh token', async () => {\n    expect((await request(app).get('/users/u1').set(auth)).status).toBe(200);\n  });\n  it('users.create stores a user', async () => {\n    expect((await request(app).get('/users/u1').set(auth)).body.email).toBe('ada@example.com');\n  });\n  it('users.delete returns 404 for an unknown user', async () => {\n    expect((await request(app).delete('/users/nobody').set(auth)).status).toBe(404);\n  });\n  it('users.list hides password hashes', async () => {\n    expect((await request(app).get('/users/u1').set(auth)).body.passwordHash).toBeUndefined();\n  });\n});\n",
+      "after": "import { test, before, after, beforeEach } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { createServer, type Server } from 'node:http';\nimport { app } from '../src/server.ts';\nimport { signToken, requireAuth } from '../src/auth.ts';\nimport { addUser, resetUsers } from '../src/db.ts';\n\nlet server: Server;\nlet base = '';\n\nbefore(async () => {\n  server = createServer(app());\n  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));\n  const address = server.address();\n  base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;\n});\nafter(() => server.close());\nbeforeEach(() => {\n  resetUsers();\n  addUser({ id: 'u1', email: 'ada@example.com' });\n  addUser({ id: 'u2', email: 'grace@example.com' });\n});\n\nconst as = (id: string) => ({ authorization: `Bearer ${signToken(id)}` });\n\ntest('auth.login', async () => {\n  const res = await fetch(`${base}/users`);\n  assert.equal(res.status, 401, 'expected 401 without a token');\n});\n\ntest('auth.refresh', () => {\n  const token = signToken('u1', 0);\n  const req = { headers: { authorization: `Bearer ${token}` } };\n  assert.equal(requireAuth(req as never, 1000), 'u1');\n  assert.equal(requireAuth(req as never, 16 * 60 * 1000), null, 'expected the token to expire after 15 minutes');\n});\n\ntest('users.create', async () => {\n  addUser({ id: 'u3', email: 'linus@example.com' });\n  const res = await fetch(`${base}/users/u3`, { headers: as('u1') });\n  assert.equal(res.status, 200);\n  assert.equal((await res.json()).email, 'linus@example.com');\n});\n\ntest('users.delete', async () => {\n  const res = await fetch(`${base}/users/nobody`, { method: 'DELETE', headers: as('u1') });\n  assert.equal(res.status, 404, 'expected 404 for an unknown user');\n});\n\ntest('users.list', async () => {\n  const res = await fetch(`${base}/users`, { headers: as('u1') });\n  assert.equal(res.status, 200);\n  assert.equal((await res.json()).length, 2);\n});\n",
       "agent": "developer",
       "subagent": "test_engineer"
     }
@@ -660,7 +660,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -676,8 +676,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -712,8 +712,8 @@
     "type": "file.changed",
     "payload": {
       "path": "src/users.ts",
-      "before": "import { Router } from 'express';\nimport type { AuthedRequest } from './auth';\nimport { findUser, deleteUserRow } from './db';\n\nexport const usersRouter = Router();\n\nusersRouter.get('/:id', async (req, res) => {\n  const user = await findUser(req.params.id);\n  if (!user) return res.status(404).json({ error: 'No such user.' });\n  res.json({ id: user.id, email: user.email });\n});\n\nusersRouter.delete('/:id', async (req: AuthedRequest, res) => {\n  const target = await findUser(req.params.id);\n  if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });\n  await deleteUserRow(req.params.id);\n  res.status(204).end();\n});\n",
-      "after": "import { Router } from 'express';\nimport type { AuthedRequest } from './auth';\nimport { findUser, deleteUserRow } from './db';\n\nexport const usersRouter = Router();\n\nusersRouter.get('/:id', async (req, res) => {\n  const user = await findUser(req.params.id);\n  if (!user) return res.status(404).json({ error: 'No such user.' });\n  res.json({ id: user.id, email: user.email });\n});\n\nusersRouter.delete('/:id', async (req: AuthedRequest, res) => {\n  const target = await findUser(req.params.id);\n  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n  if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });\n  await deleteUserRow(req.params.id);\n  res.status(204).end();\n});\n",
+      "before": "import type { IncomingMessage, ServerResponse } from 'node:http';\nimport { requireAuth } from './auth.ts';\nimport { deleteUser, findUser, listUsers } from './db.ts';\nimport { json } from './server.ts';\n\n/** GET /users, GET /users/:id and DELETE /users/:id, behind requireAuth. True when it answered. */\nexport function usersRoutes(req: IncomingMessage, res: ServerResponse): boolean {\n  const match = /^\\/users(?:\\/([^/]+))?$/.exec(req.url ?? '');\n  if (!match) return false;\n  const me = requireAuth(req);\n  if (!me) {\n    json(res, 401, { error: 'Sign in first.' });\n    return true;\n  }\n  const id = match[1];\n  if (req.method === 'GET' && !id) {\n    json(res, 200, listUsers());\n    return true;\n  }\n  if (req.method === 'GET' && id) {\n    const user = findUser(id);\n    json(res, user ? 200 : 404, user ?? { error: 'No such user.' });\n    return true;\n  }\n  if (req.method === 'DELETE' && id) {\n    if (id !== me) {\n      json(res, 403, { error: 'You can only delete yourself.' });\n      return true;\n    }\n    deleteUser(id);\n    json(res, 200, { deleted: id });\n    return true;\n  }\n  json(res, 405, { error: 'Method not allowed.' });\n  return true;\n}\n",
+      "after": "import type { IncomingMessage, ServerResponse } from 'node:http';\nimport { requireAuth } from './auth.ts';\nimport { deleteUser, findUser, listUsers } from './db.ts';\nimport { json } from './server.ts';\n\n/** GET /users, GET /users/:id and DELETE /users/:id, behind requireAuth. True when it answered. */\nexport function usersRoutes(req: IncomingMessage, res: ServerResponse): boolean {\n  const match = /^\\/users(?:\\/([^/]+))?$/.exec(req.url ?? '');\n  if (!match) return false;\n  const me = requireAuth(req);\n  if (!me) {\n    json(res, 401, { error: 'Sign in first.' });\n    return true;\n  }\n  const id = match[1];\n  if (req.method === 'GET' && !id) {\n    json(res, 200, listUsers());\n    return true;\n  }\n  if (req.method === 'GET' && id) {\n    const user = findUser(id);\n    json(res, user ? 200 : 404, user ?? { error: 'No such user.' });\n    return true;\n  }\n  if (req.method === 'DELETE' && id) {\n    if (id !== me) {\n      json(res, 403, { error: 'You can only delete yourself.' });\n      return true;\n    }\n    if (!findUser(id)) {\n      json(res, 404, { error: 'No such user.' });\n      return true;\n    }\n    deleteUser(id);\n    json(res, 200, { deleted: id });\n    return true;\n  }\n  json(res, 405, { error: 'Method not allowed.' });\n  return true;\n}\n",
       "agent": "developer",
       "subagent": "api_backend"
     }
@@ -724,7 +724,7 @@
       "attempt": 1,
       "max": 5,
       "path": "src/users.ts",
-      "diff": "--- a/src/users.ts\n+++ b/src/users.ts\n@@ line 13 @@\n usersRouter.delete('/:id', async (req: AuthedRequest, res) => {\n   const target = await findUser(req.params.id);\n+  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n   if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });\n   await deleteUserRow(req.params.id);"
+      "diff": "--- a/src/users.ts\n+++ b/src/users.ts\n@@ line 28 @@\n       return true;\n     }\n+    if (!findUser(id)) {\n+      json(res, 404, { error: 'No such user.' });\n+      return true;\n+    }\n     deleteUser(id);\n     json(res, 200, { deleted: id });"
     }
   },
   {
@@ -758,7 +758,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -774,8 +774,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -846,7 +846,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -862,8 +862,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -934,7 +934,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -950,8 +950,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -1022,7 +1022,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -1038,8 +1038,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -1110,7 +1110,7 @@
     "payload": {
       "agent": "qa",
       "stream": "stderr",
-      "text": "  ✗ users.delete\nTypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+      "text": "  ✗ users.delete\nexpected 404 for an unknown user (200 !== 404)"
     }
   },
   {
@@ -1126,8 +1126,8 @@
     "payload": {
       "failed": {
         "name": "users.delete",
-        "message": "users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.",
-        "quote": "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14"
+        "message": "users.delete expected 404 for an unknown user but got 200. DELETE /users/:id deletes without checking that the user exists.",
+        "quote": "expected 404 for an unknown user (200 !== 404)"
       },
       "results": [
         {
@@ -1163,7 +1163,7 @@
     "payload": {
       "attempts": 5,
       "path": "src/users.ts",
-      "lastDiff": "--- a/src/users.ts\n+++ b/src/users.ts\n@@ line 13 @@\n usersRouter.delete('/:id', async (req: AuthedRequest, res) => {\n   const target = await findUser(req.params.id);\n+  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n   if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });\n   await deleteUserRow(req.params.id);"
+      "lastDiff": "--- a/src/users.ts\n+++ b/src/users.ts\n@@ line 28 @@\n       return true;\n     }\n+    if (!findUser(id)) {\n+      json(res, 404, { error: 'No such user.' });\n+      return true;\n+    }\n     deleteUser(id);\n     json(res, 200, { deleted: id });"
     }
   },
   {

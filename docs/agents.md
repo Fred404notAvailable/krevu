@@ -117,6 +117,10 @@ A coordinator and four sub-agents: `db`, `api_backend`, `frontend` and `test_eng
   sub-agent; the gate writes only the task's `filesAllowed`, in the sandbox
   (docs/tool-policy.md). A refused write comes back to the model with the reason and the files
   it may write. At most 10 model calls per round.
+- **Packages.** A task may list `packages` (name, exact version, manager, reason) in the plan;
+  Gate 1 shows them under "Packages to install", so approving the plan approves them. Only a
+  task that lists packages gets the `deps_add` tool, and the gate installs only those exact
+  packages (`deps.add`, docs/tool-policy.md). No other package can be installed.
 - **The quick check.** After each task the API runs the project's build or typecheck
   (`check.run`) in the sandbox. An error goes back to that sub-agent, inside the fence, for up
   to 2 more rounds. If it still fails, the task ends anyway and QA sees it.

@@ -1,0 +1,23 @@
+{
+  "summary": "s",
+  "risks": [],
+  "tasks": [
+    {
+      "id": "t",
+      "title": "t",
+      "description": "d",
+      "subagent": "api_backend",
+      "filesAllowed": [],
+      "dependsOn": [],
+      "acceptance": [],
+      "packages": [
+        {
+          "name": "zod",
+          "version": "^3.23.8",
+          "manager": "npm",
+          "reason": "r"
+        }
+      ]
+    }
+  ]
+}

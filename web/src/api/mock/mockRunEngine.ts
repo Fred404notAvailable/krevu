@@ -317,7 +317,7 @@ export class MockRunEngine {
   retryWithHint(runId: string, hint: string) {
     const s = this.states.get(runId);
     if (!s || s.phase !== 'handback') return;
-    s.healAttempt = 0;
+    // The attempt count goes on, as with the real backend: a retry after the limit is attempt 6.
     s.fixPending = 'hint';
     s.hint = hint;
     this.emit(s, 'agent.progress', { agent: 'qa', message: `Retrying with your hint: "${hint}"` });
@@ -393,7 +393,7 @@ export class MockRunEngine {
             this.emit(s, 'agent.started', { agent: 'architect', step: s.planVersion > 1 ? 'Revising the plan' : 'Reading the project' });
             log(`$ krevu plan ${s.planVersion > 1 ? '--revise ' : ''}"${s.prompt}"`, 'architect', 'system');
           }),
-          st(1200, () => { prog('architect', 'Read package.json and src/server.ts', 'read_file'); log('Found Express 5, no auth, no database layer yet.', 'architect'); this.cost(s, 0.03, 3400); }),
+          st(1200, () => { prog('architect', 'Read package.json and src/server.ts', 'read_file'); log('Found Node 24 and no dependencies; no auth and no users yet.', 'architect'); this.cost(s, 0.03, 3400); }),
           st(1400, () => { prog('architect', 'Searched the project for existing routes', 'search "router"'); log('1 route: GET /health', 'architect'); this.cost(s, 0.02, 2100); }),
           st(1200, () => {
             const reason = s.rejects ? this.lastRejectReason(s) : undefined;

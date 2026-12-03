@@ -43,6 +43,12 @@ function Invoke-Step {
 
 $venv = Join-Path $root 'worker\.venv\Scripts\python.exe'
 
+# No test may reach the real model: the key is removed from this process, so no suite, API or
+# worker started from here can see it (this machine's user environment may hold a real one).
+# KREVU_TEST_ALL tells the tests that check its absence that they run under test-all.
+Remove-Item Env:\KREVU_DEEPSEEK_API_KEY -ErrorAction SilentlyContinue
+$env:KREVU_TEST_ALL = '1'
+
 # Tests that need Docker (the sandbox) carry Category=Docker in C# and skip themselves when Docker is
 # not running; the real-API Playwright tests skip too. Say up front which way this run goes.
 & docker.exe version --format '{{.Server.Version}}' *> $null

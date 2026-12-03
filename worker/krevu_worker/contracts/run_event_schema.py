@@ -454,20 +454,6 @@ class RunStartedEvent(BaseModel):
     origin: common_schema.EventOrigin | None = None
 
 
-class PlanProposedPayload(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    version: Annotated[int, Field(ge=1)]
-    markdown: str
-    estimatedCost: Annotated[float, Field(ge=0.0)]
-    files: list[str]
-    plan: Annotated[
-        plan_schema.Plan | None,
-        Field(description='The plan in its strict form; the Markdown is for people.'),
-    ] = None
-
-
 class GateOpenedEvent(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -856,16 +842,18 @@ class RunStoppedEvent(BaseModel):
     origin: common_schema.EventOrigin | None = None
 
 
-class PlanProposedEvent(BaseModel):
+class PlanProposedPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    contractVersion: common_schema.ContractVersion
-    type: Literal['plan.proposed']
-    runId: common_schema.Id
-    at: common_schema.Timestamp
-    payload: PlanProposedPayload
-    origin: common_schema.EventOrigin | None = None
+    version: Annotated[int, Field(ge=1)]
+    markdown: str
+    estimatedCost: Annotated[float, Field(ge=0.0)]
+    files: list[str]
+    plan: Annotated[
+        plan_schema.Plan | None,
+        Field(description='The plan in its strict form; the Markdown is for people.'),
+    ] = None
 
 
 class ReviewOpenedEvent(BaseModel):
@@ -913,6 +901,18 @@ class AttachmentAddedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AttachmentAddedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
+class PlanProposedEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['plan.proposed']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: PlanProposedPayload
     origin: common_schema.EventOrigin | None = None
 
 

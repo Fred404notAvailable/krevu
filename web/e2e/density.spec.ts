@@ -82,7 +82,7 @@ test('the layout follows the run state, with at most 3 rims and calm type', asyn
       .map((e) => e.textContent?.trim() ?? '');
   });
   expect(red.length).toBeGreaterThan(0);
-  for (const t of red) expect(t, t).toMatch(/^(✗ )?users\.delete$|^TypeError: Cannot read properties of undefined/);
+  for (const t of red) expect(t, t).toMatch(/^(✗ )?users\.delete$|^expected 404 for an unknown user/);
   expect(await visibleRims(page)).toBeLessThanOrEqual(3);
 
   // Finished: summary card and diff, terminal one bar, pipeline one line, feed folded.

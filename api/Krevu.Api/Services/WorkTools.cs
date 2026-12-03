@@ -38,7 +38,7 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// </summary>
 public sealed partial class WorkTools(SandboxService sandbox)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add" };
 
     /// <summary>The diff at Gate 2: each file's unified diff is cut here, and all of them together at MaxDiffTotal.</summary>
     public const int MaxDiffChars = 20_000;
@@ -124,6 +124,11 @@ public sealed partial class WorkTools(SandboxService sandbox)
                 return (ToolDecision.Allowed, "The project's build or typecheck, in the sandbox.");
             case "sandbox.diff":
                 return (ToolDecision.Allowed, "The run's changes in the sandbox, against the project as it was.");
+            case "deps.add":
+            {
+                var (pkg, why) = ApprovedPackage(work, Str("taskId"), Str("name"), Str("version"), Str("manager"));
+                return pkg is null ? (ToolDecision.Denied, why!) : (ToolDecision.Allowed, $"{pkg.Name} {pkg.Version} is in the approved plan: it is installed through the registries only.");
+            }
             case "sandbox.export":
                 return work.ReviewApproved
                     ? (ToolDecision.Allowed, "You approved the changes at Gate 2: the approved files go into the project.")
@@ -134,6 +139,60 @@ public sealed partial class WorkTools(SandboxService sandbox)
 
     [GeneratedRegex(@"^[A-Za-z0-9_./:\-]{1,200}$")]
     private static partial Regex SafeSuite();
+
+    [GeneratedRegex(@"^(@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]{0,213}$")]
+    private static partial Regex PackageName();
+
+    [GeneratedRegex(@"^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$")]
+    private static partial Regex ExactVersion();
+
+    /// <summary>
+    /// deps.add: the package must be listed, with this exact name, version and manager, by the calling task in
+    /// the plan approved at Gate 1 (a fix or changes task may install any package the plan lists). A name one
+    /// character away from a listed one is refused as a look-alike, not corrected.
+    /// </summary>
+    public static (PlanPackage? Package, string? Why) ApprovedPackage(RunWork work, string? taskId, string? name, string? version, string? manager)
+    {
+        if (!work.PlanApproved || work.Plan is null) return (null, "nothing may be installed before you approve the plan at Gate 1");
+        if (string.IsNullOrWhiteSpace(taskId)) return (null, "an install must name its task (taskId)");
+        if (name is null || !PackageName().IsMatch(name)) return (null, "the package name is not a valid name");
+        if (version is null || !ExactVersion().IsMatch(version)) return (null, $"{name}: give one exact version, such as 1.2.3 (no ranges, ^ or ~)");
+        var listed = taskId.StartsWith("fix-", StringComparison.Ordinal) || taskId.StartsWith("changes-", StringComparison.Ordinal)
+            ? work.Plan.Tasks.SelectMany(t => t.Packages ?? []).ToList()
+            : work.Plan.Tasks.FirstOrDefault(t => t.Id == taskId)?.Packages?.ToList() ?? [];
+        var exact = listed.FirstOrDefault(p => p.Name == name);
+        if (exact is null)
+        {
+            if (work.Plan.Tasks.FirstOrDefault(t => t.Id != taskId && (t.Packages ?? []).Any(p => p.Name == name)) is { } owner)
+                return (null, $"{name} is not in the approved plan for task {taskId}: the plan lists it for task {owner.Id}.");
+            var near = work.Plan.Tasks.SelectMany(t => t.Packages ?? []).FirstOrDefault(p => OneEditApart(p.Name, name));
+            return near is not null
+                ? (null, $"{name} is not in the approved plan. It looks like {near.Name}, which is: Krevu does not install look-alike names.")
+                : (null, $"{name} is not in the approved plan for task {taskId}. Only the packages the plan lists can be installed: {(listed.Count == 0 ? "none" : string.Join(", ", listed.Select(p => $"{p.Name} {p.Version}")))}.");
+        }
+        if (exact.Version != version) return (null, $"{name}: the approved version is {exact.Version}, not {version}.");
+        if (manager is not null && Wire.Enum(exact.Manager) != manager) return (null, $"{name} is approved for {Wire.Enum(exact.Manager)}, not {manager}.");
+        return (exact, null);
+    }
+
+    /// <summary>The same name but for one character added, removed or changed (case is ignored: a different case is a look-alike too).</summary>
+    public static bool OneEditApart(string a, string b)
+    {
+        a = a.ToLowerInvariant();
+        b = b.ToLowerInvariant();
+        if (a == b) return true;
+        if (Math.Abs(a.Length - b.Length) > 1) return false;
+        int i = 0, j = 0, edits = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (a[i] == b[j]) { i++; j++; continue; }
+            if (++edits > 1) return false;
+            if (a.Length > b.Length) i++;
+            else if (b.Length > a.Length) j++;
+            else { i++; j++; }
+        }
+        return edits + (a.Length - i) + (b.Length - j) <= 1;
+    }
 
     /// <summary>Run an allowed write or run tool in the run's sandbox (created from the project on first use).</summary>
     public async Task<ToolOutcome> RunAsync(string tool, JsonObject args, RunWork work, KrevuDb db, CancellationToken ct)
@@ -197,6 +256,46 @@ public sealed partial class WorkTools(SandboxService sandbox)
                     if (manager != spec.InstallManager) return ToolOutcome.Error("denied", $"This is a {spec.Stack} project: its packages come from {spec.InstallManager}, not {manager}.");
                     if (spec.InstallProblem is { } problem) return ToolOutcome.Error("denied", problem);
                     return Exec(await sandbox.ExecAsync(work.RunId, spec.Install!, sandbox.Options.InstallTimeout, network: true, ct), spec.Install);
+                }
+                case "deps.add":
+                {
+                    var (pkg, why) = ApprovedPackage(work, Str("taskId"), Str("name"), Str("version"), Str("manager"));
+                    if (pkg is null) return ToolOutcome.Error("denied", why!);
+                    string command, manifest;
+                    switch (pkg.Manager)
+                    {
+                        case PlanPackageManager.Npm:
+                            command = $"npm install --no-audit --no-fund --save-exact '{pkg.Name}@{pkg.Version}'";
+                            manifest = "package.json";
+                            break;
+                        case PlanPackageManager.Pip:
+                            // The version goes into requirements.txt too, so the project records what was installed.
+                            var req = "";
+                            try { req = Encoding.UTF8.GetString(await sandbox.ReadFileAsync(work.RunId, "requirements.txt", ct)); }
+                            catch (SandboxException e) when (e.Code == "not_found") { }
+                            var line = $"{pkg.Name}=={pkg.Version}";
+                            if (!req.Split('\n').Any(l => l.Trim().Equals(line, StringComparison.OrdinalIgnoreCase)))
+                                await sandbox.WriteFileAsync(work.RunId, "requirements.txt", Encoding.UTF8.GetBytes((req.Length > 0 && !req.EndsWith('\n') ? req + "\n" : req) + line + "\n"), ct);
+                            command = $"pip install --user --no-warn-script-location '{line}'";
+                            manifest = "requirements.txt";
+                            break;
+                        default:
+                            var project = pkg.Project;
+                            if (project is null)
+                            {
+                                var projects = (await sandbox.FilesAsync(work.RunId, ct)).Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToList();
+                                if (projects.Count != 1) return ToolOutcome.Error("invalid_arguments", $"{pkg.Name}: the plan must name the .csproj (project), as this project has {projects.Count}.");
+                                project = projects[0];
+                            }
+                            if (SandboxPath.Normalize(project) is not ({ } p, null)) return ToolOutcome.Error("denied", $"{project}: not a project path.");
+                            command = $"dotnet add '{p}' package '{pkg.Name}' --version '{pkg.Version}'";
+                            manifest = p;
+                            break;
+                    }
+                    var exec = await sandbox.ExecAsync(work.RunId, command, sandbox.Options.InstallTimeout, network: true, ct);
+                    var outcome = Exec(exec, command);
+                    outcome.Result!["manifest"] = manifest;
+                    return outcome;
                 }
                 case "sandbox.diff":
                 {

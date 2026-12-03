@@ -5,162 +5,29 @@
  */
 
 import type { AgentId, DeveloperSubagent, Plan, ProjectFile } from '../types.ts';
+import demoProject from './demoProject.json';
+import demoStory from './demoStory.json';
 
 export const DEMO_PROJECT = { name: 'krevu-demo', folder: '~/code/krevu-demo', branch: 'main' };
 
-const SERVER_BEFORE = `import express from 'express';
+// The demo project and the story's code are the same ones the real API and the worker use
+// (contracts/demo-project.json and contracts/demo-story.json); these are checked copies.
+const SERVER_BEFORE: string = demoProject['src/server.ts'];
 
-const app = express();
-app.use(express.json());
+export const DEMO_FILES: ProjectFile[] = Object.entries(demoProject as Record<string, string>).map(([path, content]) => ({ path, content }));
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
+export const SERVER_AFTER: string = demoStory.files['src/server.ts'];
+const DB: string = demoStory.files['src/db.ts'];
+const AUTH: string = demoStory.files['src/auth.ts'];
+export const USERS_V1: string = demoStory.users.v1;
+/** The first heal attempt, which still fails (the 404 check after the 403 check). */
+export const USERS_V2: string = demoStory.users.partial;
+export const USERS_V3: string = demoStory.users.fixed;
+const TESTS_FILE: string = demoStory.files['tests/users.test.ts'];
 
-app.listen(3000, () => console.log('Listening on :3000'));
-`;
+export const TEST_NAMES: string[] = demoStory.tests;
 
-export const DEMO_FILES: ProjectFile[] = [
-  {
-    path: 'package.json',
-    content: `{
-  "name": "krevu-demo",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "express": "^5.1.0",
-    "jsonwebtoken": "^9.0.2",
-    "pg": "^8.13.0"
-  }
-}
-`,
-  },
-  { path: 'README.md', content: '# krevu-demo\n\nA small Express service used to try Krevu.\n\n```\nnpm run dev\n```\n' },
-  { path: 'src/server.ts', content: SERVER_BEFORE },
-];
-
-export const SERVER_AFTER = `import express from 'express';
-import { requireAuth } from './auth';
-import { usersRouter } from './users';
-
-const app = express();
-app.use(express.json());
-
-app.get('/health', (_req, res) => res.json({ ok: true }));
-app.use('/users', requireAuth, usersRouter);
-
-app.listen(3000, () => console.log('Listening on :3000'));
-`;
-
-const DB = `import { Pool } from 'pg';
-
-export const db = new Pool({ connectionString: process.env.DATABASE_URL });
-
-export interface User {
-  id: string;
-  email: string;
-  passwordHash: string;
-}
-
-export async function findUser(id: string): Promise<User | undefined> {
-  const { rows } = await db.query('select * from users where id = $1', [id]);
-  return rows[0];
-}
-
-export async function deleteUserRow(id: string): Promise<void> {
-  await db.query('delete from users where id = $1', [id]);
-}
-`;
-
-const AUTH = `import jwt from 'jsonwebtoken';
-import type { Request, Response, NextFunction } from 'express';
-
-const SECRET = process.env.JWT_SECRET ?? 'dev-only-secret';
-
-export interface AuthedRequest extends Request {
-  user?: { id: string; email: string };
-}
-
-export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return res.status(401).json({ error: 'Sign in first.' });
-  try {
-    req.user = jwt.verify(token, SECRET) as AuthedRequest['user'];
-    next();
-  } catch {
-    res.status(401).json({ error: 'Your session has expired.' });
-  }
-}
-
-export function signToken(user: { id: string; email: string }) {
-  return jwt.sign(user, SECRET, { expiresIn: '15m' });
-}
-`;
-
-const USERS_HEAD = `import { Router } from 'express';
-import type { AuthedRequest } from './auth';
-import { findUser, deleteUserRow } from './db';
-
-export const usersRouter = Router();
-
-usersRouter.get('/:id', async (req, res) => {
-  const user = await findUser(req.params.id);
-  if (!user) return res.status(404).json({ error: 'No such user.' });
-  res.json({ id: user.id, email: user.email });
-});
-
-usersRouter.delete('/:id', async (req: AuthedRequest, res) => {
-  const target = await findUser(req.params.id);
-`;
-const USERS_TAIL = `  if (target.id !== req.user?.id) return res.status(403).json({ error: 'You can only delete yourself.' });
-  await deleteUserRow(req.params.id);
-  res.status(204).end();
-});
-`;
-
-/** As the API developer first writes it: reads target.id before checking the user exists. */
-export const USERS_V1 = USERS_HEAD + USERS_TAIL;
-/** Heal attempt 1: guards the wrong thing (the session, not the target). */
-export const USERS_V2 = USERS_HEAD + `  if (!req.user) return res.status(401).json({ error: 'Sign in first.' });\n` + USERS_TAIL;
-/** Heal attempt 2: checks the target exists first. Tests pass. */
-export const USERS_V3 = USERS_HEAD + `  if (!target) return res.status(404).json({ error: 'No such user.' });\n` + USERS_TAIL;
-
-const TESTS_FILE = `import { describe, it, expect } from 'vitest';
-import request from 'supertest';
-import { app } from '../src/server';
-import { signToken } from '../src/auth';
-
-const token = signToken({ id: 'u1', email: 'ada@example.com' });
-const auth = { Authorization: \`Bearer \${token}\` };
-
-describe('users', () => {
-  it('auth.login rejects a missing token', async () => {
-    expect((await request(app).get('/users/u1')).status).toBe(401);
-  });
-  it('auth.refresh accepts a fresh token', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).status).toBe(200);
-  });
-  it('users.create stores a user', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).body.email).toBe('ada@example.com');
-  });
-  it('users.delete returns 404 for an unknown user', async () => {
-    expect((await request(app).delete('/users/nobody').set(auth)).status).toBe(404);
-  });
-  it('users.list hides password hashes', async () => {
-    expect((await request(app).get('/users/u1').set(auth)).body.passwordHash).toBeUndefined();
-  });
-});
-`;
-
-export const TEST_NAMES = ['auth.login', 'auth.refresh', 'users.create', 'users.delete', 'users.list'];
-
-export const FAILING_TEST = {
-  name: 'users.delete',
-  message: 'users.delete expected 404 for an unknown user but got 500. The handler reads target.id before checking that the user exists.',
-  quote: "TypeError: Cannot read properties of undefined (reading 'id')\n    at src/users.ts:15:14",
-};
+export const FAILING_TEST = { ...demoStory.failingTest };
 
 export const HEAL_PATH = 'src/users.ts';
 
@@ -197,10 +64,10 @@ export const SKILLS = [
  * and auth tasks run in parallel; their files do not overlap.
  */
 export const PLAN: Plan = {
-  summary: 'A users API guarded by JWT auth, on a Postgres users table, with tests.',
+  summary: 'A users API guarded by signed tokens, on a users table (in memory in the demo), with tests.',
   risks: ['Deleting a user who does not exist must answer 404, not crash.', 'Tokens are signed with a development secret until JWT_SECRET is set.'],
   tasks: [
-    { id: 'db', title: 'Users table and queries', description: 'A Postgres pool and two queries: find a user, delete a user row.',
+    { id: 'db', title: 'Users table and queries', description: 'A users table and the queries: find, list and delete a user.',
       subagent: 'db', filesAllowed: ['src/db.ts'], dependsOn: [], acceptance: ['findUser returns undefined for an unknown id'] },
     { id: 'auth', title: 'JWT middleware', description: 'requireAuth checks the bearer token; signToken issues one for 15 minutes.',
       subagent: 'api_backend', filesAllowed: ['src/auth.ts'], dependsOn: [], acceptance: ['A missing token gets 401'] },
@@ -228,7 +95,7 @@ export function planMarkdown(prompt: string, version: number, cap: number, reaso
     '## What will be built',
     '- REST routes for users: `GET /users/:id` and `DELETE /users/:id`',
     '- JWT auth middleware that guards `/users`',
-    '- A Postgres `users` table and two queries',
+    '- A `users` table (in memory) and its queries',
   ];
   if (reason) {
     lines.push('', '## Changed after your note', `> ${reason}`, '', '- Revised the routes and checks to follow your note.', '- Kept the same files, so the estimate is unchanged.');

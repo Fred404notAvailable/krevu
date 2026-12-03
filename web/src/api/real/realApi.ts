@@ -385,8 +385,9 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     subscribeAll: (cb) => runsChanged.on(cb),
     // The plan is edited as JSON; the worker validates it and reopens the gate with what was wrong.
     planEditFormat: 'json',
-    approve(id, gateId, editedPlan, approvedPaths) {
-      const body = editedPlan ? { decision: 'edit', comment: editedPlan } : approvedPaths ? { decision: 'approve', approvedPaths } : { decision: 'approve' };
+    approve(id, gateId, editedPlan, approvedPaths, acknowledged) {
+      const body = editedPlan ? { decision: 'edit', comment: editedPlan }
+        : { decision: 'approve', ...(approvedPaths ? { approvedPaths } : {}), ...(acknowledged?.length ? { acknowledged } : {}) };
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, body));
     },
     requestChanges(id, gateId, comment) {

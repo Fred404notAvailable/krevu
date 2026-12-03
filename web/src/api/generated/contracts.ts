@@ -294,6 +294,10 @@ export interface ResolveGateRequest {
    * At the review gate, with approve: the changed files to keep. Absent: all of them.
    */
   approvedPaths?: string[];
+  /**
+   * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
+   */
+  acknowledged?: Id[];
 }
 export interface Plan {
   /**
@@ -446,6 +450,10 @@ export interface GateResolvedPayload {
   decision: 'approved' | 'rejected' | 'changes_requested';
   reason?: string;
   edited?: boolean;
+  /**
+   * At the review gate: the critical findings the person acknowledged.
+   */
+  acknowledged?: Id[];
 }
 export interface AgentStartedEvent {
   contractVersion: ContractVersion;
@@ -641,6 +649,9 @@ export interface ReviewOpenedEvent {
   origin?: EventOrigin;
 }
 export interface ReviewOpenedPayload {
+  /**
+   * The changed files: exactly what Export copies into the project when every file is kept.
+   */
   files: string[];
   summary: string;
   /**
@@ -658,6 +669,14 @@ export interface ReviewOpenedPayload {
    */
   round?: number;
   counters?: RunCounters;
+  /**
+   * The run's cost so far, in dollars.
+   */
+  cost?: number;
+  /**
+   * Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out).
+   */
+  blocking?: Id[];
 }
 /**
  * One file the run changed, against the project as it was when the run started.
@@ -1220,6 +1239,10 @@ export interface ResumeRun {
    * With decision 'approve' at the review gate: the changed files to keep (Export copies only these). Absent: all of them.
    */
   approvedPaths?: string[];
+  /**
+   * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
+   */
+  acknowledged?: Id[];
 }
 /**
  * With decision 'edit' at a plan gate: the plan as the person changed it.

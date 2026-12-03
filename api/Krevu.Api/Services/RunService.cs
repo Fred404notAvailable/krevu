@@ -74,6 +74,11 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         // An edited plan passed the schema and the plan rules when it was read; its files must also stay in the project.
         if (req.EditedPlan is { } edited && EditedPlanProblems(edited) is { Count: > 0 } problems)
             return Wire.Error(400, ApiErrorError.InvalidBody, "Your edited plan was refused: " + string.Join(" ", problems), problems);
+        // Approve at Gate 2 needs each open critical finding in an exported file acknowledged (docs/security-review-devops.md).
+        if (gate.Kind == "review" && req.Decision == GateDecision.Approve
+            && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged, ct) is { Count: > 0 } open)
+            return Wire.Error(409, ApiErrorError.Conflict,
+                "Acknowledge each critical security finding before you approve, or leave its file out: " + string.Join("; ", open) + ".", open);
         gate.Decision = Wire.Enum(req.Decision);
         gate.Comment = req.Comment;
         await db.SaveChangesAsync(ct);
@@ -85,12 +90,27 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
         if (req.Comment is not null) cmd["comment"] = req.Comment;
         if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
+        if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review") cmd["acknowledged"] = new JsonArray([.. ack.Select(i => (JsonNode)i)]);
         if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
 
         gate.Decision = null;
         gate.Comment = null;
         await db.SaveChangesAsync(ct);
         return Wire.Error(503, ApiErrorError.Internal, "The worker is not reachable. Try again in a moment.");
+    }
+
+    /// <summary>The run's latest scan: critical findings still open, in a file that is exported, and not acknowledged now.</summary>
+    public async Task<List<string>> UnacknowledgedAsync(string runId, IReadOnlyList<string>? exported, IReadOnlyList<string>? acknowledged, CancellationToken ct)
+    {
+        var json = await db.Events.Where(e => e.RunId == runId && e.Type == "security.findings").OrderByDescending(e => e.Seq)
+            .Select(e => e.Json).FirstOrDefaultAsync(ct);
+        if (json is null || JsonNode.Parse(json)?["payload"]?["findings"] is not JsonArray findings) return [];
+        var ack = acknowledged?.ToHashSet(StringComparer.Ordinal) ?? [];
+        return [.. findings.OfType<JsonObject>()
+            .Where(f => (string?)f["severity"] == "critical" && ((string?)f["state"] ?? "open") == "open")
+            .Where(f => exported is null || f["file"] is null || exported.Contains((string?)f["file"]))
+            .Where(f => !ack.Contains((string?)f["id"] ?? ""))
+            .Select(f => $"{f["id"]}: {f["title"]} ({f["file"]}{(f["line"] is { } l ? ":" + l : "")})")];
     }
 
     public async Task<IResult> StopAsync(string runId, CancellationToken ct = default)

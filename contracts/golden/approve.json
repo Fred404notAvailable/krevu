@@ -924,7 +924,9 @@
   {
     "type": "security.findings",
     "payload": {
-      "findings": []
+      "findings": [],
+      "round": 0,
+      "scanned": 5
     }
   },
   {
@@ -946,7 +948,45 @@
     "payload": {
       "verdict": "approve",
       "summary": "The change does what the plan says; 5 files reviewed.",
-      "comments": []
+      "comments": [],
+      "acceptance": [
+        {
+          "task": "db",
+          "check": "findUser returns undefined for an unknown id",
+          "status": "met",
+          "file": "src/db.ts",
+          "line": 1
+        },
+        {
+          "task": "auth",
+          "check": "A missing token gets 401",
+          "status": "met",
+          "file": "src/auth.ts",
+          "line": 1
+        },
+        {
+          "task": "routes",
+          "check": "DELETE /users/:id answers 404 for an unknown user",
+          "status": "met",
+          "file": "src/users.ts",
+          "line": 1
+        },
+        {
+          "task": "routes",
+          "check": "Users can only delete themselves",
+          "status": "met",
+          "file": "src/users.ts",
+          "line": 1
+        },
+        {
+          "task": "tests",
+          "check": "All five tests pass",
+          "status": "met",
+          "file": "tests/users.test.ts",
+          "line": 1
+        }
+      ],
+      "round": 0
     }
   },
   {
@@ -959,7 +999,26 @@
         "src/server.ts",
         "tests/users.test.ts"
       ],
-      "summary": "5 files changed, all 5 tests pass."
+      "summary": "5 files changed, all 5 tests pass.",
+      "tests": {
+        "passed": true,
+        "total": 5,
+        "failed": 0,
+        "skipped": 0
+      },
+      "healAttempts": 2,
+      "flaggedTests": [],
+      "round": 1,
+      "counters": {
+        "heal": 2,
+        "security": 0,
+        "review": 0,
+        "changes": 0,
+        "developer": 5,
+        "developerCap": 12
+      },
+      "cost": 0.33,
+      "blocking": []
     }
   },
   {

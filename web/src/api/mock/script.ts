@@ -121,3 +121,16 @@ export function planMarkdown(prompt: string, version: number, cap: number, reaso
   );
   return lines.join('\n');
 }
+
+/** How many waves the plan runs in: tasks whose dependencies are done run together (fake/script.py plan_waves). */
+export function planWaves(plan: Plan): number {
+  const done = new Set<string>();
+  let waves = 0;
+  while (done.size < plan.tasks.length) {
+    const wave = plan.tasks.filter((t) => !done.has(t.id) && t.dependsOn.every((d) => done.has(d))).map((t) => t.id);
+    if (!wave.length) break;
+    wave.forEach((id) => done.add(id));
+    waves += 1;
+  }
+  return waves;
+}

@@ -19,7 +19,7 @@ import { agentLabel } from '../types.ts';
 import type { AgentId, DeveloperSubagent, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
-  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt,
+  BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt, planWaves,
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
@@ -498,7 +498,7 @@ export class MockRunEngine {
       this.emit(s, 'agent.finished', { agent: 'qa', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
       this.emit(s, 'agent.started', { agent: 'security', step: 'Checking the change' });
       this.emit(s, 'agent.progress', { agent: 'security', message: `Checked ${Object.keys(s.files).length} changed files for secrets, injection and auth gaps`, tool: 'security.scan' });
-      this.emit(s, 'security.findings', { findings: [] });
+      this.emit(s, 'security.findings', { findings: [], round: 0, scanned: Object.keys(s.files).length });
       this.emit(s, 'agent.finished', { agent: 'security', summary: 'No security issues found.' });
       s.fixPending = null;
       this.say(s, attempt ? `Tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'Tests pass.');
@@ -521,8 +521,14 @@ export class MockRunEngine {
   private openReview(s: EngineState) {
     this.emit(s, 'agent.started', { agent: 'review', step: 'Waiting for your review' });
     const files = Object.keys(s.files);
-    this.emit(s, 'review.verdict', { verdict: 'approve', summary: `The change does what the plan says; ${files.length} files reviewed.`, comments: [] });
-    this.emit(s, 'review.opened', { files, summary: `${files.length} files changed, all ${TEST_NAMES.length} tests pass.` });
+    const acceptance = PLAN.tasks.flatMap((t) => t.acceptance.map((check) => ({ task: t.id, check, status: 'met' as const, file: t.filesAllowed[0], line: 1 })));
+    this.emit(s, 'review.verdict', { verdict: 'approve', summary: `The change does what the plan says; ${files.length} files reviewed.`, comments: [], acceptance, round: 0 });
+    const developer = planWaves(PLAN) + s.healAttempt;
+    this.emit(s, 'review.opened', {
+      files, summary: `${files.length} files changed, all ${TEST_NAMES.length} tests pass.`,
+      tests: { passed: true, total: TEST_NAMES.length, failed: 0, skipped: 0 }, healAttempts: s.healAttempt, flaggedTests: [], round: 1,
+      counters: { heal: s.healAttempt, security: 0, review: 0, changes: 0, developer, developerCap: 12 }, cost: s.cost, blocking: [],
+    });
     this.say(s, 'Changes ready for your review.');
     this.openGate(s, 'review', 'Approve the changes?', `${files.length} files changed and all ${TEST_NAMES.length} tests pass. Approving keeps the changes in your project.`, 0);
   }

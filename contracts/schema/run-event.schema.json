@@ -394,6 +394,13 @@
         },
         "edited": {
           "type": "boolean"
+        },
+        "acknowledged": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          },
+          "description": "At the review gate: the critical findings the person acknowledged."
         }
       }
     },
@@ -1050,7 +1057,8 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "The changed files: exactly what Export copies into the project when every file is kept."
         },
         "summary": {
           "type": "string"
@@ -1083,6 +1091,18 @@
         },
         "counters": {
           "$ref": "common.schema.json#/$defs/RunCounters"
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The run's cost so far, in dollars."
+        },
+        "blocking": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          },
+          "description": "Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out)."
         }
       }
     },

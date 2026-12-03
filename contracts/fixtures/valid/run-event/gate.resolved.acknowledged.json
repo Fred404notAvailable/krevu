@@ -1,0 +1,15 @@
+{
+  "contractVersion": 1,
+  "type": "gate.resolved",
+  "runId": "run_7f3a",
+  "at": "2026-12-04T10:00:00.000Z",
+  "payload": {
+    "gateId": "gate_2",
+    "kind": "review",
+    "decision": "approved",
+    "edited": false,
+    "acknowledged": [
+      "sf_0123456789ab"
+    ]
+  }
+}

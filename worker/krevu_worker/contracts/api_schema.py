@@ -205,6 +205,12 @@ class ResolveGateRequest(BaseModel):
             description='At the review gate, with approve: the changed files to keep. Absent: all of them.'
         ),
     ] = None
+    acknowledged: Annotated[
+        list[common_schema.Id] | None,
+        Field(
+            description='With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.'
+        ),
+    ] = None
 
 
 class SequencedEvent(BaseModel):

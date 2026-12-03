@@ -1,0 +1,33 @@
+{
+  "contractVersion": 1,
+  "type": "review.opened",
+  "runId": "run_7f3a",
+  "at": "2026-12-04T10:00:00.000Z",
+  "payload": {
+    "files": [
+      "src/users.ts"
+    ],
+    "summary": "1 file changed (+3 -1); all 6 tests pass.",
+    "tests": {
+      "passed": true,
+      "total": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    "healAttempts": 0,
+    "flaggedTests": [],
+    "round": 1,
+    "counters": {
+      "heal": 0,
+      "security": 3,
+      "review": 0,
+      "changes": 0,
+      "developer": 6,
+      "developerCap": 12
+    },
+    "cost": 0.42,
+    "blocking": [
+      "sf_0123456789ab"
+    ]
+  }
+}

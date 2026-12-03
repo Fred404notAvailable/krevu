@@ -5,6 +5,7 @@
  */
 
 import { AGENTS, agentLabel } from '../../api';
+import type { ScannerNotRun, SecurityFinding } from '../../api/generated/contracts';
 import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
@@ -102,9 +103,11 @@ export interface RunView {
   /** Vault skills the Prompt optimizer picked. */
   skills: Array<{ name: string; reason: string }>;
   /** The Security agent's latest findings (empty: it found nothing); null before it ran. */
-  findings: Array<{ severity: string; title: string; file?: string }> | null;
-  /** The Review agent's verdict, before the person's review gate. */
-  verdict: { verdict: 'approve' | 'request_changes'; summary: string } | null;
+  findings: SecurityFinding[] | null;
+  /** The latest scan: scanners that did not run, the OSV database date, the round. */
+  scan: { notRun: ScannerNotRun[]; osvDbDate?: string; round: number; scanned?: number } | null;
+  /** The Review agent's verdict (acceptance checks with cited lines, comments), before the person's review gate. */
+  verdict: PayloadOf<'review.verdict'> | null;
   /** The commit DevOps made after approval. */
   commit: { sha: string; branch: string } | null;
   /** Why the run was stopped, if it was. */
@@ -126,7 +129,7 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, skills: [], findings: null, verdict: null, commit: null, stopped: null,
+    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, stopped: null,
     finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
@@ -356,13 +359,14 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       act({ kind: 'user', agent: 'user', text: `Attached ${e.payload.attachment.name}` });
       break;
     case 'security.findings':
-      n.findings = e.payload.findings.map((f) => ({ severity: f.severity, title: f.title, file: f.file }));
+      n.findings = e.payload.findings;
+      n.scan = { notRun: e.payload.notRun ?? [], osvDbDate: e.payload.osvDbDate, round: e.payload.round ?? 0, scanned: e.payload.scanned };
       if (e.payload.findings.length) {
         act({ kind: 'message', agent: 'security', text: `${e.payload.findings.length} finding${e.payload.findings.length === 1 ? '' : 's'}: ${e.payload.findings.map((f) => `${f.title} (${f.severity})`).join('; ')}` });
       }
       break;
     case 'review.verdict':
-      n.verdict = { verdict: e.payload.verdict, summary: e.payload.summary };
+      n.verdict = { ...e.payload };
       act({ kind: 'message', agent: 'review', text: `${e.payload.verdict === 'approve' ? 'Approves' : 'Asks for changes'}: ${e.payload.summary}` });
       break;
     case 'commit.created':

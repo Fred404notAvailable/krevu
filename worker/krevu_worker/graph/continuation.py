@@ -54,10 +54,13 @@ class ScriptedContinuation(FakeRun):
     # ---------------- the parts the graph runs as nodes ----------------
 
     def commit(self, gate_id: str, started_monotonic: float | None = None, files: list[str] | None = None,
-               tests: tuple[int, int] | None = None) -> None:
+               tests: tuple[int, int] | None = None, acknowledged: list[str] | None = None) -> None:
         files = list(self.files) if files is None else list(files)
         passing, total = tests if tests else (len(S.TEST_NAMES), len(S.TEST_NAMES))
-        self.emit("gate.resolved", {"gateId": gate_id, "kind": "review", "decision": "approved", "edited": False})
+        resolved = {"gateId": gate_id, "kind": "review", "decision": "approved", "edited": False}
+        if acknowledged:
+            resolved["acknowledged"] = list(acknowledged)
+        self.emit("gate.resolved", resolved)
         self.finished_("review", "You approved the changes.")
         self.started_("devops", "Committing the change")
         self.progress("devops", f"Committed {len(files)} files to the run branch", "git commit")

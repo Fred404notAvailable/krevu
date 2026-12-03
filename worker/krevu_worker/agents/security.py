@@ -23,6 +23,12 @@ RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 BLOCKING = ("critical", "high")
 
 
+def unacknowledged(findings: list[dict], exported: list[str] | None) -> list[dict]:
+    """The critical findings that keep Approve disabled: open, and in a file that is exported (None: every file)."""
+    return [f for f in findings if f.get("severity") == "critical" and f.get("state", "open") == "open"
+            and (exported is None or not f.get("file") or f["file"] in exported)]
+
+
 def system_prompt(nonce: str) -> str:
     return (
         "You are Krevu's Security agent. You get the findings of security scanners (Semgrep, gitleaks, OSV-Scanner) on a "

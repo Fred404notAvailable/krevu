@@ -166,3 +166,17 @@ def commit_sha(run_id: str) -> str:
 def round2(x: float) -> float:
     """Math.round(x * 100) / 100."""
     return math.floor(x * 100 + 0.5) / 100
+
+
+def plan_waves(plan: dict) -> int:
+    """How many waves the plan runs in: tasks whose dependencies are done run together (the mock's planWaves)."""
+    done: set[str] = set()
+    tasks = list(plan["tasks"])
+    waves = 0
+    while len(done) < len(tasks):
+        wave = [t["id"] for t in tasks if t["id"] not in done and all(d in done for d in t.get("dependsOn", []))]
+        if not wave:
+            break
+        done.update(wave)
+        waves += 1
+    return waves

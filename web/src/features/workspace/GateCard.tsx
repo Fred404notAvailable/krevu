@@ -5,11 +5,16 @@ import { Markdown } from '../../components/Markdown';
 import { ParticleRim, ParticleSurface } from '../../particles/ParticleSurface';
 import { money } from '../../lib/format';
 import type { OpenGate, RunView } from '../runs/runView';
+import { blockingFindings, Counters, ReviewVerdict, SecurityFindings } from './GateReview';
 import { InlineDiff } from './RunPanel';
 import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
-export function GateActions({ runId, gate, compact = false, approvedPaths }: { runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[] }) {
+export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked }: {
+  runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: string[];
+  /** Why Approve is disabled (an open critical finding), or nothing. */
+  blocked?: string;
+}) {
   const { runs } = useApi();
   const ws = useWorkspace();
   const [reason, setReason] = useState('');
@@ -18,7 +23,8 @@ export function GateActions({ runId, gate, compact = false, approvedPaths }: { r
   const canRequest = gate.kind === 'review' && !!runs.requestChanges;
   const approve = () => {
     const edited = gate.kind === 'plan' && ws.editingPlan ? ws.planDraft : undefined;
-    runs.approve(runId, gate.gateId, edited, gate.kind === 'review' ? approvedPaths : undefined);
+    if (blocked) return;
+    runs.approve(runId, gate.gateId, edited, gate.kind === 'review' ? approvedPaths : undefined, gate.kind === 'review' ? acknowledged : undefined);
     ws.stopEditPlan();
     ws.setRejecting(false);
   };
@@ -78,7 +84,8 @@ export function GateActions({ runId, gate, compact = false, approvedPaths }: { r
   const label = gate.kind === 'plan' ? 'Approve plan' : gate.kind === 'write' ? 'Approve write' : approvedPaths ? `Approve ${approvedPaths.length} file${approvedPaths.length === 1 ? '' : 's'}` : 'Approve changes';
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={compact ? 'secondary' : 'primary'} kbd="A" onClick={approve} aria-keyshortcuts="a">{ws.editingPlan && gate.kind === 'plan' ? 'Approve edited plan' : label}</Button>
+      <Button size="sm" variant={compact ? 'secondary' : 'primary'} kbd="A" onClick={approve} aria-keyshortcuts="a" disabled={!!blocked}
+        data-testid={gate.kind === 'review' && !compact ? 'gate-approve' : undefined} title={blocked}>{ws.editingPlan && gate.kind === 'plan' ? 'Approve edited plan' : label}</Button>
       {gate.kind !== 'write' && <Button size="sm" kbd="E" onClick={edit} aria-keyshortcuts="e">{ws.editingPlan && gate.kind === 'plan' ? 'Stop editing' : canRequest ? 'Request changes' : 'Edit'}</Button>}
       <Button size="sm" kbd="R" onClick={() => { ws.setRejecting(true); ws.setNarrowPane('run'); }} aria-keyshortcuts="r">Reject</Button>
     </div>
@@ -91,8 +98,13 @@ export function GateCard({ view }: { view: RunView }) {
   const ws = useWorkspace();
   // Gate 2 with the real diff: every changed file is kept unless the person unticks it.
   const [dropped, setDropped] = useState<string[]>([]);
+  const [acked, setAcked] = useState<string[]>([]);
   const diff = gate.kind === 'review' ? view.review?.diff : undefined;
   const kept = diff ? diff.map((d) => d.path).filter((p) => !dropped.includes(p)) : undefined;
+  const blocking = gate.kind === 'review' ? blockingFindings(view.findings, kept, acked) : [];
+  const blocked = blocking.length
+    ? `Acknowledge ${blocking.length === 1 ? 'the critical finding' : `the ${blocking.length} critical findings`} first, or leave ${blocking.length === 1 ? 'its file' : 'their files'} out.`
+    : undefined;
   const excerpt = gate.kind === 'plan' && view.plan
     ? view.plan.markdown.split('\n').filter((l) => l.startsWith('- ')).slice(0, 4).join('\n')
     : '';
@@ -126,13 +138,19 @@ export function GateCard({ view }: { view: RunView }) {
               {view.review.round && view.review.round > 1 ? ` · review ${view.review.round}` : ''}
             </p>
           )}
+          <Counters counters={view.review.counters} />
           {!!view.review.flaggedTests?.length && (
             <div className="mt-2 rounded-[8px] border border-caution/40 px-2 py-1 text-[12px] text-caution" role="note" data-testid="flagged-tests">
               <p className="m-0 font-semibold">Tests removed or skipped during the run:</p>
               <ul className="m-0 list-disc pl-4">{view.review.flaggedTests.map((t) => <li key={t}>{t}</li>)}</ul>
             </div>
           )}
-          <ul className="m-0 mt-2 list-none space-y-1 p-0" aria-label="Changed files">
+          <SecurityFindings view={view} acked={acked} onAck={(id, on) => setAcked((x) => (on ? [...x, id] : x.filter((i) => i !== id)))} />
+          <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
+          <p className="m-0 mt-2 text-[12px] font-semibold text-bone" data-testid="export-list">
+            Approving copies {kept?.length ?? 0} of {diff.length} file{diff.length === 1 ? '' : 's'} into your project{kept && kept.length ? `: ${kept.join(', ')}` : ''}.
+          </p>
+          <ul className="m-0 mt-1 list-none space-y-1 p-0" aria-label="Changed files">
             {diff.map((d) => (
               <li key={d.path} data-file={d.path}>
                 <details>
@@ -152,11 +170,12 @@ export function GateCard({ view }: { view: RunView }) {
         </div>
       )}
       <p className="m-0 mt-2 text-[13px] text-bone">
-        Estimated cost {money(gate.estimatedCost)} · so far {money(view.cost)}
+        {gate.kind === 'review' ? <>Run cost {money(view.review?.cost ?? view.cost)}</> : <>Estimated cost {money(gate.estimatedCost)} · so far {money(view.cost)}</>}
         {gate.kind === 'plan' && <> · <button type="button" className="rounded underline underline-offset-4" onClick={() => ws.setTab('plan')}>Read the full plan</button></>}
       </p>
       <div className="mt-3">
-        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} />
+        {blocked && <p className="m-0 mb-2 text-[12px] text-fail" role="status" data-testid="approve-blocked">{blocked}</p>}
+        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acked} blocked={blocked} />
       </div>
       <p className="m-0 mt-2 text-[12px] text-mute">Shortcuts: <Kbd>A</Kbd> approve{gate.kind !== 'write' && <>, <Kbd>E</Kbd> edit</>}, <Kbd>R</Kbd> reject.</p>
     </ParticleRim>

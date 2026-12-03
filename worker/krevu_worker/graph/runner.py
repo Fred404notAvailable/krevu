@@ -586,7 +586,8 @@ class GraphRun:
             payload: dict[str, Any] = {"files": [d["path"] for d in diff], "summary": summary, "diff": diff,
                                        "tests": {"passed": bool(report.get("passed")), "total": total, "failed": failed, "skipped": skipped},
                                        "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1,
-                                       "counters": self._counters(s)}
+                                       "counters": self._counters(s), "cost": round(self.tracker.cost, 6),
+                                       "blocking": [f["id"] for f in security_agent.unacknowledged(s.security_findings, None)]}
             self.emit("review.opened", payload)
             gate_id = f"gate_{new_nonce()}"
             more = ("" if s.change_rounds < MAX_CHANGE_ROUNDS
@@ -619,7 +620,19 @@ class GraphRun:
                 return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment,
                         "gate_id": None, "gate_kind": None}
             paths = cmd.get("approvedPaths")
-            return {**base, "status": "running", "approved_paths": [str(p) for p in paths] if paths is not None else None}
+            kept = [str(p) for p in paths] if paths is not None else None
+            acknowledged = [str(i) for i in cmd.get("acknowledged") or []]
+            # The API refuses this too; the worker checks again (docs/security-review-devops.md, "What blocks").
+            still = [f for f in security_agent.unacknowledged(s.security_findings, kept) if f["id"] not in acknowledged]
+            if still:
+                why = ("Approve needs each critical security finding acknowledged first: "
+                       + "; ".join(f"{f['title']} ({f.get('file', '?')}{':' + str(f['line']) if f.get('line') else ''})" for f in still) + ".")
+                self.emit("log.line", {"agent": "review", "stream": "stderr", "text": why})
+                return {**base, "status": "reopen", "gate_detail": why}
+            findings = [{**f, "state": "acknowledged"} if f["id"] in acknowledged and f.get("state", "open") == "open" else f
+                        for f in s.security_findings]
+            return {**base, "status": "running", "approved_paths": kept, "security_findings": findings,
+                    "acknowledged": [i for i in acknowledged if any(f["id"] == i for f in s.security_findings)]}
 
         def after_review_gate(s: RunState) -> str:
             if s.status == "failed":
@@ -678,7 +691,8 @@ class GraphRun:
                                       "text": f"{p}: you changed it in your project during the run, so it was left as you have it."})
             tests = (s.qa or {}).get("tests", [])
             passing = sum(t["outcome"] == "passed" for t in tests)
-            self._continuation(s).commit(s.gate_id or "", self.started_monotonic, files=written + deleted, tests=(passing, len(tests)))
+            self._continuation(s).commit(s.gate_id or "", self.started_monotonic, files=written + deleted, tests=(passing, len(tests)),
+                                         acknowledged=s.acknowledged)
             return {"gate_id": None, "gate_kind": None, "status": "done", "exported": written + deleted, **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),

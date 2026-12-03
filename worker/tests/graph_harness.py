@@ -357,7 +357,7 @@ class Harness:
         return g["payload"]
 
     def answer(self, decision: str, comment: str | None = None, edited_plan: dict | None = None, n: int = 1,
-               approved_paths: list[str] | None = None) -> bool:
+               approved_paths: list[str] | None = None, acknowledged: list[str] | None = None) -> bool:
         gate = self.gate(n)
         if gate["kind"] == "review" and decision == "approve":
             self.tools.review_approved = True      # what the API records when the person answers
@@ -368,6 +368,8 @@ class Harness:
             cmd["editedPlan"] = edited_plan
         if approved_paths is not None:
             cmd["approvedPaths"] = approved_paths
+        if acknowledged is not None:
+            cmd["acknowledged"] = acknowledged
         return self.run.resume(cmd)
 
     def model_calls(self, agent: str) -> list[dict]:

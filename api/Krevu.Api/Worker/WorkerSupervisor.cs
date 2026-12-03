@@ -200,6 +200,9 @@ public sealed class WorkerSupervisor(
         process.Start();
         if (OperatingSystem.IsWindows()) ((JobObject)_job!).Add(process);
         _process = process;
+        // A key changed while this worker was being launched (after its key was read, before it could be
+        // killed): it may hold the old key, so it goes again at once.
+        if (_restartWanted) Kill(process);
         link.ProcessId = process.Id;
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();

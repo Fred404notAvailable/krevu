@@ -311,7 +311,7 @@ class FakeRun:
             self.finished_("qa", f"All tests pass after {attempt} heal attempt{plural}." if attempt else "All tests pass.")
             self.started_("security", "Checking the change")
             self.progress("security", f"Checked {len(self.files)} changed files for secrets, injection and auth gaps", "security.scan")
-            self.emit("security.findings", {"findings": []})
+            self.emit("security.findings", {"findings": [], "round": 0, "scanned": len(self.files)})
             self.finished_("security", "No security issues found.")
             return True
         self.log(f"  ✗ {S.FAILING_TEST['name']}\n{S.FAILING_TEST['quote']}", "qa", "stderr")
@@ -344,8 +344,15 @@ class FakeRun:
         files = list(self.files)
         total = len(S.TEST_NAMES)
         self.started_("review", "Waiting for your review")
-        self.emit("review.verdict", {"verdict": "approve", "summary": f"The change does what the plan says; {len(files)} files reviewed.", "comments": []})
-        self.emit("review.opened", {"files": files, "summary": f"{len(files)} files changed, all {total} tests pass."})
+        acceptance = [{"task": t["id"], "check": c, "status": "met", "file": t["filesAllowed"][0], "line": 1} for t in S.PLAN["tasks"] for c in t["acceptance"]]
+        self.emit("review.verdict", {"verdict": "approve", "summary": f"The change does what the plan says; {len(files)} files reviewed.", "comments": [],
+                                     "acceptance": acceptance, "round": 0})
+        developer = S.plan_waves(S.PLAN) + self.heal_attempt
+        self.emit("review.opened", {"files": files, "summary": f"{len(files)} files changed, all {total} tests pass.",
+                                    "tests": {"passed": True, "total": total, "failed": 0, "skipped": 0}, "healAttempts": self.heal_attempt,
+                                    "flaggedTests": [], "round": 1,
+                                    "counters": {"heal": self.heal_attempt, "security": 0, "review": 0, "changes": 0, "developer": developer, "developerCap": 12},
+                                    "cost": self.cost, "blocking": []})
         gate_id, cmd = self.gate("review", "Approve the changes?",
                                  f"{len(files)} files changed and all {total} tests pass. Approving keeps the changes in your project.", 0)
         if cmd["decision"] == "reject":

@@ -80,13 +80,16 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(404, {"error": "not_found"})
 
     def do_POST(self):
+        # The body is read first, whatever the answer: a reply sent before the client finished sending makes
+        # Windows abort the connection, and the client sees an error instead of the 401.
+        length = min(int(self.headers.get("Content-Length", "0") or 0), 1 << 20)
+        body = self.rfile.read(length) if length > 0 else b""
         if not self._authorized():
             return self._answer(401, {"error": "unauthorized"})
         if self.path != "/commands":
             return self._answer(404, {"error": "not_found"})
-        length = int(self.headers.get("Content-Length", "0"))
         try:
-            command = contract_io.write(contract_io.read("command", self.rfile.read(length)))
+            command = contract_io.write(contract_io.read("command", body))
         except ValueError as e:
             return self._answer(400, {"error": "invalid_body", "message": str(e)[:500]})
         self._answer(202 if self.server.on_command(command) else 404, {})

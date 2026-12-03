@@ -158,6 +158,10 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("approvedPaths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ApprovedPaths { get; init; }
+    /// <summary>With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
+    [JsonPropertyName("acknowledged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Acknowledged { get; init; }
 }
 
 /// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
@@ -484,6 +488,10 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("approvedPaths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ApprovedPaths { get; init; }
+    /// <summary>With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
+    [JsonPropertyName("acknowledged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Acknowledged { get; init; }
 }
 
 public sealed record StopRun : WorkerCommand
@@ -1059,6 +1067,10 @@ public sealed record GateResolvedPayload
     [JsonPropertyName("edited")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Edited { get; init; }
+    /// <summary>At the review gate: the critical findings the person acknowledged.</summary>
+    [JsonPropertyName("acknowledged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Acknowledged { get; init; }
 }
 
 public sealed record AgentStartedEvent : RunEvent
@@ -1456,6 +1468,7 @@ public sealed record ReviewOpenedEvent : RunEvent
 
 public sealed record ReviewOpenedPayload
 {
+    /// <summary>The changed files: exactly what Export copies into the project when every file is kept.</summary>
     [JsonPropertyName("files")]
     [JsonRequired]
     public required IReadOnlyList<string> Files { get; init; }
@@ -1483,6 +1496,14 @@ public sealed record ReviewOpenedPayload
     [JsonPropertyName("counters")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RunCounters? Counters { get; init; }
+    /// <summary>The run's cost so far, in dollars.</summary>
+    [JsonPropertyName("cost")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Cost { get; init; }
+    /// <summary>Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out).</summary>
+    [JsonPropertyName("blocking")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Blocking { get; init; }
 }
 
 public sealed record RunPausedEvent : RunEvent

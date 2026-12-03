@@ -31,6 +31,8 @@ export function useGateShortcuts(view: RunView | null) {
       const k = e.key.toLowerCase();
       if (k === 'a') {
         e.preventDefault();
+        const button = gate.kind === 'review' ? document.querySelector<HTMLButtonElement>('[data-testid="gate-approve"]') : null;
+        if (button) { if (!button.disabled) button.click(); return; }
         runs.approve(view.runId, gate.gateId, gate.kind === 'plan' && ws.editingPlan ? ws.planDraft : undefined);
         ws.stopEditPlan();
       } else if (k === 'r') {

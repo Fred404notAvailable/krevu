@@ -125,6 +125,12 @@ class GateResolvedPayload(BaseModel):
     ]
     reason: str | None = None
     edited: bool | None = None
+    acknowledged: Annotated[
+        list[common_schema.Id] | None,
+        Field(
+            description='At the review gate: the critical findings the person acknowledged.'
+        ),
+    ] = None
 
 
 class AgentStartedPayload(BaseModel):
@@ -667,7 +673,12 @@ class ReviewOpenedPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    files: list[str]
+    files: Annotated[
+        list[str],
+        Field(
+            description='The changed files: exactly what Export copies into the project when every file is kept.'
+        ),
+    ]
     summary: str
     diff: Annotated[
         list[FileDiff] | None,
@@ -689,6 +700,15 @@ class ReviewOpenedPayload(BaseModel):
         ),
     ] = None
     counters: common_schema.RunCounters | None = None
+    cost: Annotated[
+        float | None, Field(description="The run's cost so far, in dollars.", ge=0.0)
+    ] = None
+    blocking: Annotated[
+        list[common_schema.Id] | None,
+        Field(
+            description='Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out).'
+        ),
+    ] = None
 
 
 class RunPausedEvent(BaseModel):

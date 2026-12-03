@@ -101,3 +101,19 @@ test('4. stop: the run ends and the chat says so', async ({ page }) => {
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByTestId('status-chip')).toContainText(/Stopped|Failed/, { timeout: 30_000 });
 });
+
+test('5. the plan comes from the real Prompt Optimizer and Architect (scripted model)', async ({ page }) => {
+  await ready(page);
+  await startPrompt(page, 'Build a REST API with auth (graph test)');
+  const runs = (await (await page.request.get('/api/runs')).json()).runs as { id: string; prompt: string }[];
+  const run = runs.find((r) => r.prompt === 'Build a REST API with auth (graph test)')!;
+  const events = ((await (await page.request.get(`/api/runs/${run.id}/events`)).json()).events as { event: { type: string; payload: Record<string, unknown> } }[]).map((e) => e.event);
+  // The Architect read the project through the tool gate and priced its plan from the model's usage.
+  expect(events.some((e) => e.type === 'agent.progress' && e.payload.agent === 'architect' && String(e.payload.message).startsWith('Read package.json'))).toBe(true);
+  const skills = events.find((e) => e.type === 'skills.selected')!.payload.skills as { name: string }[];
+  expect(skills.map((s) => s.name)).toEqual(['api-design-principles', 'owasp-audit']);
+  expect(events.filter((e) => e.type === 'cost.updated').length).toBe(2);
+  // The screens show it like any plan, and the gate waits.
+  await expect(page.getByRole('tabpanel')).toContainText('src/server.ts (change)');
+  await expect(gate(page)).toContainText('Approve the plan?');
+});

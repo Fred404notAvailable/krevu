@@ -151,7 +151,9 @@ namespace Krevu.Api
         }
 
         /// <summary>On shutdown too: a run that continues after a restart rebuilds its container (docs/sandbox.md).</summary>
-        public Task StopAsync(CancellationToken ct) => RemoveOrphanSandboxes(ct);
+        // Not the host's token: a cancelled shutdown would cut docker rm off and leave a stopped container behind.
+        // Each docker call has its own time limit.
+        public Task StopAsync(CancellationToken ct) => RemoveOrphanSandboxes(CancellationToken.None);
 
         private async Task RemoveOrphanSandboxes(CancellationToken ct)
         {

@@ -219,6 +219,7 @@ public sealed class GraphRunTests : IDisposable
             var events = await Events(c, runId);
             Assert.Single(events, e => Type(e) == "plan.proposed");
             Assert.DoesNotContain(events, e => Type(e) == "run.failed");
+            await Wait.Until(async () => (await second.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "no container left", second);
         }
         finally
         {

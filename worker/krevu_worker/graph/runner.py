@@ -42,6 +42,7 @@ from .. import contract_io
 from ..agents import architect as architect_agent
 from ..agents import developer as developer_agent
 from ..agents import qa as qa_agent
+from ..agents import review as review_agent
 from ..agents import security as security_agent
 from ..agents import prompt_optimizer as optimizer_agent
 from ..agents.context import AgentContext, AgentFailed
@@ -60,6 +61,8 @@ MAX_PLAN_ROUNDS = 3
 MAX_CHANGE_ROUNDS = 3
 #: Critical and high findings go back to the Developer at most this many times (docs/security-review-devops.md).
 MAX_SECURITY_ROUNDS = 3
+#: The Review agent's requested changes go back to the Developer at most this many times.
+MAX_REVIEW_ROUNDS = 2
 
 EmitEvent = Callable[[dict], Any]
 AskTool = Callable[[dict], dict]
@@ -465,7 +468,47 @@ class GraphRun:
         def after_security(s: RunState) -> str:
             if security_agent.blocking(s.security_findings) and s.security_rounds < MAX_SECURITY_ROUNDS:
                 return "secfix"
+            return "review"
+
+        def review(s: RunState) -> dict:
+            """The Review agent: acceptance checks with cited lines, comments, a verdict (agents/review.py)."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            skills = architect_agent.skill_texts(ctx, s.skills, agent="review", budget=developer_agent.SKILL_TOKEN_BUDGET)
+            result = review_agent.run(ctx, s.plan or {"tasks": []}, s.qa, s.security_findings, skills, s.review_rounds)
+            return {"review": result, **self._spent()}
+
+        def after_review(s: RunState) -> str:
+            if (s.review or {}).get("verdict") == "changes_requested" and s.review_rounds < MAX_REVIEW_ROUNDS:
+                return "revfix"
             return "open_review"
+
+        def revfix(s: RunState) -> dict:
+            """A review round: the Review agent's requests go to the Developer, then QA, Security and Review run again."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            n = s.review_rounds + 1
+            plan = s.plan or {"tasks": []}
+            subs = [t["subagent"] for t in plan["tasks"]]
+            task = {"id": f"changes-rev-{n}", "title": f"Making the Review agent's changes (round {n} of {MAX_REVIEW_ROUNDS})",
+                    "description": "The Review agent asks for the changes below. Make them within the plan's files; never weaken or delete a test.",
+                    "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
+                    "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
+                    "acceptance": ["The checks the Review agent named are met"]}
+            if self._brief_cache is None:
+                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
+                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+                self._brief_cache = (summary_text, skills)
+            summary_text, skills = self._brief_cache
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce))
+            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="revfix", title=task["title"])
+            files_now, owners = dict(s.files), dict(s.file_tasks)
+            for p, content in result.files.items():
+                files_now[p] = content
+                owners[p] = task["id"]
+            return {"review_rounds": n, "files": files_now, "file_tasks": owners, **self._spent()}
 
         def secfix(s: RunState) -> dict:
             """A security round: the open critical and high findings go back to the Developer, then QA and Security run again."""
@@ -508,8 +551,6 @@ class GraphRun:
             self.check()
             ctx = self._ctx(s)
             self._replay(ctx, s)
-            c = self._continuation(s)
-            c.review_verdict()
             answer = self.tools.call("review", "sandbox.diff", {})
             diff = list(answer.result.get("files", [])) if answer.ok else []
             if not answer.ok:
@@ -625,7 +666,7 @@ class GraphRun:
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
-                         ("security", security), ("secfix", secfix), ("open_review", open_review),
+                         ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("open_review", open_review),
                          ("review_gate", review_gate), ("changes", changes), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
@@ -637,7 +678,9 @@ class GraphRun:
         g.add_conditional_edges("qa", after_qa, ["security", "heal", "handback"])
         g.add_conditional_edges("heal", lambda s: "handback" if s.status == "handback" else "qa", ["qa", "handback"])
         g.add_edge("handback", "heal")
-        g.add_conditional_edges("security", after_security, ["secfix", "open_review"])
+        g.add_conditional_edges("security", after_security, ["secfix", "review"])
+        g.add_conditional_edges("review", after_review, ["revfix", "open_review"])
+        g.add_edge("revfix", "qa")
         g.add_edge("secfix", "qa")
         g.add_edge("open_review", "review_gate")
         g.add_conditional_edges("review_gate", after_review_gate, ["commit", "changes", "open_review", END])

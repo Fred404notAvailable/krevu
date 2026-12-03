@@ -1946,6 +1946,10 @@ public sealed record ReviewComment
     [JsonPropertyName("text")]
     [JsonRequired]
     public required string Text { get; init; }
+    /// <summary>blocker: the change cannot go in as it is.</summary>
+    [JsonPropertyName("severity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewCommentSeverity? Severity { get; init; }
 }
 
 public sealed record ReviewVerdictEvent : RunEvent
@@ -1979,6 +1983,13 @@ public sealed record ReviewVerdictPayload
     [JsonPropertyName("comments")]
     [JsonRequired]
     public required IReadOnlyList<ReviewComment> Comments { get; init; }
+    [JsonPropertyName("acceptance")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AcceptanceResult>? Acceptance { get; init; }
+    /// <summary>0 for the first review; one more after each review round.</summary>
+    [JsonPropertyName("round")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Round { get; init; }
 }
 
 public sealed record CommitCreatedEvent : RunEvent
@@ -2113,6 +2124,29 @@ public sealed record ScannerNotRun
     [JsonPropertyName("reason")]
     [JsonRequired]
     public required string Reason { get; init; }
+}
+
+/// <summary>One acceptance check of the plan, as the Review agent found it. met needs a file and a line the diff shows.</summary>
+public sealed record AcceptanceResult
+{
+    [JsonPropertyName("task")]
+    [JsonRequired]
+    public required string Task { get; init; }
+    [JsonPropertyName("check")]
+    [JsonRequired]
+    public required string Check { get; init; }
+    [JsonPropertyName("status")]
+    [JsonRequired]
+    public required AcceptanceResultStatus Status { get; init; }
+    [JsonPropertyName("file")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? File { get; init; }
+    [JsonPropertyName("line")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Line { get; init; }
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; init; }
 }
 
 /// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
@@ -2485,6 +2519,15 @@ public enum SecurityFindingState
     [JsonStringEnumMemberName("acknowledged")] Acknowledged,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ReviewCommentSeverity>))]
+public enum ReviewCommentSeverity
+{
+    [JsonStringEnumMemberName("blocker")] Blocker,
+    [JsonStringEnumMemberName("major")] Major,
+    [JsonStringEnumMemberName("minor")] Minor,
+    [JsonStringEnumMemberName("nit")] Nit,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<ReviewVerdictPayloadVerdict>))]
 public enum ReviewVerdictPayloadVerdict
 {
@@ -2505,6 +2548,14 @@ public enum FileDiffStatus
     [JsonStringEnumMemberName("added")] Added,
     [JsonStringEnumMemberName("changed")] Changed,
     [JsonStringEnumMemberName("deleted")] Deleted,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AcceptanceResultStatus>))]
+public enum AcceptanceResultStatus
+{
+    [JsonStringEnumMemberName("met")] Met,
+    [JsonStringEnumMemberName("not_met")] NotMet,
+    [JsonStringEnumMemberName("unclear")] Unclear,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ToolErrorCode>))]

@@ -36,7 +36,29 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     "architect/revise": [{"json": S.PLAN}],
     **demo.DEVELOPER_SCRIPT,
     "security/explain": [{"each_finding_alone": True}],
+    "review/review": [{"review_from_diff": True}],
 }
+
+
+def _review_from_diff(messages: list[Message]) -> dict:
+    """The default scripted review: every acceptance check met, each citing the first added line of a changed
+    file (so the citation is always in the diff), no comments, approve."""
+    text = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+    ids = re.findall(r'"id": "(c\d+)"', text)
+    places: list[tuple[str, int]] = []
+    path = None
+    for row in text.splitlines():
+        m = re.match(r"^\+\+\+ b/(.+)$", row)
+        if m:
+            path = m.group(1)
+            continue
+        h = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)", row)
+        if h and path:
+            places.append((path, int(h.group(1))))
+            path = None
+    file, line = places[0] if places else ("", 1)
+    return {"acceptance": [{"id": i, "status": "met", "file": file, "line": line, "note": "Shown in the change."} for i in dict.fromkeys(ids)],
+            "comments": [], "verdict": "approve", "summary": "The change does what the plan says, and the tests pass."}
 
 REFUSAL = "I can't help with that request."
 
@@ -83,6 +105,8 @@ class ScriptedModelClient:
             ids = re.findall(r'"id": "(sf_[0-9a-f]+)"', "\n".join(str(m.get("content", "")) for m in messages))
             a = {"json": {"groups": [{"ids": [i], "explanation": "The scanner found this in the change.",
                                       "fix": "Change the code as the scanner's hint says."} for i in dict.fromkeys(ids)]}}
+        if a.get("review_from_diff"):
+            a = {"json": _review_from_diff(messages)}
         fail = a.get("fail")
         if fail == "timeout":
             raise ModelTimeout("scripted timeout")

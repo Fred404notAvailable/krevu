@@ -387,15 +387,10 @@ class ReviewComment(BaseModel):
     file: str | None = None
     line: Annotated[int | None, Field(ge=1)] = None
     text: str
-
-
-class ReviewVerdictPayload(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    verdict: Literal['approve', 'request_changes']
-    summary: str
-    comments: list[ReviewComment]
+    severity: Annotated[
+        Literal['blocker', 'major', 'minor', 'nit'] | None,
+        Field(description='blocker: the change cannot go in as it is.'),
+    ] = None
 
 
 class CommitCreatedPayload(BaseModel):
@@ -463,6 +458,18 @@ class ScannerNotRun(BaseModel):
     )
     scanner: str
     reason: str
+
+
+class AcceptanceResult(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    task: common_schema.Id
+    check: str
+    status: Literal['met', 'not_met', 'unclear']
+    file: str | None = None
+    line: Annotated[int | None, Field(ge=1)] = None
+    note: str | None = None
 
 
 class RunStartedEvent(BaseModel):
@@ -839,16 +846,21 @@ class SecurityFindingsPayload(BaseModel):
     ] = None
 
 
-class ReviewVerdictEvent(BaseModel):
+class ReviewVerdictPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    contractVersion: common_schema.ContractVersion
-    type: Literal['review.verdict']
-    runId: common_schema.Id
-    at: common_schema.Timestamp
-    payload: ReviewVerdictPayload
-    origin: common_schema.EventOrigin | None = None
+    verdict: Literal['approve', 'request_changes']
+    summary: str
+    comments: list[ReviewComment]
+    acceptance: list[AcceptanceResult] | None = None
+    round: Annotated[
+        int | None,
+        Field(
+            description='0 for the first review; one more after each review round.',
+            ge=0,
+        ),
+    ] = None
 
 
 class CommitCreatedEvent(BaseModel):
@@ -946,6 +958,18 @@ class SecurityFindingsEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: SecurityFindingsPayload
+    origin: common_schema.EventOrigin | None = None
+
+
+class ReviewVerdictEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['review.verdict']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: ReviewVerdictPayload
     origin: common_schema.EventOrigin | None = None
 
 

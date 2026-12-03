@@ -1,5 +1,5 @@
-"""TEMPORARY: the scripted Review and DevOps. Only these two remain scripted; Phase 5
-replaces them next (Security is real: agents/security.py).
+"""TEMPORARY: the scripted DevOps, the last scripted agent; Phase 5 Step 5 replaces it
+(Security and Review are real: agents/security.py, agents/review.py).
 
 The Developer, QA and the heal loop are real (agents/developer.py, agents/qa.py and the heal
 node in graph/runner.py). After QA passes, the run plays the fake worker's script (fake/run.py)
@@ -52,12 +52,6 @@ class ScriptedContinuation(FakeRun):
         raise RuntimeError("the continuation does not wait for gates itself")
 
     # ---------------- the parts the graph runs as nodes ----------------
-
-    def review_verdict(self) -> None:
-        """The Review agent's scripted verdict (Phase 5 makes it real). The gate itself is the real diff."""
-        files = list(self.files)
-        self.started_("review", "Waiting for your review")
-        self.emit("review.verdict", {"verdict": "approve", "summary": f"The change does what the plan says; {len(files)} files reviewed.", "comments": []})
 
     def commit(self, gate_id: str, started_monotonic: float | None = None, files: list[str] | None = None,
                tests: tuple[int, int] | None = None) -> None:

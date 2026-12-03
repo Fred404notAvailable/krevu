@@ -197,3 +197,16 @@ a state across rounds: open, fixed (gone in a later scan) or acknowledged (at Ga
 A secret's value never reaches the agent, the model or a screen: gitleaks keeps only the file,
 the line and the rule, and the API masks known secret shapes in every tool result, event and
 log (`SecretMask`); the worker masks them in what it puts in a prompt too.
+
+## Review (`agents/review.py`, Phase 5)
+
+Review runs after Security, with thinking on. It gets the plan's acceptance checks (numbered
+`c1`, `c2`...), the real diff (`sandbox.diff`), the QA result, the Security findings and the
+skills, all fenced as data, and answers in JSON: a status per check (`met`, `not_met`,
+`unclear`) with the file and line that show it, comments (file, line, severity, text), and a
+verdict. Krevu checks every citation against the diff's hunks: a `met` check, and a comment that
+names a place, must point at a file the run changed and a line the diff shows. An answer that
+does not is refused with the exact problem, at most twice; then the run fails. A `not_met`
+check or a `blocker` comment means changes are requested, whatever the model's verdict. Requested
+changes go to the Developer (`changes-rev-<n>`), at most 2 review rounds; QA, Security and Review
+run again after each. After that, Gate 2 shows the open comments.

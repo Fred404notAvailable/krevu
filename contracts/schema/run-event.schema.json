@@ -1909,6 +1909,15 @@
         },
         "text": {
           "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "major",
+            "minor",
+            "nit"
+          ],
+          "description": "blocker: the change cannot go in as it is."
         }
       }
     },
@@ -1966,6 +1975,17 @@
           "items": {
             "$ref": "#/$defs/ReviewComment"
           }
+        },
+        "acceptance": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AcceptanceResult"
+          }
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 for the first review; one more after each review round."
         }
       },
       "description": "The Review agent's verdict on the change, before the person's review gate."
@@ -2181,6 +2201,41 @@
           "type": "string"
         },
         "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "AcceptanceResult": {
+      "description": "One acceptance check of the plan, as the Review agent found it. met needs a file and a line the diff shows.",
+      "type": "object",
+      "required": [
+        "task",
+        "check",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "check": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "met",
+            "not_met",
+            "unclear"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "note": {
           "type": "string"
         }
       }

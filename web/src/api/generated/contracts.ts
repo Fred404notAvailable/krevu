@@ -977,11 +977,31 @@ export interface ReviewVerdictPayload {
   verdict: 'approve' | 'request_changes';
   summary: string;
   comments: ReviewComment[];
+  acceptance?: AcceptanceResult[];
+  /**
+   * 0 for the first review; one more after each review round.
+   */
+  round?: number;
 }
 export interface ReviewComment {
   file?: string;
   line?: number;
   text: string;
+  /**
+   * blocker: the change cannot go in as it is.
+   */
+  severity?: 'blocker' | 'major' | 'minor' | 'nit';
+}
+/**
+ * One acceptance check of the plan, as the Review agent found it. met needs a file and a line the diff shows.
+ */
+export interface AcceptanceResult {
+  task: Id;
+  check: string;
+  status: 'met' | 'not_met' | 'unclear';
+  file?: string;
+  line?: number;
+  note?: string;
 }
 export interface CommitCreatedEvent {
   contractVersion: ContractVersion;

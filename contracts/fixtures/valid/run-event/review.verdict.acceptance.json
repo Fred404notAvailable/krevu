@@ -1,0 +1,18 @@
+{
+  "contractVersion": 1,
+  "type": "review.verdict",
+  "runId": "run_7f3a",
+  "at": "2026-12-04T09:40:00.000Z",
+  "payload": {
+    "verdict": "request_changes",
+    "summary": "Deleting an unknown user still answers 200.",
+    "comments": [
+      { "file": "src/users.ts", "line": 31, "severity": "major", "text": "Check that the user exists before deleting it." }
+    ],
+    "acceptance": [
+      { "task": "db", "check": "findUser returns undefined for an unknown id", "status": "met", "file": "src/db.ts", "line": 13 },
+      { "task": "routes", "check": "DELETE /users/:id answers 404 for an unknown user", "status": "not_met", "note": "It answers 200." }
+    ],
+    "round": 0
+  }
+}

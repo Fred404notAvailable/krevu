@@ -71,6 +71,9 @@ class RunState(BaseModel):
     security_findings: list[dict[str, Any]] = Field(default_factory=list)
     security_rounds: int = 0
     security_facts: dict[str, Any] = Field(default_factory=dict)
+    #: Review: the latest review (verdict, acceptance, comments) and the review rounds so far.
+    review: dict[str, Any] | None = None
+    review_rounds: int = 0
     #: Gate 2: rounds of changes asked for so far (at most MAX_CHANGE_ROUNDS), and the latest request.
     change_rounds: int = 0
     change_comment: str | None = None

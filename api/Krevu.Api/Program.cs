@@ -50,6 +50,10 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton<IPathGuard>(sp => sp.GetRequiredService<PathGuard>());
 builder.Services.AddSingleton(sp => new ReadOnlyTools(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<ToolPolicy>();
+// The sandbox (docs/sandbox.md): one Docker container per run, through the docker CLI.
+builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
+builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
+builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
 // The key test's one tiny call; its own timeout comes from config/model.json.
@@ -94,6 +98,9 @@ namespace Krevu.Api
             await scope.ServiceProvider.GetRequiredService<RunService>()
                 .InterruptActiveAsync("Krevu stopped while this run was in progress.", ct);
 
+            // Sandbox containers this API left behind (a crash, a stop) are orphans: no run owns them now.
+            await RemoveOrphanSandboxes(ct);
+
             // The crew's chat messages follow the events.
             var hub = services.GetRequiredService<EventHub>();
             hub.Stored += async (runId, e) =>
@@ -125,6 +132,19 @@ namespace Krevu.Api
             });
         }
 
-        public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+        /// <summary>On shutdown too: a run that continues after a restart rebuilds its container (docs/sandbox.md).</summary>
+        public Task StopAsync(CancellationToken ct) => RemoveOrphanSandboxes(ct);
+
+        private async Task RemoveOrphanSandboxes(CancellationToken ct)
+        {
+            try
+            {
+                await services.GetRequiredService<Krevu.Api.Sandbox.SandboxService>().CleanupOrphansAsync(ct);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException)
+            {
+                log.LogWarning("Could not check for sandbox containers: {Error}", e.Message);
+            }
+        }
     }
 }

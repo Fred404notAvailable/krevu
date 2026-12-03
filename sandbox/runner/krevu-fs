@@ -1,0 +1,72 @@
+#!/bin/sh
+# krevu-fs: the sandbox's file operations, used by the API's SandboxService through
+# `docker exec`. Every path is relative to /workspace; the API has already refused
+# absolute paths, '..' and odd names (PathGuard). Here, inside the container, the path is
+# resolved through every symbolic link and refused if it lands outside /workspace.
+#
+#   krevu-fs check  <rel>            exit 0 inside, 3 outside
+#   krevu-fs read   <rel>            the file's bytes          (4: no such file, 5: not a file)
+#   krevu-fs write  <rel>            stdin becomes the file (parents created)
+#   krevu-fs delete <rel>            removes a file            (4: no such file, 5: not a file)
+#   krevu-fs list   <rel>            "d name" / "f name" per entry, sorted (4: no such folder)
+#   krevu-fs manifest <root>         "sha256  ./path" for every file, dependency folders left out
+set -u
+WS=/workspace
+op=$1
+rel=${2:-.}
+
+inside() {
+    case "$1" in "$WS"|"$WS"/*) return 0 ;; *) return 1 ;; esac
+}
+
+# The deepest part of the path that exists, resolved through links, must be in /workspace;
+# so must the path itself when it is a link.
+check() {
+    p="$WS/$1"
+    a=$p
+    while [ ! -e "$a" ] && [ ! -L "$a" ]; do a=$(dirname "$a"); done
+    r=$(readlink -f "$a") || return 3
+    inside "$r" || return 3
+    if [ -L "$p" ]; then
+        t=$(readlink -f "$p") || return 3
+        inside "$t" || return 3
+    fi
+    return 0
+}
+
+case "$op" in
+check) check "$rel" || exit 3 ;;
+read)
+    check "$rel" || exit 3
+    p="$WS/$rel"
+    [ -e "$p" ] || exit 4
+    [ -f "$p" ] || exit 5
+    cat -- "$p" ;;
+write)
+    check "$rel" || exit 3
+    p="$WS/$rel"
+    [ -d "$p" ] && exit 5
+    mkdir -p -- "$(dirname "$p")" && cat > "$p" ;;
+delete)
+    check "$rel" || exit 3
+    p="$WS/$rel"
+    [ -e "$p" ] || [ -L "$p" ] || exit 4
+    [ -d "$p" ] && exit 5
+    rm -f -- "$p" ;;
+list)
+    check "$rel" || exit 3
+    p="$WS/$rel"
+    [ -d "$p" ] || exit 4
+    for f in "$p"/* "$p"/.[!.]* "$p"/..?*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        n=$(basename "$f")
+        if [ -d "$f" ] && [ ! -L "$f" ]; then echo "d $n"; else echo "f $n"; fi
+    done | sort ;;
+manifest)
+    cd "$rel" || exit 4
+    find . \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name __pycache__ \
+              -o -name bin -o -name obj -o -name dist -o -name build -o -name coverage -o -name .vs -o -name .idea \
+              -o -name .pytest_cache -o -name .mypy_cache \) -prune -o -type f -print \
+        | sort | while IFS= read -r f; do sha256sum -- "$f"; done ;;
+*) echo "krevu-fs: unknown operation $op" >&2; exit 2 ;;
+esac

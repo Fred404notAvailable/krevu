@@ -1,0 +1,5 @@
+# Scripts that run inside Linux containers keep LF line endings on every checkout.
+runner/* text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+Dockerfile text eol=lf

@@ -1,0 +1,549 @@
+using System.Collections.Concurrent;
+using System.Formats.Tar;
+using System.Security.Cryptography;
+using System.Text;
+using Krevu.Api.Services;
+
+namespace Krevu.Api.Sandbox;
+
+/// <summary>The sandbox's limits and names (docs/sandbox.md, "The policy").</summary>
+public sealed class SandboxOptions
+{
+    /// <summary>sandbox/ in the repository: the images, the runner and the egress proxy.</summary>
+    public required string Dir { get; init; }
+    /// <summary>Labels this API's containers, so two APIs (two data folders) never touch each other's.</summary>
+    public required string Instance { get; init; }
+    public string Memory { get; init; } = "2g";
+    public string Cpus { get; init; } = "2";
+    public int Pids { get; init; } = 512;
+    public string TmpSize { get; init; } = "512m";
+    public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(120);
+    public TimeSpan InstallTimeout { get; init; } = TimeSpan.FromSeconds(300);
+    public TimeSpan TestTimeout { get; init; } = TimeSpan.FromSeconds(300);
+    /// <summary>stdout and stderr are each cut to this many bytes.</summary>
+    public int OutputCap { get; init; } = 64 * 1024;
+    /// <summary>Files bigger than this are not copied in.</summary>
+    public long MaxFileBytes { get; init; } = 4 * 1024 * 1024;
+    /// <summary>The registries the egress proxy lets through (Phase 0 proved them reachable).</summary>
+    public IReadOnlyList<string> Registries { get; init; } = ["registry.npmjs.org", "api.nuget.org", "pypi.org", "files.pythonhosted.org"];
+
+    public static string InstanceFor(string dataDir) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDir).ToLowerInvariant())))[..12];
+}
+
+/// <summary>Why a sandbox call could not be done. The tool gate turns it into a tool error.</summary>
+public sealed class SandboxException(string code, string message) : Exception(message)
+{
+    /// <summary>A ToolErrorCode on the wire: denied, not_found, invalid_arguments, failed or timeout.</summary>
+    public string Code { get; } = code;
+}
+
+public sealed record ExecResult(int ExitCode, string Stdout, string Stderr, long DurationMs, bool TimedOut,
+    long StdoutBytes, long StderrBytes, bool StdoutTruncated, bool StderrTruncated)
+{
+    /// <summary>137: the command was killed (the memory limit, or the host on timeout).</summary>
+    public bool Killed => TimedOut || ExitCode == 137;
+}
+
+public sealed record FileDiff(string Path, string Status, int Added, int Removed, bool Binary, string? Before, string? After);
+
+public sealed record ExportResult(IReadOnlyList<string> Written, IReadOnlyList<string> Deleted, IReadOnlyList<string> Conflicts, IReadOnlyList<string> Refused);
+
+/// <summary>
+/// One Docker container per run, holding a copy of the project (docs/sandbox.md). Everything
+/// the Developer and QA do happens here; the project folder is read once at Create and written
+/// only by Export, after Gate 2. Every path is checked twice: here (<see cref="SandboxPath"/>)
+/// and inside the container (krevu-fs, which follows links).
+/// </summary>
+public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard guard, ILogger<SandboxService> log)
+{
+    private const string Ws = "/workspace";
+    private const string User = "1000:1000";
+    private readonly ConcurrentDictionary<string, Box> _boxes = new();
+    private readonly SemaphoreSlim _images = new(1, 1);
+    private readonly SemaphoreSlim _egress = new(1, 1);
+    private readonly SemaphoreSlim _create = new(1, 1);
+
+    private sealed class Box(string runId, string container, SandboxSpec spec, string project)
+    {
+        public string RunId { get; } = runId;
+        public string Container { get; } = container;
+        public SandboxSpec Spec { get; } = spec;
+        public string Project { get; } = project;
+        /// <summary>One network switch at a time per container.</summary>
+        public SemaphoreSlim Net { get; } = new(1, 1);
+    }
+
+    public SandboxOptions Options => options;
+    public DockerCli Docker => docker;
+
+    public static string ContainerName(string runId) => "krevu-sbx-" + runId;
+    private string EgressName => "krevu-egress-" + options.Instance;
+
+    public Task<bool> AvailableAsync(CancellationToken ct = default) => docker.AvailableAsync(ct);
+
+    /// <summary>The run's sandbox, if it exists in this API's memory.</summary>
+    public SandboxSpec? SpecOf(string runId) => _boxes.TryGetValue(runId, out var b) ? b.Spec : null;
+    public bool Exists(string runId) => _boxes.ContainsKey(runId);
+
+    // ---------------- Create and Destroy ----------------
+
+    /// <summary>Copies the project into a new container. A container left from before is replaced.</summary>
+    public async Task<SandboxSpec> CreateAsync(string runId, string projectFolder, CancellationToken ct = default)
+    {
+        if (!await docker.AvailableAsync(ct)) throw new SandboxException("failed", "Docker is not running, so the sandbox cannot start.");
+        if (guard.Check(projectFolder, ".") is { Inside: false } bad) throw new SandboxException("denied", $"The project folder is not allowed: {bad.Reason}.");
+        if (!Directory.Exists(projectFolder)) throw new SandboxException("not_found", "The project folder does not exist any more.");
+        var spec = SandboxSpec.Detect(projectFolder);
+        var image = await EnsureImageAsync(spec.Stack, ct);
+        var name = ContainerName(runId);
+        await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+
+        List<string> args =
+        [
+            "run", "-d", "--name", name,
+            "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--init", "--network", "none", "--read-only",
+            "--tmpfs", $"/tmp:rw,exec,nosuid,size={options.TmpSize}",
+            "-v", Ws, "-v", "/baseline", "-v", "/home/krevu",
+            "--memory", options.Memory, "--memory-swap", options.Memory, "--cpus", options.Cpus, "--pids-limit", options.Pids.ToString(),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "-u", User, "-w", Ws,
+            image, "sleep", "infinity",
+        ];
+        var run = await docker.RunAsync(args, timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (!run.Ok) throw new SandboxException("failed", "The sandbox container did not start: " + Short(run.Stderr));
+
+        try
+        {
+            // The project goes in twice: the working copy (owned by krevu) and the baseline the
+            // diff compares against (owned by root and read-only, so commands cannot change it).
+            await using (var tar = await ProjectTarAsync(projectFolder, 1000, ct))
+            {
+                var r = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", Ws], tar, TimeSpan.FromMinutes(5), ct: ct);
+                if (!r.Ok) throw new SandboxException("failed", "Copying the project in failed: " + Short(r.Stderr));
+            }
+            await using (var tar = await ProjectTarAsync(projectFolder, 0, ct))
+            {
+                var r = await docker.RunAsync(["exec", "-i", "-u", "0:0", name, "tar", "-xf", "-", "-C", "/baseline"], tar, TimeSpan.FromMinutes(5), ct: ct);
+                if (!r.Ok) throw new SandboxException("failed", "Copying the baseline in failed: " + Short(r.Stderr));
+            }
+            var ro = await docker.RunAsync(["exec", "-u", "0:0", name, "chmod", "-R", "a-w", "/baseline"], timeout: TimeSpan.FromSeconds(60), ct: ct);
+            if (!ro.Ok) throw new SandboxException("failed", "The baseline could not be made read-only: " + Short(ro.Stderr));
+        }
+        catch
+        {
+            await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: CancellationToken.None);
+            throw;
+        }
+        _boxes[runId] = new Box(runId, name, spec, projectFolder);
+        log.LogInformation("Sandbox {Container} created ({Stack})", name, spec.Stack);
+        return spec;
+    }
+
+    /// <summary>The run's sandbox, created from the project when it does not exist yet (the first write, a restart).</summary>
+    public async Task<SandboxSpec> EnsureAsync(string runId, string projectFolder, CancellationToken ct = default)
+    {
+        if (_boxes.TryGetValue(runId, out var b)) return b.Spec;
+        await _create.WaitAsync(ct);    // two calls for one run (parallel tasks) must not both create it
+        try
+        {
+            return _boxes.TryGetValue(runId, out b) ? b.Spec : await CreateAsync(runId, projectFolder, ct);
+        }
+        finally { _create.Release(); }
+    }
+
+    /// <summary>Removes the run's container and its volumes. Always safe to call.</summary>
+    public async Task DestroyAsync(string runId, CancellationToken ct = default)
+    {
+        _boxes.TryRemove(runId, out _);
+        if (!await docker.AvailableAsync(ct)) return;
+        var r = await docker.RunAsync(["rm", "-f", "-v", ContainerName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (r.Ok) log.LogInformation("Sandbox {Container} removed", ContainerName(runId));
+    }
+
+    /// <summary>On API start: every container and network of this instance is an orphan of a crash. Returns how many containers went.</summary>
+    public async Task<int> CleanupOrphansAsync(CancellationToken ct = default)
+    {
+        _boxes.Clear();
+        if (!await docker.AvailableAsync(ct)) return 0;
+        var ps = await docker.RunAsync(["ps", "-aq", "--filter", $"label=krevu.instance={options.Instance}"], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        var ids = ps.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (ids.Length > 0) await docker.RunAsync(["rm", "-f", "-v", .. ids], timeout: TimeSpan.FromSeconds(120), ct: ct);
+        await docker.RunAsync(["network", "rm", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        if (ids.Length > 0) log.LogInformation("Removed {Count} orphan sandbox containers", ids.Length);
+        return ids.Length;
+    }
+
+    /// <summary>The containers this instance has now (tests: nothing is left behind).</summary>
+    public async Task<IReadOnlyList<string>> ContainersAsync(CancellationToken ct = default)
+    {
+        var ps = await docker.RunAsync(["ps", "-a", "--format", "{{.Names}}", "--filter", $"label=krevu.instance={options.Instance}"], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        return ps.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    // ---------------- Exec ----------------
+
+    /// <summary>
+    /// Runs one command as krevu in /workspace, offline unless <paramref name="network"/> (deps.install
+    /// only). The host enforces the timeout: it kills the command's process group, since Docker has no
+    /// wall-clock limit of its own.
+    /// </summary>
+    public async Task<ExecResult> ExecAsync(string runId, string command, TimeSpan? timeout = null, bool network = false, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        if (!network) return await RunInAsync(box, command, timeout ?? options.CommandTimeout, [], ct);
+        await box.Net.WaitAsync(ct);
+        try
+        {
+            await EnsureEgressAsync(ct);
+            var off = await docker.RunAsync(["network", "disconnect", "none", box.Container], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            var on = await docker.RunAsync(["network", "connect", EgressName, box.Container], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            if (!on.Ok) throw new SandboxException("failed", "The install step could not reach the registry proxy: " + Short(on.Stderr + off.Stderr));
+            var proxy = $"http://{EgressName}:3128";
+            return await RunInAsync(box, command, timeout ?? options.InstallTimeout,
+                ["HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "http_proxy=" + proxy, "NO_PROXY=", "no_proxy="], ct);
+        }
+        finally
+        {
+            // Back offline, whatever happened.
+            await docker.RunAsync(["network", "disconnect", "-f", EgressName, box.Container], timeout: TimeSpan.FromSeconds(30), ct: CancellationToken.None);
+            await docker.RunAsync(["network", "connect", "none", box.Container], timeout: TimeSpan.FromSeconds(30), ct: CancellationToken.None);
+            box.Net.Release();
+        }
+    }
+
+    /// <summary>The container's network names (tests: back on none after an install).</summary>
+    public async Task<IReadOnlyList<string>> NetworksAsync(string runId, CancellationToken ct = default)
+    {
+        var r = await docker.RunAsync(["inspect", "-f", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", ContainerName(runId)], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        return r.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>The container's environment as Docker reports it (tests: no secret in it).</summary>
+    public async Task<string> InspectAsync(string runId, CancellationToken ct = default) =>
+        (await docker.RunAsync(["inspect", ContainerName(runId)], timeout: TimeSpan.FromSeconds(30), ct: ct)).Text;
+
+    private async Task<ExecResult> RunInAsync(Box box, string command, TimeSpan timeout, IReadOnlyList<string> env, CancellationToken ct)
+    {
+        List<string> args = ["exec", "-u", User, "-w", Ws];
+        foreach (var e in env) { args.Add("-e"); args.Add(e); }
+        args.AddRange([box.Container, "krevu-run", options.OutputCap.ToString(), Ws, command]);
+        string? pgid = null;
+        var r = await docker.RunAsync(args, timeout: timeout, onFirstLine: line => { if (line.StartsWith("KREVU-PID ", StringComparison.Ordinal)) pgid = line[10..].Trim(); }, ct: ct);
+        if (r.TimedOut)
+        {
+            // Kill the command and everything it started; it runs as krevu, so krevu can.
+            if (pgid is not null && int.TryParse(pgid, out _))
+                await docker.RunAsync(["exec", "-u", User, box.Container, "kill", "-KILL", "-" + pgid], timeout: TimeSpan.FromSeconds(20), ct: CancellationToken.None);
+            log.LogWarning("Sandbox {Container}: a command passed its {Seconds} s limit and was killed", box.Container, (int)timeout.TotalSeconds);
+            return new ExecResult(137, "", $"Killed after {timeout.TotalSeconds:0} s: the command passed its time limit.", (long)timeout.TotalMilliseconds, true, 0, 0, false, false);
+        }
+        return Parse(r);
+    }
+
+    internal static ExecResult Parse(DockerResult r)
+    {
+        var raw = r.Stdout;
+        var text = Encoding.UTF8.GetString(raw);
+        var at = text.IndexOf("KREVU-RESULT ", StringComparison.Ordinal);
+        if (at < 0)
+            return new ExecResult(r.ExitCode == 0 ? 1 : r.ExitCode, "", "The sandbox runner did not report: " + Short(r.Stderr), 0, false, 0, 0, false, false);
+        // Byte offsets: the header line, then exactly out-shown bytes of stdout and err-shown of stderr.
+        var headerStart = Encoding.UTF8.GetByteCount(text.AsSpan(0, at));
+        var nl = Array.IndexOf(raw, (byte)'\n', headerStart);
+        var f = Encoding.UTF8.GetString(raw, headerStart, nl - headerStart).Split(' ');
+        int code = int.Parse(f[1]); long ms = long.Parse(f[2]), outTotal = long.Parse(f[3]), errTotal = long.Parse(f[4]);
+        int outShown = int.Parse(f[5]), errShown = int.Parse(f[6]);
+        var start = nl + 1;
+        outShown = Math.Min(outShown, Math.Max(0, raw.Length - start));
+        var stdout = Encoding.UTF8.GetString(raw, start, outShown);
+        errShown = Math.Min(errShown, Math.Max(0, raw.Length - start - outShown));
+        var stderr = Encoding.UTF8.GetString(raw, start + outShown, errShown);
+        return new ExecResult(code, stdout, stderr, ms, false, outTotal, errTotal, outTotal > outShown, errTotal > errShown);
+    }
+
+    // ---------------- Files (the container's copy only) ----------------
+
+    public async Task<byte[]> ReadFileAsync(string runId, string path, CancellationToken ct = default)
+    {
+        var (box, rel) = (Get(runId), Rel(path));
+        var r = await docker.RunAsync(["exec", "-u", User, box.Container, "krevu-fs", "read", rel], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        FsError(r, path);
+        return r.Stdout;
+    }
+
+    public async Task WriteFileAsync(string runId, string path, byte[] content, CancellationToken ct = default)
+    {
+        var (box, rel) = (Get(runId), Rel(path));
+        if (rel == ".") throw new SandboxException("invalid_arguments", "Name a file to write.");
+        using var input = new MemoryStream(content);
+        var r = await docker.RunAsync(["exec", "-i", "-u", User, box.Container, "krevu-fs", "write", rel], input, TimeSpan.FromSeconds(30), ct: ct);
+        FsError(r, path);
+    }
+
+    public async Task DeleteFileAsync(string runId, string path, CancellationToken ct = default)
+    {
+        var (box, rel) = (Get(runId), Rel(path));
+        var r = await docker.RunAsync(["exec", "-u", User, box.Container, "krevu-fs", "delete", rel], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        FsError(r, path);
+    }
+
+    public async Task<IReadOnlyList<(string Name, bool Dir)>> ListAsync(string runId, string path, CancellationToken ct = default)
+    {
+        var (box, rel) = (Get(runId), Rel(path));
+        var r = await docker.RunAsync(["exec", "-u", User, box.Container, "krevu-fs", "list", rel], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        FsError(r, path);
+        return r.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => l.Length > 2).Select(l => (l[2..], l[0] == 'd')).OrderBy(e => e.Item1, StringComparer.Ordinal).ToList();
+    }
+
+    private static void FsError(DockerResult r, string path)
+    {
+        if (r.Ok) return;
+        throw r.ExitCode switch
+        {
+            3 => new SandboxException("denied", $"{path}: outside the workspace (it resolves through a link to somewhere else)."),
+            4 => new SandboxException("not_found", $"{path} does not exist in the sandbox."),
+            5 => new SandboxException("invalid_arguments", $"{path} is a folder, not a file."),
+            _ => new SandboxException(r.TimedOut ? "timeout" : "failed", $"{path}: the sandbox could not do that ({Short(r.Stderr)})."),
+        };
+    }
+
+    // ---------------- Diff and Export ----------------
+
+    /// <summary>What the run changed: the working copy against the baseline copied in at Create.</summary>
+    public async Task<IReadOnlyList<FileDiff>> DiffAsync(string runId, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        var now = await ManifestAsync(box, Ws, ct);
+        var then = await ManifestAsync(box, "/baseline", ct);
+        var diffs = new List<FileDiff>();
+        foreach (var path in now.Keys.Union(then.Keys).Order(StringComparer.Ordinal))
+        {
+            now.TryGetValue(path, out var a);
+            then.TryGetValue(path, out var b);
+            if (a == b) continue;
+            var before = b is null ? null : await CatAsync(box, "/baseline/" + path, ct);
+            var after = a is null ? null : await CatAsync(box, Ws + "/" + path, ct);
+            var binary = (before is not null && LineDiff.IsBinary(before)) || (after is not null && LineDiff.IsBinary(after));
+            string? bt = before is null || binary ? null : Encoding.UTF8.GetString(before), at = after is null || binary ? null : Encoding.UTF8.GetString(after);
+            var (added, removed) = binary ? (0, 0) : LineDiff.Count(bt, at);
+            diffs.Add(new FileDiff(path, b is null ? "added" : a is null ? "deleted" : "changed", added, removed, binary, bt, at));
+        }
+        return diffs;
+    }
+
+    /// <summary>The baseline's hash of each file (Export's conflict check).</summary>
+    private async Task<Dictionary<string, string>> ManifestAsync(Box box, string root, CancellationToken ct)
+    {
+        var r = await docker.RunAsync(["exec", "-u", User, box.Container, "krevu-fs", "manifest", root], timeout: TimeSpan.FromMinutes(2), ct: ct);
+        if (!r.Ok) throw new SandboxException("failed", "Listing the sandbox's files failed: " + Short(r.Stderr));
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in r.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var sp = line.IndexOf("  ./", StringComparison.Ordinal);
+            if (sp > 0) map[line[(sp + 4)..]] = line[..sp];
+        }
+        return map;
+    }
+
+    private async Task<byte[]> CatAsync(Box box, string full, CancellationToken ct)
+    {
+        var r = await docker.RunAsync(["exec", "-u", User, box.Container, "cat", "--", full], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        return r.Ok ? r.Stdout : [];
+    }
+
+    /// <summary>
+    /// Copies the approved changes back into the project folder, through PathGuard. Only paths the
+    /// diff has can be exported. A project file the person changed since the run started is a
+    /// conflict and is left alone.
+    /// </summary>
+    public async Task<ExportResult> ExportAsync(string runId, IReadOnlyCollection<string> approvedPaths, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        var diffs = (await DiffAsync(runId, ct)).ToDictionary(d => d.Path, StringComparer.Ordinal);
+        var baseline = await ManifestAsync(box, "/baseline", ct);
+        List<string> written = [], deleted = [], conflicts = [], refused = [];
+        foreach (var asked in approvedPaths)
+        {
+            var (rel, problem) = SandboxPath.Normalize(asked);
+            if (rel is null || problem is not null || !diffs.TryGetValue(rel, out var d)) { refused.Add(asked); continue; }
+            var check = guard.Check(box.Project, rel);
+            if (!check.Inside || check.FullPath is null) { refused.Add(rel); continue; }
+            var target = check.FullPath;
+            var current = File.Exists(target) ? Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(target, ct))) : null;
+            baseline.TryGetValue(rel, out var was);
+            if (current != was) { conflicts.Add(rel); continue; }
+            if (d.Status == "deleted")
+            {
+                File.Delete(target);
+                deleted.Add(rel);
+            }
+            else
+            {
+                var bytes = await CatAsync(box, Ws + "/" + rel, ct);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                await File.WriteAllBytesAsync(target, bytes, ct);
+                written.Add(rel);
+            }
+        }
+        log.LogInformation("Sandbox {Container}: exported {Written} written, {Deleted} deleted, {Conflicts} conflicts", box.Container, written.Count, deleted.Count, conflicts.Count);
+        return new ExportResult(written, deleted, conflicts, refused);
+    }
+
+    // ---------------- images, egress, copy-in ----------------
+
+    /// <summary>Builds the stack's image once (tagged by a hash of its Dockerfile and scripts).</summary>
+    public async Task<string> EnsureImageAsync(string stack, CancellationToken ct = default) =>
+        await EnsureBuiltAsync($"krevu-sandbox-{stack}", [Path.Combine("images", stack, "Dockerfile"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs")], ct);
+
+    private async Task<string> EnsureBuiltAsync(string repo, string[] files, CancellationToken ct)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", files.Select(f => f + "\n" + Lf(File.ReadAllText(Path.Combine(options.Dir, f))))))))[..12];
+        var tag = $"{repo}:{hash}";
+        await _images.WaitAsync(ct);
+        try
+        {
+            if ((await docker.RunAsync(["image", "inspect", "--format", "{{.Id}}", tag], timeout: TimeSpan.FromSeconds(30), ct: ct)).Ok) return tag;
+            // The build context holds only these files, each with LF line endings (scripts run in Linux).
+            var ctx = Directory.CreateTempSubdirectory("krevu-build-");
+            try
+            {
+                foreach (var f in files)
+                {
+                    var dest = Path.Combine(ctx.FullName, f);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    await File.WriteAllTextAsync(dest, Lf(await File.ReadAllTextAsync(Path.Combine(options.Dir, f), ct)), new UTF8Encoding(false), ct);
+                }
+                log.LogInformation("Building sandbox image {Tag}", tag);
+                var b = await docker.RunAsync(["build", "-q", "-t", tag, "-f", Path.Combine(ctx.FullName, files[0]), ctx.FullName], timeout: TimeSpan.FromMinutes(20), ct: ct);
+                if (!b.Ok) throw new SandboxException("failed", $"The {repo} image did not build: " + Short(b.Stderr));
+            }
+            finally { ctx.Delete(true); }
+            return tag;
+        }
+        finally { _images.Release(); }
+    }
+
+    private static string Lf(string s) => s.Replace("\r\n", "\n");
+
+    /// <summary>The internal network (no route out) and the allow-list proxy on it.</summary>
+    private async Task EnsureEgressAsync(CancellationToken ct)
+    {
+        await _egress.WaitAsync(ct);
+        try
+        {
+            var image = await EnsureBuiltAsync("krevu-egress", [Path.Combine("egress", "Dockerfile"), Path.Combine("egress", "proxy.py")], ct);
+            if (!(await docker.RunAsync(["network", "inspect", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct)).Ok)
+            {
+                var n = await docker.RunAsync(["network", "create", "--internal", "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+                if (!n.Ok) throw new SandboxException("failed", "The sandbox network could not be created: " + Short(n.Stderr));
+            }
+            var running = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            if (running.Text.Trim() == "true") return;
+            await docker.RunAsync(["rm", "-f", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            var p = await docker.RunAsync(
+            [
+                "run", "-d", "--name", EgressName, "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}",
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "128m", "--pids-limit", "64",
+                "-e", "KREVU_EGRESS_ALLOW=" + string.Join(',', options.Registries), image,
+            ], timeout: TimeSpan.FromSeconds(60), ct: ct);
+            if (!p.Ok) throw new SandboxException("failed", "The registry proxy did not start: " + Short(p.Stderr));
+            var c = await docker.RunAsync(["network", "connect", EgressName, EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            if (!c.Ok) throw new SandboxException("failed", "The registry proxy could not join the sandbox network: " + Short(c.Stderr));
+            for (var i = 0; i < 50; i++)
+            {
+                if ((await docker.RunAsync(["logs", EgressName], timeout: TimeSpan.FromSeconds(10), ct: ct)).Text.Contains("READY", StringComparison.Ordinal)) return;
+                await Task.Delay(100, ct);
+            }
+        }
+        finally { _egress.Release(); }
+    }
+
+    /// <summary>The egress proxy's log: one ALLOW or DENY line per connection (tests).</summary>
+    public async Task<string> EgressLogAsync(CancellationToken ct = default) =>
+        (await docker.RunAsync(["logs", EgressName], timeout: TimeSpan.FromSeconds(10), ct: ct)).Text;
+
+    /// <summary>
+    /// The project as a tar archive: no dependency or build folders, no links (a link could point
+    /// anywhere on the host), nothing over the size limit. Entries are owned by <paramref name="uid"/>.
+    /// </summary>
+    private async Task<Stream> ProjectTarAsync(string folder, int uid, CancellationToken ct)
+    {
+        var ms = new MemoryStream();
+        await using (var w = new TarWriter(ms, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach (var (full, rel, dir) in Walk(folder, ""))
+            {
+                if (dir)
+                {
+                    await w.WriteEntryAsync(new PaxTarEntry(TarEntryType.Directory, rel + "/") { Uid = uid, Gid = uid, Mode = (UnixFileMode)0b111_101_101 }, ct);
+                    continue;
+                }
+                await using var data = File.OpenRead(full);
+                await w.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, rel) { Uid = uid, Gid = uid, Mode = (UnixFileMode)0b110_100_100, DataStream = data }, ct);
+            }
+        }
+        ms.Position = 0;
+        return ms;
+    }
+
+    /// <summary>Folders the copy leaves out: dependencies and build output, rebuilt in the sandbox.</summary>
+    public static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase)
+        { ".git", "node_modules", ".venv", "venv", "__pycache__", "bin", "obj", "dist", "build", ".vs", ".idea", "coverage", ".pytest_cache", ".mypy_cache" };
+
+    private IEnumerable<(string Full, string Rel, bool Dir)> Walk(string dir, string prefix)
+    {
+        foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
+        {
+            if (entry.LinkTarget is not null || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            var rel = prefix.Length == 0 ? entry.Name : prefix + "/" + entry.Name;
+            if (entry is DirectoryInfo d)
+            {
+                if (Skipped.Contains(d.Name)) continue;
+                yield return (d.FullName, rel, true);
+                foreach (var x in Walk(d.FullName, rel)) yield return x;
+            }
+            else if (entry is FileInfo f && f.Length <= options.MaxFileBytes)
+                yield return (f.FullName, rel, false);
+        }
+    }
+
+    private Box Get(string runId) =>
+        _boxes.TryGetValue(runId, out var b) ? b : throw new SandboxException("failed", "This run has no sandbox (it was removed, or the API started again).");
+
+    private static string Rel(string path)
+    {
+        var (rel, problem) = SandboxPath.Normalize(path);
+        if (rel is null) throw new SandboxException("denied", $"{path}: {problem}.");
+        return rel;
+    }
+
+    private static string Short(string s)
+    {
+        s = s.Trim().Replace('\n', ' ');
+        return s.Length <= 300 ? s : s[..300] + "...";
+    }
+}
+
+/// <summary>SandboxOptions from configuration (Krevu:Sandbox:*), with the defaults of docs/sandbox.md.</summary>
+public static class SandboxOptionsFrom
+{
+    public static SandboxOptions Config(IConfiguration config, KrevuOptions o)
+    {
+        var s = config.GetSection("Krevu:Sandbox");
+        TimeSpan Secs(string name, double fallback) => TimeSpan.FromSeconds(double.TryParse(s[name], out var v) ? v : fallback);
+        return new SandboxOptions
+        {
+            Dir = s["Dir"] ?? Path.Combine(o.RepoRoot, "sandbox"),
+            Instance = s["Instance"] ?? SandboxOptions.InstanceFor(o.DataDir),
+            Memory = s["Memory"] ?? "2g",
+            Cpus = s["Cpus"] ?? "2",
+            Pids = int.TryParse(s["Pids"], out var p) ? p : 512,
+            CommandTimeout = Secs("CommandTimeoutSeconds", 120),
+            InstallTimeout = Secs("InstallTimeoutSeconds", 300),
+            TestTimeout = Secs("TestTimeoutSeconds", 300),
+            OutputCap = int.TryParse(s["OutputCap"], out var c) ? c : 64 * 1024,
+        };
+    }
+}

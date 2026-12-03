@@ -1,0 +1,35 @@
+#!/bin/sh
+# krevu-run: runs one command in the sandbox and reports its exit code, duration, stdout and
+# stderr, each output capped. Used by the API's SandboxService through `docker exec`.
+#
+#   krevu-run <cap-bytes> <workdir> <command>
+#
+# Prints, in order:
+#   KREVU-PID <pid>\n            at once: the process group the host kills on timeout
+#   KREVU-RESULT <exit> <ms> <out-total> <err-total> <out-shown> <err-shown>\n
+#   <out-shown bytes of stdout><err-shown bytes of stderr>
+#
+# `docker exec` makes this script the leader of its own process group, so killing
+# -<pid> from the host ends the command and everything it started. The wall-clock limit
+# is the host's job (Docker has none); this script only measures.
+set -u
+cap=$1
+dir=$2
+cmd=$3
+echo "KREVU-PID $$"
+tmp="/tmp/krevu-run/$$"
+mkdir -p "$tmp"
+t0=$(cut -d' ' -f1 /proc/uptime)
+( cd "$dir" && exec sh -c "$cmd" ) >"$tmp/out" 2>"$tmp/err" </dev/null
+code=$?
+t1=$(cut -d' ' -f1 /proc/uptime)
+ms=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%d", (b - a) * 1000 }')
+out_total=$(wc -c <"$tmp/out" | tr -d ' ')
+err_total=$(wc -c <"$tmp/err" | tr -d ' ')
+out_shown=$out_total; [ "$out_shown" -gt "$cap" ] && out_shown=$cap
+err_shown=$err_total; [ "$err_shown" -gt "$cap" ] && err_shown=$cap
+echo "KREVU-RESULT $code $ms $out_total $err_total $out_shown $err_shown"
+head -c "$out_shown" "$tmp/out"
+head -c "$err_shown" "$tmp/err"
+rm -rf "$tmp"
+exit 0

@@ -356,13 +356,28 @@ class SecurityFinding(BaseModel):
     detail: str
     file: str | None = None
     line: Annotated[int | None, Field(ge=1)] = None
-
-
-class SecurityFindingsPayload(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    findings: list[SecurityFinding]
+    scanner: Annotated[
+        Literal['semgrep', 'gitleaks', 'osv-scanner'] | None,
+        Field(
+            description='Which scanner found it. The scanner decides the severity (docs/security-review-devops.md), never the model.'
+        ),
+    ] = None
+    rule: Annotated[str | None, Field(description='The rule or advisory ID.')] = None
+    fixHint: Annotated[
+        str | None, Field(description='A short fix, in plain words.')
+    ] = None
+    state: Annotated[
+        Literal['open', 'fixed', 'acknowledged'] | None,
+        Field(
+            description='open: still found; fixed: gone in a later scan; acknowledged: the person accepted it at Gate 2. Absent means open.'
+        ),
+    ] = None
+    also: Annotated[
+        list[str] | None,
+        Field(
+            description='Other places with the same finding (file:line), grouped as duplicates.'
+        ),
+    ] = None
 
 
 class ReviewComment(BaseModel):
@@ -440,6 +455,14 @@ class ReviewTests(BaseModel):
     total: Annotated[int, Field(ge=0)]
     failed: Annotated[int, Field(ge=0)]
     skipped: Annotated[int | None, Field(ge=0)] = None
+
+
+class ScannerNotRun(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    scanner: str
+    reason: str
 
 
 class RunStartedEvent(BaseModel):
@@ -794,16 +817,26 @@ class AttachmentAddedPayload(BaseModel):
     attachment: attachment_schema.Attachment
 
 
-class SecurityFindingsEvent(BaseModel):
+class SecurityFindingsPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    contractVersion: common_schema.ContractVersion
-    type: Literal['security.findings']
-    runId: common_schema.Id
-    at: common_schema.Timestamp
-    payload: SecurityFindingsPayload
-    origin: common_schema.EventOrigin | None = None
+    findings: list[SecurityFinding]
+    round: Annotated[
+        int | None,
+        Field(
+            description='0 for the first scan; one more after each security fix round.',
+            ge=0,
+        ),
+    ] = None
+    notRun: list[ScannerNotRun] | None = None
+    osvDbDate: Annotated[
+        str | None,
+        Field(description="When the scan image's OSV databases were downloaded."),
+    ] = None
+    scanned: Annotated[
+        int | None, Field(description='How many files were scanned.', ge=0)
+    ] = None
 
 
 class ReviewVerdictEvent(BaseModel):
@@ -901,6 +934,18 @@ class AttachmentAddedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: AttachmentAddedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
+class SecurityFindingsEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['security.findings']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: SecurityFindingsPayload
     origin: common_schema.EventOrigin | None = None
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import threading
 from typing import Any
 
@@ -34,6 +35,7 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     "architect/plan": [{"json": S.PLAN}],
     "architect/revise": [{"json": S.PLAN}],
     **demo.DEVELOPER_SCRIPT,
+    "security/explain": [{"each_finding_alone": True}],
 }
 
 REFUSAL = "I can't help with that request."
@@ -76,6 +78,11 @@ class ScriptedModelClient:
             self.calls.append({"agent": agent, "step": step, "messages": copy.deepcopy(messages), "max_tokens": max_tokens,
                                "thinking": thinking, "tools": tools, "response_format": response_format})
         a = self.answer_for(agent, step)
+        if a.get("each_finding_alone"):
+            # The default Security answer: one group per finding the prompt lists, in plain words.
+            ids = re.findall(r'"id": "(sf_[0-9a-f]+)"', "\n".join(str(m.get("content", "")) for m in messages))
+            a = {"json": {"groups": [{"ids": [i], "explanation": "The scanner found this in the change.",
+                                      "fix": "Change the code as the scanner's hint says."} for i in dict.fromkeys(ids)]}}
         fail = a.get("fail")
         if fail == "timeout":
             raise ModelTimeout("scripted timeout")

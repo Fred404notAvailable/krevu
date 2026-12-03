@@ -182,3 +182,18 @@ After QA passes and Security's scripted check, Gate 2 opens with what the run re
   or reject.
 - **Reject.** The run ends (`run.failed`, `rejected`), the sandbox is destroyed, and the project
   folder is exactly as it was.
+
+## Security (`agents/security.py`, Phase 5)
+
+Security runs after QA passes: Semgrep, gitleaks and OSV-Scanner, offline, in a scan
+container, on the run's changed files and the project's dependency files
+(docs/security-review-devops.md). The scanner decides each finding's severity; the model only
+groups duplicates, explains each finding in plain words and suggests the fix, and anything it
+says about severity is ignored. An invalid answer is fed back twice; after that each finding
+keeps the scanner's own words. Open critical and high findings go back to the Developer as a
+security round (`fix-sec-<n>`), at most 3; QA and Security run again after each. Findings keep
+a state across rounds: open, fixed (gone in a later scan) or acknowledged (at Gate 2).
+
+A secret's value never reaches the agent, the model or a screen: gitleaks keeps only the file,
+the line and the rule, and the API masks known secret shapes in every tool result, event and
+log (`SecretMask`); the worker masks them in what it puts in a prompt too.

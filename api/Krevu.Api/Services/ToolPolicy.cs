@@ -117,12 +117,14 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
                 var outcome = run is not null
                     ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)
                     : await work.ReadAsync(req.Tool, req.Arguments, req.RunId, ct) ?? Run(req.Tool, req.Arguments, workspace);
+                // Content the worker gets back never carries a secret's value (SecretMask).
+                if (outcome.Result is { } r0) SecretMask.Json(r0);
                 answer = outcome.Result is { } result
                     ? new ToolResult { ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId, Result = result }
                     : new ToolError
                     {
                         ContractVersion = Contract.Version, RequestId = req.RequestId, RunId = req.RunId,
-                        Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code!), Message = outcome.Message!,
+                        Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code!), Message = SecretMask.Text(outcome.Message!),
                     };
                 break;
             case ToolDecision.Denied:

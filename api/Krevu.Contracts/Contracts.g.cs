@@ -1871,6 +1871,26 @@ public sealed record SecurityFinding
     [JsonPropertyName("line")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Line { get; init; }
+    /// <summary>Which scanner found it. The scanner decides the severity (docs/security-review-devops.md), never the model.</summary>
+    [JsonPropertyName("scanner")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecurityFindingScanner? Scanner { get; init; }
+    /// <summary>The rule or advisory ID.</summary>
+    [JsonPropertyName("rule")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Rule { get; init; }
+    /// <summary>A short fix, in plain words.</summary>
+    [JsonPropertyName("fixHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FixHint { get; init; }
+    /// <summary>open: still found; fixed: gone in a later scan; acknowledged: the person accepted it at Gate 2. Absent means open.</summary>
+    [JsonPropertyName("state")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecurityFindingState? State { get; init; }
+    /// <summary>Other places with the same finding (file:line), grouped as duplicates.</summary>
+    [JsonPropertyName("also")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Also { get; init; }
 }
 
 public sealed record SecurityFindingsEvent : RunEvent
@@ -1898,6 +1918,21 @@ public sealed record SecurityFindingsPayload
     [JsonPropertyName("findings")]
     [JsonRequired]
     public required IReadOnlyList<SecurityFinding> Findings { get; init; }
+    /// <summary>0 for the first scan; one more after each security fix round.</summary>
+    [JsonPropertyName("round")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Round { get; init; }
+    [JsonPropertyName("notRun")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ScannerNotRun>? NotRun { get; init; }
+    /// <summary>When the scan image's OSV databases were downloaded.</summary>
+    [JsonPropertyName("osvDbDate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OsvDbDate { get; init; }
+    /// <summary>How many files were scanned.</summary>
+    [JsonPropertyName("scanned")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Scanned { get; init; }
 }
 
 public sealed record ReviewComment
@@ -2067,6 +2102,17 @@ public sealed record ReviewTests
     [JsonPropertyName("skipped")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Skipped { get; init; }
+}
+
+/// <summary>A scanner that could not run, and why: never counted as clean.</summary>
+public sealed record ScannerNotRun
+{
+    [JsonPropertyName("scanner")]
+    [JsonRequired]
+    public required string Scanner { get; init; }
+    [JsonPropertyName("reason")]
+    [JsonRequired]
+    public required string Reason { get; init; }
 }
 
 /// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
@@ -2421,6 +2467,22 @@ public enum SecurityFindingSeverity
     [JsonStringEnumMemberName("medium")] Medium,
     [JsonStringEnumMemberName("high")] High,
     [JsonStringEnumMemberName("critical")] Critical,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SecurityFindingScanner>))]
+public enum SecurityFindingScanner
+{
+    [JsonStringEnumMemberName("semgrep")] Semgrep,
+    [JsonStringEnumMemberName("gitleaks")] Gitleaks,
+    [JsonStringEnumMemberName("osv-scanner")] OsvScanner,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SecurityFindingState>))]
+public enum SecurityFindingState
+{
+    [JsonStringEnumMemberName("open")] Open,
+    [JsonStringEnumMemberName("fixed")] Fixed,
+    [JsonStringEnumMemberName("acknowledged")] Acknowledged,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReviewVerdictPayloadVerdict>))]

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import contract_io
+from .secrets import mask
 
 #: The read-only tools. They read the sandbox's copy once the run has one (docs/tool-policy.md).
 READ_ONLY = ("fs.list", "fs.read", "vault.search_skills", "vault.read_skill")
@@ -80,7 +81,7 @@ def as_data(source: str, text: str, nonce: str) -> str:
     """Untrusted text, fenced. The nonce is per run, so the text cannot close the fence itself;
     a fence-like line inside it is defused anyway."""
     begin, end = f"<<<KREVU_DATA {nonce}", f"<<<END_KREVU_DATA {nonce}>>>"
-    body = text.replace(begin, "<<<(removed)").replace(end, "<<<(removed)>>>")
+    body = mask(text).replace(begin, "<<<(removed)").replace(end, "<<<(removed)>>>")
     safe_source = source.replace("\n", " ").replace(">>>", "")[:200]
     return f'{begin} source="{safe_source}">>>\n{body}\n{end}'
 

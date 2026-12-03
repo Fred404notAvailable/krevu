@@ -31,6 +31,9 @@ public sealed class EventHub(IServiceScopeFactory scopes, TimeProvider time, ILo
     /// <summary>Store one event: the next seq for its run, the run's phase and cost, then every subscriber. Null if the run does not exist.</summary>
     public async Task<int?> AppendAsync(RunEvent ev, CancellationToken ct = default)
     {
+        // No event carries a secret's value: code in file.changed, diffs, log lines (SecretMask).
+        var masked = SecretMask.Json(JsonNode.Parse(KrevuJson.Write<RunEvent>(ev)))!.ToJsonString();
+        ev = KrevuJson.Read<RunEvent>(masked);
         var json = KrevuJson.Write<RunEvent>(ev);
         var node = JsonNode.Parse(json)!.AsObject();
         var runId = (string)node["runId"]!;

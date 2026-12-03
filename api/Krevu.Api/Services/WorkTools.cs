@@ -38,7 +38,10 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// </summary>
 public sealed partial class WorkTools(SandboxService sandbox)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan" };
+
+    /// <summary>The dependency files Security scans with OSV-Scanner, wherever they are in the project.</summary>
+    public static readonly string[] DependencyFiles = ["package-lock.json", "requirements.txt", "packages.lock.json"];
 
     /// <summary>The diff at Gate 2: each file's unified diff is cut here, and all of them together at MaxDiffTotal.</summary>
     public const int MaxDiffChars = 20_000;
@@ -124,6 +127,8 @@ public sealed partial class WorkTools(SandboxService sandbox)
                 return (ToolDecision.Allowed, "The project's build or typecheck, in the sandbox.");
             case "sandbox.diff":
                 return (ToolDecision.Allowed, "The run's changes in the sandbox, against the project as it was.");
+            case "security.scan":
+                return (ToolDecision.Allowed, "The scanners, offline, on the run's changed files and the project's dependency files.");
             case "deps.add":
             {
                 var (pkg, why) = ApprovedPackage(work, Str("taskId"), Str("name"), Str("version"), Str("manager"));
@@ -296,6 +301,15 @@ public sealed partial class WorkTools(SandboxService sandbox)
                     var outcome = Exec(exec, command);
                     outcome.Result!["manifest"] = manifest;
                     return outcome;
+                }
+                case "security.scan":
+                {
+                    // What is scanned is the API's choice, not the caller's: the run's changed and added files, and every
+                    // dependency file in the project.
+                    var changed = (await sandbox.DiffAsync(work.RunId, ct)).Where(d => d.Status != "deleted").Select(d => d.Path);
+                    var deps = (await sandbox.FilesAsync(work.RunId, ct)).Where(f => DependencyFiles.Contains(f.Split('/')[^1], StringComparer.Ordinal));
+                    var result = await sandbox.ScanAsync(work.RunId, [.. changed.Concat(deps).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)], ct);
+                    return ToolOutcome.Ok(result.ToJson());
                 }
                 case "sandbox.diff":
                 {

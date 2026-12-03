@@ -67,6 +67,10 @@ class RunState(BaseModel):
     #: The person's hint for the next attempt (Retry with a hint), and why the run handed back.
     heal_hint: str | None = None
     handback_reason: str | None = None
+    #: Security: the findings with their states (open, fixed, acknowledged), and the fix rounds so far.
+    security_findings: list[dict[str, Any]] = Field(default_factory=list)
+    security_rounds: int = 0
+    security_facts: dict[str, Any] = Field(default_factory=dict)
     #: Gate 2: rounds of changes asked for so far (at most MAX_CHANGE_ROUNDS), and the latest request.
     change_rounds: int = 0
     change_comment: str | None = None

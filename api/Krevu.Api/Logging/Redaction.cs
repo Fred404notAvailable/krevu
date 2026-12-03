@@ -40,7 +40,7 @@ public static partial class Redactor
         if (string.IsNullOrEmpty(s)) return s ?? "";
         foreach (var secret in Known.Keys)
             if (s.Contains(secret, StringComparison.Ordinal)) s = s.Replace(secret, Mask, StringComparison.Ordinal);
-        return SecretLooking().Replace(s, Mask);
+        return Krevu.Api.Services.SecretMask.Text(SecretLooking().Replace(s, Mask));
     }
 
     public static object? Value(string name, object? value) =>

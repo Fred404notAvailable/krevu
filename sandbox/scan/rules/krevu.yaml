@@ -1,0 +1,126 @@
+# Krevu's own Semgrep rules (docs/security-review-devops.md). Vendored here and baked into the
+# scan image; nothing is fetched when a scan runs. Severity: ERROR -> high, WARNING -> medium,
+# INFO -> low; metadata krevu-severity: critical -> critical.
+rules:
+  # ---------------- JavaScript and TypeScript ----------------
+  - id: krevu.js.command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata: { krevu-severity: critical, fix: "Pass the program and its arguments as an array to execFile or spawn, never one string built from input." }
+    message: A shell command is built from a value that is not a fixed string, so input can run its own commands.
+    pattern-either:
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.exec($A + $B, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+      - pattern: $CP.execSync($A + $B, ...)
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+  - id: krevu.js.eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata: { fix: "Parse the data (JSON.parse) or map it to fixed choices; never run text as code." }
+    message: eval or new Function runs text as code.
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+  - id: krevu.js.sql-concatenation
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata: { fix: "Use the driver's placeholders ($1, ?) and pass the values separately." }
+    message: An SQL query is built by joining strings, so input can change the query.
+    pattern-either:
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.query($A + $B, ...)
+  - id: krevu.js.tls-verification-off
+    languages: [javascript, typescript]
+    severity: ERROR
+    metadata: { fix: "Keep certificate checks on; trust a private CA with the ca option instead." }
+    message: TLS certificate checks are turned off.
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+  - id: krevu.js.weak-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata: { fix: "Use SHA-256 or better; for passwords use scrypt, bcrypt or argon2." }
+    message: MD5 and SHA-1 are broken for security uses.
+    pattern-either:
+      - pattern: $C.createHash("md5")
+      - pattern: $C.createHash("sha1")
+  - id: krevu.js.inner-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata: { fix: "Set textContent, or build elements; sanitise HTML you must insert." }
+    message: Assigning to innerHTML can run script from the data.
+    pattern: $EL.innerHTML = $X
+
+  # ---------------- Python ----------------
+  - id: krevu.py.shell-true
+    languages: [python]
+    severity: ERROR
+    metadata: { krevu-severity: critical, fix: "Pass a list of arguments and leave shell=False." }
+    message: A command runs through the shell, so input can run its own commands.
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+  - id: krevu.py.eval
+    languages: [python]
+    severity: ERROR
+    metadata: { fix: "Use ast.literal_eval or json.loads for data; never run text as code." }
+    message: eval or exec runs text as code.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: krevu.py.unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    metadata: { fix: "Use json for untrusted data, or yaml.safe_load." }
+    message: pickle and yaml.load can run code from the data they read.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load($X)
+  - id: krevu.py.tls-verification-off
+    languages: [python]
+    severity: ERROR
+    metadata: { fix: "Keep verify=True; point verify at a CA bundle for a private CA." }
+    message: TLS certificate checks are turned off.
+    pattern: requests.$M(..., verify=False, ...)
+  - id: krevu.py.weak-hash
+    languages: [python]
+    severity: WARNING
+    metadata: { fix: "Use hashlib.sha256 or better; for passwords use hashlib.scrypt or argon2." }
+    message: MD5 and SHA-1 are broken for security uses.
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+
+  # ---------------- C# ----------------
+  - id: krevu.cs.binary-formatter
+    languages: [csharp]
+    severity: ERROR
+    metadata: { krevu-severity: critical, fix: "Use System.Text.Json; BinaryFormatter can run code from the data." }
+    message: BinaryFormatter deserialization can run code from the data it reads.
+    pattern: new BinaryFormatter()
+  - id: krevu.cs.sql-interpolation
+    languages: [csharp]
+    severity: ERROR
+    metadata: { fix: "Use parameters (command.Parameters.AddWithValue) instead of building the SQL text." }
+    message: An SQL command is built from interpolated text, so input can change the query.
+    pattern-either:
+      - pattern: new SqlCommand($"...", ...)
+      - pattern: new SqliteCommand($"...", ...)
+  - id: krevu.cs.tls-verification-off
+    languages: [csharp]
+    severity: ERROR
+    metadata: { fix: "Keep certificate validation; pin or trust a specific certificate instead." }
+    message: TLS certificate validation always passes.
+    pattern: $H.ServerCertificateCustomValidationCallback = (...) => true
+  - id: krevu.cs.weak-hash
+    languages: [csharp]
+    severity: WARNING
+    metadata: { fix: "Use SHA256; for passwords use Rfc2898DeriveBytes.Pbkdf2 or a password hasher." }
+    message: MD5 and SHA-1 are broken for security uses.
+    pattern-either:
+      - pattern: MD5.Create()
+      - pattern: SHA1.Create()

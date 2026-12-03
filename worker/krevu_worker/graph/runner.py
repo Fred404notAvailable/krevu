@@ -42,6 +42,7 @@ from .. import contract_io
 from ..agents import architect as architect_agent
 from ..agents import developer as developer_agent
 from ..agents import qa as qa_agent
+from ..agents import security as security_agent
 from ..agents import prompt_optimizer as optimizer_agent
 from ..agents.context import AgentContext, AgentFailed
 from ..cost import CapReached, CostTracker
@@ -57,6 +58,8 @@ from .state import GateDecision, RunState
 MAX_PLAN_ROUNDS = 3
 #: At Gate 2 the person can ask for changes this many times; after that the gate offers approve or reject only.
 MAX_CHANGE_ROUNDS = 3
+#: Critical and high findings go back to the Developer at most this many times (docs/security-review-devops.md).
+MAX_SECURITY_ROUNDS = 3
 
 EmitEvent = Callable[[dict], Any]
 AskTool = Callable[[dict], dict]
@@ -452,10 +455,45 @@ class GraphRun:
                     "heal_hint": None, **self._spent()}
 
         def security(s: RunState) -> dict:
-            """TEMPORARY: Security is scripted until Phase 5 (continuation.py)."""
+            """Scan the change; the scanners decide severity, the model only explains (agents/security.py)."""
             self.check()
-            self._continuation(s).security()
-            return {**self._spent()}
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            findings, facts = security_agent.run(ctx, s.security_findings, s.security_rounds)
+            return {"security_findings": findings, "security_facts": facts, **self._spent()}
+
+        def after_security(s: RunState) -> str:
+            if security_agent.blocking(s.security_findings) and s.security_rounds < MAX_SECURITY_ROUNDS:
+                return "secfix"
+            return "open_review"
+
+        def secfix(s: RunState) -> dict:
+            """A security round: the open critical and high findings go back to the Developer, then QA and Security run again."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            n = s.security_rounds + 1
+            open_ = security_agent.blocking(s.security_findings)
+            plan = s.plan or {"tasks": []}
+            files = [f["file"] for f in open_ if f.get("file")]
+            task = {"id": f"fix-sec-{n}", "title": f"Fixing security findings (round {n} of {MAX_SECURITY_ROUNDS})",
+                    "description": "Fix the security problems below in the code. Change only the files listed; never weaken or "
+                                   "delete a test.",
+                    "subagent": _heal_subagent(plan, files),
+                    "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
+                    "acceptance": ["The findings are gone", "The tests still pass"]}
+            if self._brief_cache is None:
+                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
+                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+                self._brief_cache = (summary_text, skills)
+            summary_text, skills = self._brief_cache
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce))
+            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="secfix", title=task["title"])
+            files_now, owners = dict(s.files), dict(s.file_tasks)
+            for p, content in result.files.items():
+                files_now[p] = content
+                owners[p] = task["id"]
+            return {"security_rounds": n, "files": files_now, "file_tasks": owners, **self._spent()}
 
         def handback(s: RunState) -> dict:
             """Healing stopped (the limit, a stuck loop, or Stop healing): wait for Retry with a hint, or Stop."""
@@ -587,7 +625,7 @@ class GraphRun:
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
-                         ("security", security), ("open_review", open_review),
+                         ("security", security), ("secfix", secfix), ("open_review", open_review),
                          ("review_gate", review_gate), ("changes", changes), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
@@ -599,7 +637,8 @@ class GraphRun:
         g.add_conditional_edges("qa", after_qa, ["security", "heal", "handback"])
         g.add_conditional_edges("heal", lambda s: "handback" if s.status == "handback" else "qa", ["qa", "handback"])
         g.add_edge("handback", "heal")
-        g.add_edge("security", "open_review")
+        g.add_conditional_edges("security", after_security, ["secfix", "open_review"])
+        g.add_edge("secfix", "qa")
         g.add_edge("open_review", "review_gate")
         g.add_conditional_edges("review_gate", after_review_gate, ["commit", "changes", "open_review", END])
         g.add_edge("changes", "qa")

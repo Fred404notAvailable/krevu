@@ -913,6 +913,19 @@ export interface SecurityFindingsEvent {
  */
 export interface SecurityFindingsPayload {
   findings: SecurityFinding[];
+  /**
+   * 0 for the first scan; one more after each security fix round.
+   */
+  round?: number;
+  notRun?: ScannerNotRun[];
+  /**
+   * When the scan image's OSV databases were downloaded.
+   */
+  osvDbDate?: string;
+  /**
+   * How many files were scanned.
+   */
+  scanned?: number;
 }
 export interface SecurityFinding {
   id: Id;
@@ -921,6 +934,33 @@ export interface SecurityFinding {
   detail: string;
   file?: string;
   line?: number;
+  /**
+   * Which scanner found it. The scanner decides the severity (docs/security-review-devops.md), never the model.
+   */
+  scanner?: 'semgrep' | 'gitleaks' | 'osv-scanner';
+  /**
+   * The rule or advisory ID.
+   */
+  rule?: string;
+  /**
+   * A short fix, in plain words.
+   */
+  fixHint?: string;
+  /**
+   * open: still found; fixed: gone in a later scan; acknowledged: the person accepted it at Gate 2. Absent means open.
+   */
+  state?: 'open' | 'fixed' | 'acknowledged';
+  /**
+   * Other places with the same finding (file:line), grouped as duplicates.
+   */
+  also?: string[];
+}
+/**
+ * A scanner that could not run, and why: never counted as clean.
+ */
+export interface ScannerNotRun {
+  scanner: string;
+  reason: string;
 }
 export interface ReviewVerdictEvent {
   contractVersion: ContractVersion;

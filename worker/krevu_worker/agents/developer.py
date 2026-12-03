@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..model.base import Completion
+from ..secrets import mask
 from ..tools import ToolAnswer, as_data, data_rule
 from .context import AgentContext, AgentFailed
 
@@ -185,8 +186,9 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
         completion: Completion = ctx.call_tools(AGENT, step, messages, tools)
         if not completion.tool_calls:
             return completion.text.strip()[:300]
-        messages.append({"role": "assistant", "content": completion.text or "",
-                         "tool_calls": [{"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+        # What the model wrote goes back into the next prompt: masked, so a secret it wrote is never sent again.
+        messages.append({"role": "assistant", "content": mask(completion.text or ""),
+                         "tool_calls": [{"id": c.id, "type": "function", "function": {"name": c.name, "arguments": mask(c.arguments)}}
                                         for c in completion.tool_calls]}
                         | ({"reasoning_content": completion.reasoning} if completion.reasoning else {}))
         summary = None

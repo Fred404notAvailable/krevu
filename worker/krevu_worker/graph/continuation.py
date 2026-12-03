@@ -1,5 +1,5 @@
-"""TEMPORARY: the scripted Security, Review and DevOps. Only these three remain scripted
-in Phase 4; Phase 5 replaces them.
+"""TEMPORARY: the scripted Review and DevOps. Only these two remain scripted; Phase 5
+replaces them next (Security is real: agents/security.py).
 
 The Developer, QA and the heal loop are real (agents/developer.py, agents/qa.py and the heal
 node in graph/runner.py). After QA passes, the run plays the fake worker's script (fake/run.py)
@@ -52,14 +52,6 @@ class ScriptedContinuation(FakeRun):
         raise RuntimeError("the continuation does not wait for gates itself")
 
     # ---------------- the parts the graph runs as nodes ----------------
-
-    def security(self) -> None:
-        """Security's scripted check, after the real QA passed."""
-        self.wait(400)
-        self.started_("security", "Checking the change")
-        self.progress("security", f"Checked {len(self.files)} changed files for secrets, injection and auth gaps", "security.scan")
-        self.emit("security.findings", {"findings": []})
-        self.finished_("security", "No security issues found.")
 
     def review_verdict(self) -> None:
         """The Review agent's scripted verdict (Phase 5 makes it real). The gate itself is the real diff."""

@@ -62,6 +62,8 @@ class FakeTools:
         self.review_approved = False
         #: Packages deps.add installed ("name@version").
         self.installed: list[str] = []
+        #: security.scan answers in order (the last repeats): {"findings": [...], "notRun": {...}}; none found when empty.
+        self.scan_results: list[dict] = []
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -207,6 +209,11 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
             t.installed.append(f"{hit['name']}@{hit['version']}")
         return ok({"exitCode": 0, "stdout": "added 1 package\n", "stderr": "", "durationMs": 1, "timedOut": False, "killed": False,
                    "stdoutTruncated": False, "stderrTruncated": False, "manifest": "package.json"})
+    if tool == "security.scan":
+        with t.lock:
+            r = t.scan_results.pop(0) if len(t.scan_results) > 1 else (t.scan_results[0] if t.scan_results else None)
+        base = {"findings": [], "notRun": {}, "osvDbDate": "2026-12-04T00:00:00Z", "scanned": sorted((t.sandbox or {}).keys())}
+        return ok(base | copy.deepcopy(r or {}))
     if tool == "check.run":
         for path, fn in t.check_results.items():
             if path in t.sandbox:
@@ -230,7 +237,8 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
     return err("denied", f"{tool} is not a tool here.")
 
 
-WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add")
+WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export",
+              "deps.add", "security.scan")
 
 
 def fake_diff(t: FakeTools) -> list[dict]:

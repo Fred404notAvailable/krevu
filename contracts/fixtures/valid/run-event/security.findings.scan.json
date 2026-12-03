@@ -1,0 +1,38 @@
+{
+  "contractVersion": 1,
+  "type": "security.findings",
+  "runId": "run_7f3a",
+  "at": "2026-12-04T09:30:00.000Z",
+  "payload": {
+    "findings": [
+      {
+        "id": "sf_3c1e9a0b7d22",
+        "severity": "critical",
+        "title": "A shell command is built from a value that is not a fixed string, so input can run its own commands.",
+        "detail": "deleteUser writes an audit line through the shell with the user id in it.",
+        "file": "src/users.ts",
+        "line": 31,
+        "scanner": "semgrep",
+        "rule": "krevu.js.command-injection",
+        "fixHint": "Append to the file with fs.appendFileSync instead of a shell command.",
+        "state": "open",
+        "also": ["src/users.ts:44"]
+      },
+      {
+        "id": "sf_9f00c2e1aa41",
+        "severity": "critical",
+        "title": "A secret (aws-access-token) is written in the code.",
+        "detail": "An AWS key is in the source.",
+        "file": "src/db.ts",
+        "line": 3,
+        "scanner": "gitleaks",
+        "rule": "aws-access-token",
+        "state": "fixed"
+      }
+    ],
+    "round": 1,
+    "notRun": [{ "scanner": "osv-scanner", "reason": "its databases are missing from the image" }],
+    "osvDbDate": "2026-12-03T22:04:54Z",
+    "scanned": 5
+  }
+}

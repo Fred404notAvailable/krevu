@@ -11,7 +11,8 @@
   "agents": {
     "prompt_optimizer": { "thinking": false, "maxTokens": 800 },
     "architect": { "thinking": true, "reasoningEffort": "high", "maxTokens": 6000 },
-    "developer": { "thinking": false, "maxTokens": 4000 }
+    "developer": { "thinking": false, "maxTokens": 4000 },
+    "security": { "thinking": false, "maxTokens": 2000 }
   },
   "prices": {
     "currency": "USD",

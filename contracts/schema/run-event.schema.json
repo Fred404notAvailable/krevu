@@ -1792,6 +1792,37 @@
         "line": {
           "type": "integer",
           "minimum": 1
+        },
+        "scanner": {
+          "enum": [
+            "semgrep",
+            "gitleaks",
+            "osv-scanner"
+          ],
+          "description": "Which scanner found it. The scanner decides the severity (docs/security-review-devops.md), never the model."
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule or advisory ID."
+        },
+        "fixHint": {
+          "type": "string",
+          "description": "A short fix, in plain words."
+        },
+        "state": {
+          "enum": [
+            "open",
+            "fixed",
+            "acknowledged"
+          ],
+          "description": "open: still found; fixed: gone in a later scan; acknowledged: the person accepted it at Gate 2. Absent means open."
+        },
+        "also": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Other places with the same finding (file:line), grouped as duplicates."
         }
       }
     },
@@ -1838,6 +1869,26 @@
           "items": {
             "$ref": "#/$defs/SecurityFinding"
           }
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 for the first scan; one more after each security fix round."
+        },
+        "notRun": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScannerNotRun"
+          }
+        },
+        "osvDbDate": {
+          "type": "string",
+          "description": "When the scan image's OSV databases were downloaded."
+        },
+        "scanned": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many files were scanned."
         }
       },
       "description": "The Security agent's findings; an empty list means it found nothing."
@@ -2114,6 +2165,23 @@
         "skipped": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "ScannerNotRun": {
+      "description": "A scanner that could not run, and why: never counted as clean.",
+      "type": "object",
+      "required": [
+        "scanner",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scanner": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
         }
       }
     }

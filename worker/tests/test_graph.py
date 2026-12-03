@@ -42,12 +42,12 @@ def comparable(events: list[dict]) -> list[dict]:
 
 def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
     """Phase 4: the planning half (through the plan gate's approval, or the whole run when it never
-    gets there) and the rest from Security on (still scripted). The Developer, QA and the heal loop
+    gets there) and the rest from Review on (still scripted). The Developer, QA, the heal loop and Security
     between them are real: test_developer.py and test_qa_heal.py check them. In the rest, file lists
     are sorted (parallel tasks finish in either order)."""
     cut = next((i + 1 for i, e in enumerate(events) if e["type"] == "gate.resolved" and e["payload"]["kind"] == "plan"
                 and e["payload"]["decision"] == "approved"), len(events))
-    qa = next((i for i, e in enumerate(events) if e["type"] == "agent.started" and e["payload"]["agent"] == "security"), len(events))
+    qa = next((i for i, e in enumerate(events) if e["type"] == "agent.started" and e["payload"]["agent"] == "review"), len(events))
     rest = []
     for e in events[qa:]:
         p = dict(e["payload"])

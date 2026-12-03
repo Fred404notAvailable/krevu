@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""krevu-scan: runs Semgrep, gitleaks and OSV-Scanner on /scan, offline, and prints one JSON object.
+
+    krevu-scan <time limit per scanner, seconds>
+
+Output: {"semgrep": {...} | null, "gitleaks": [...] | null, "osv": {...} | null,
+         "notRun": {"<scanner>": "<why>"}, "osvDbDate": "..."}
+
+gitleaks runs with --redact, and only RuleID, File, StartLine and Description are kept: a secret's
+value never leaves this script. The API normalises the rest (Krevu.Api/Sandbox/SecurityScan.cs).
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = "/scan"
+LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 120
+LOCKFILES = ("package-lock.json", "requirements.txt", "packages.lock.json")
+out = {"semgrep": None, "gitleaks": None, "osv": None, "notRun": {}, "osvDbDate": None}
+
+
+def run(name, args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=LIMIT, cwd=ROOT)
+    except subprocess.TimeoutExpired:
+        out["notRun"][name] = f"it passed its {LIMIT} s time limit"
+    except OSError as e:
+        out["notRun"][name] = f"it could not start ({e.__class__.__name__})"
+    return None
+
+
+files = []
+for base, dirs, names in os.walk(ROOT):
+    for n in names:
+        files.append(os.path.relpath(os.path.join(base, n), ROOT))
+
+# Semgrep: Krevu's vendored rules only, no metrics, no version check, no network.
+code = [f for f in files if f.endswith((".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".py", ".cs"))]
+if code:
+    r = run("semgrep", ["semgrep", "scan", "--config", "/opt/krevu/rules", "--json", "--quiet", "--metrics=off",
+                        "--disable-version-check", "--no-git-ignore", *code])
+    if r is not None:
+        try:
+            out["semgrep"] = json.loads(r.stdout)
+        except ValueError:
+            out["notRun"]["semgrep"] = f"it gave no result (exit {r.returncode}): {r.stderr.strip()[:200]}"
+
+# gitleaks: the files as a folder (no git history), secrets redacted, only where they are is kept.
+with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as t:
+    report = t.name
+r = run("gitleaks", ["gitleaks", "dir", ROOT, "--redact", "--no-banner", "--exit-code", "0",
+                     "--report-format", "json", "--report-path", report])
+if r is not None:
+    try:
+        with open(report, encoding="utf-8") as f:
+            raw = json.load(f) or []
+        out["gitleaks"] = [{"RuleID": x.get("RuleID"), "File": x.get("File"), "StartLine": x.get("StartLine"),
+                            "Description": x.get("Description")} for x in raw]
+    except (OSError, ValueError):
+        out["notRun"]["gitleaks"] = f"it gave no result (exit {r.returncode})"
+try:
+    os.unlink(report)
+except OSError:
+    pass
+
+# OSV-Scanner: the dependency files, against the databases baked into the image.
+try:
+    with open("/opt/osv/DB_DATE", encoding="utf-8") as f:
+        out["osvDbDate"] = f.read().strip()
+except OSError:
+    out["notRun"]["osv-scanner"] = "its databases are missing from the image"
+locks = [f for f in files if os.path.basename(f) in LOCKFILES]
+if locks and "osv-scanner" not in out["notRun"]:
+    args = ["osv-scanner", "scan", "source", "--offline-vulnerabilities", "--format", "json"]
+    for lock in locks:
+        args += ["-L", os.path.join(ROOT, lock)]
+    r = run("osv-scanner", args)
+    if r is not None:
+        try:
+            out["osv"] = json.loads(r.stdout) if r.stdout.strip() else {"results": []}
+        except ValueError:
+            out["notRun"]["osv-scanner"] = f"it gave no result (exit {r.returncode}): {r.stderr.strip()[:200]}"
+
+print(json.dumps(out))

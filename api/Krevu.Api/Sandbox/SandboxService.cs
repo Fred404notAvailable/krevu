@@ -413,6 +413,65 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
 
     // ---------------- images, egress, copy-in ----------------
 
+    /// <summary>The scan image's files (docs/security-review-devops.md): the scanners, Krevu's rules, the OSV seed.</summary>
+    private static readonly string[] ScanImageFiles =
+    [
+        Path.Combine("images", "scan", "Dockerfile"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs"),
+        Path.Combine("scan", "krevu-scan"), Path.Combine("scan", "rules", "krevu.yaml"),
+        Path.Combine("scan", "osv-seed", "package-lock.json"), Path.Combine("scan", "osv-seed", "requirements.txt"),
+        Path.Combine("scan", "osv-seed", "packages.lock.json"), Path.Combine("scan", "osv-seed", "README.md"),
+    ];
+
+    /// <summary>
+    /// Scans files of the run's sandbox with Semgrep, gitleaks and OSV-Scanner in a scan container of its own:
+    /// no network, read-only root, the sandbox user and limits, removed after the scan. The files are copied
+    /// across by tar; the scanners never see the run's container, the API or the host.
+    /// </summary>
+    public async Task<ScanResult> ScanAsync(string runId, IReadOnlyList<string> files, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        var paths = files.Select(f => SandboxPath.Normalize(f).Path).Where(p => p is not null && p != ".").Cast<string>().Distinct().ToList();
+        if (paths.Count == 0) return new ScanResult([], new Dictionary<string, string>(), null, []);
+        var image = await EnsureBuiltAsync("krevu-sandbox-scan", ScanImageFiles, ct);
+        var tar = await docker.RunAsync(["exec", "-u", User, "-w", Ws, box.Container, "tar", "-cf", "-", "--", .. paths], timeout: TimeSpan.FromMinutes(2), ct: ct);
+        if (!tar.Ok) throw new SandboxException("failed", "The files to scan could not be read from the sandbox: " + Short(tar.Stderr));
+        var name = $"krevu-scan-{runId}-{Guid.NewGuid().ToString("N")[..6]}";
+        var run = await docker.RunAsync(
+        [
+            "run", "-d", "--name", name,
+            "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--label", $"krevu.datadir={options.DataDir}", "--label", "krevu.scan=1",
+            "--init", "--network", "none", "--read-only", "--tmpfs", $"/tmp:rw,exec,nosuid,size={options.TmpSize}",
+            "-v", "/scan", "-v", "/home/krevu",
+            "--memory", options.Memory, "--memory-swap", options.Memory, "--cpus", options.Cpus, "--pids-limit", options.Pids.ToString(),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-u", User,
+            image, "sleep", "infinity",
+        ], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (!run.Ok) throw new SandboxException("failed", "The scan container did not start: " + Short(run.Stderr));
+        try
+        {
+            using (var input = new MemoryStream(tar.Stdout))
+            {
+                var put = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", "/scan"], input, TimeSpan.FromMinutes(2), ct: ct);
+                if (!put.Ok) throw new SandboxException("failed", "The files could not be copied for the scan: " + Short(put.Stderr));
+            }
+            var limit = (int)Math.Max(30, options.CommandTimeout.TotalSeconds);
+            var scan = await docker.RunAsync(["exec", "-u", User, name, "krevu-scan", limit.ToString()], timeout: TimeSpan.FromSeconds(limit * 3 + 60), ct: ct);
+            if (scan.TimedOut) throw new SandboxException("timeout", "The scanners passed their time limit.");
+            System.Text.Json.Nodes.JsonObject raw;
+            try { raw = System.Text.Json.Nodes.JsonNode.Parse(scan.Text)!.AsObject(); }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NullReferenceException)
+            {
+                throw new SandboxException("failed", "The scanners gave no result: " + Short(scan.Stderr));
+            }
+            return SecurityScan.Normalise(raw, paths);
+        }
+        finally
+        {
+            await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(60), ct: CancellationToken.None);
+        }
+    }
+
     /// <summary>Builds the stack's image once (tagged by a hash of its Dockerfile and scripts).</summary>
     public async Task<string> EnsureImageAsync(string stack, CancellationToken ct = default) =>
         await EnsureBuiltAsync($"krevu-sandbox-{stack}", [Path.Combine("images", stack, "Dockerfile"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs")], ct);

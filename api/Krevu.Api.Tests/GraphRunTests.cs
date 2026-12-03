@@ -19,12 +19,13 @@ public sealed class GraphRunTests : IDisposable
     private readonly VaultFixture _vault = new();
     public void Dispose() => _vault.Dispose();
 
-    private KrevuFactory Graph(string? dataDir = null) => new(new()
+    /// <param name="speed">KREVU_WORKER_SPEED: seconds the Developer waits between waves (so a stop or a restart can land mid-Developer).</param>
+    private KrevuFactory Graph(string? dataDir = null, string speed = "0") => new(new()
     {
         ["Krevu:Worker:Enabled"] = "true",
         ["Krevu:Worker:Python"] = KrevuFactory.Python,
         ["Krevu:Worker:WorkingDir"] = Path.Combine(KrevuFactory.RepoRoot, "worker"),
-        ["Krevu:Worker:Env:KREVU_WORKER_SPEED"] = "0",
+        ["Krevu:Worker:Env:KREVU_WORKER_SPEED"] = speed,
         ["Krevu:Worker:Env:KREVU_WORKER_ENGINE"] = "graph",
         ["Krevu:Worker:MaxBackoffSeconds"] = "1",
         ["Krevu:Vault:DataDir"] = _vault.DataDir,
@@ -46,8 +47,11 @@ public sealed class GraphRunTests : IDisposable
     private static async Task<JsonObject> WaitFor(KrevuFactory f, HttpClient c, string runId, string type, int count = 1)
     {
         List<JsonObject> events = [];
-        await Wait.Until(async () => (events = await Events(c, runId)).Count(e => Type(e) == type) >= count
-                                     || events.Any(e => Type(e) is "run.failed" or "run.stopped"),
+        // The run has ended when its last event is run.stopped, or run.failed for any reason but a restart
+        // (an interrupted run continues: run.resumed follows).
+        static bool Ended(List<JsonObject> ev) => ev.Count > 0 && (Type(ev[^1]) == "run.stopped"
+            || (Type(ev[^1]) == "run.failed" && (string?)ev[^1]["payload"]!["reason"] != "interrupted"));
+        await Wait.Until(async () => (events = await Events(c, runId)).Count(e => Type(e) == type) >= count || Ended(events),
             $"{type} #{count}", f, async () => string.Join(", ", (await Events(c, runId)).Select(Type)));
         var hit = events.Where(e => Type(e) == type).Skip(count - 1).FirstOrDefault();
         Assert.True(hit is not null, $"the run ended first: {string.Join(", ", events.Select(Type))} :: {events[^1].ToJsonString()}");
@@ -215,6 +219,65 @@ public sealed class GraphRunTests : IDisposable
             var events = await Events(c, runId);
             Assert.Single(events, e => Type(e) == "plan.proposed");
             Assert.DoesNotContain(events, e => Type(e) == "run.failed");
+        }
+        finally
+        {
+            second.DeleteDataDir();
+        }
+    }
+
+    private static async Task<int> Containers(KrevuFactory f) => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count;
+
+    [DockerFact]
+    public async Task StopInTheMiddleOfTheDeveloperEndsTheRunAndRemovesTheSandbox()
+    {
+        using var f = Graph(speed: "4");
+        var c = await Ready(f);
+        var (_, _, runId) = await TestApi.StartRun(f);
+        await Answer(c, runId, await WaitFor(f, c, runId, "gate.opened"));
+        await WaitFor(f, c, runId, "file.changed");                    // wave 1 is writing; wave 2 has not started
+        Assert.Equal(1, await Containers(f));
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await c.PostAsync($"/api/runs/{runId}/stop", null)).StatusCode);
+        await WaitFor(f, c, runId, "run.stopped");
+        Assert.Equal(RunPhase.Failed, (await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).Phase);   // a stopped run ends (phase failed, run.stopped last)
+        await Wait.Until(async () => await Containers(f) == 0, "no container left", f);
+        var events = await Events(c, runId);
+        Assert.DoesNotContain(events, e => Type(e) == "tests.started");   // it never got to QA
+    }
+
+    [DockerFact]
+    public async Task AnApiRestartInTheMiddleOfTheDeveloperRebuildsTheSandboxAndGoesOn()
+    {
+        var dataDir = Path.Combine(Path.GetTempPath(), "krevu-graph-mid-" + Guid.NewGuid().ToString("N")[..8]);
+        string runId;
+        using (var first = Graph(dataDir, speed: "6"))
+        {
+            var c1 = await Ready(first);
+            (_, _, runId) = await TestApi.StartRun(first);
+            await Answer(c1, runId, await WaitFor(first, c1, runId, "gate.opened"));
+            // Wave 1 (db and auth) is done and checkpointed; the Developer waits before wave 2.
+            await Wait.Until(async () => (await Events(c1, runId)).Count(e => Type(e) == "file.changed") >= 2
+                                         && (await Events(c1, runId)).Count(e => Type(e) == "agent.finished" && (string?)e["payload"]!["subagent"] is not null) >= 2,
+                "wave 1 to finish", first);
+            Assert.Equal(1, await Containers(first));
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+        using var second = Graph(dataDir);
+        try
+        {
+            // The old container is gone (removed at shutdown, and as an orphan on start).
+            var c = await Ready(second);
+            var review = await WaitFor(second, c, runId, "gate.opened", 2);
+            var events = await Events(c, runId);
+            Assert.Contains(events, e => Type(e) == "log.line" && ((string)e["payload"]!["text"]!).StartsWith("Sandbox ready with the run's 2 saved files"));
+            // Every file is in the rebuilt sandbox's diff, wave 1's included, and wave 1 did not run again.
+            var diff = events.Last(e => Type(e) == "review.opened")["payload"]!["diff"]!.AsArray().Select(d => (string)d!["path"]!);
+            Assert.Equal(["src/auth.ts", "src/db.ts", "src/server.ts", "src/users.ts", "tests/users.test.ts"], diff);
+            Assert.Single(events, e => Type(e) == "agent.started" && (string?)e["payload"]!["subagent"] == "db");
+            Assert.Equal(1, await Containers(second));
+            await Answer(c, runId, review, "reject");
+            await WaitFor(second, c, runId, "run.failed");
+            await Wait.Until(async () => await Containers(second) == 0, "no container left", second);
         }
         finally
         {

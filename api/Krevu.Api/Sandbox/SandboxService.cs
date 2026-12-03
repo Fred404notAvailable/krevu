@@ -65,6 +65,8 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     private readonly SemaphoreSlim _images = new(1, 1);
     private readonly SemaphoreSlim _egress = new(1, 1);
     private readonly SemaphoreSlim _create = new(1, 1);
+    /// <summary>Runs that were stopped: no sandbox is made for them again, whatever a late tool call asks.</summary>
+    private readonly ConcurrentDictionary<string, bool> _closed = new();
 
     private sealed class Box(string runId, string container, SandboxSpec spec, string project)
     {
@@ -147,6 +149,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     /// <summary>The run's sandbox, created from the project when it does not exist yet (the first write, a restart).</summary>
     public async Task<SandboxSpec> EnsureAsync(string runId, string projectFolder, CancellationToken ct = default)
     {
+        if (_closed.ContainsKey(runId)) throw new SandboxException("failed", "The run was stopped; its sandbox is gone.");
         if (_boxes.TryGetValue(runId, out var b)) return b.Spec;
         await _create.WaitAsync(ct);    // two calls for one run (parallel tasks) must not both create it
         try
@@ -154,6 +157,16 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
             return _boxes.TryGetValue(runId, out b) ? b.Spec : await CreateAsync(runId, projectFolder, ct);
         }
         finally { _create.Release(); }
+    }
+
+    /// <summary>
+    /// Stop: the container goes at once, which kills any command running in it (a test run, an
+    /// install), and the run can never get a sandbox again.
+    /// </summary>
+    public Task CloseAsync(string runId, CancellationToken ct = default)
+    {
+        _closed[runId] = true;
+        return DestroyAsync(runId, ct);
     }
 
     /// <summary>Removes the run's container and its volumes. Always safe to call.</summary>

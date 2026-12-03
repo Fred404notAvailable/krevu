@@ -390,4 +390,23 @@ public sealed class WorkToolsTests
         Assert.Equal(0, (int)ok["exitCode"]!);
         Assert.Contains("npm install", (string)ok["command"]!);
     }
+
+    [DockerFact]
+    public async Task StopKillsACommandRunningInTheSandbox()
+    {
+        using var r = await Approved();
+        await r.Ok("fs.write", new() { ["path"] = "test/todo.test.js", ["taskId"] = "tests", ["content"] = "import { test } from 'node:test';\ntest('slow', async () => { await new Promise((ok) => setTimeout(ok, 120000)); });\n" }, "test_engineer");
+        var started = DateTime.UtcNow;
+        var running = r.Ask("test.run", []);
+        await Task.Delay(3000);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await r.F.CreateClient().PostAsync($"/api/runs/{r.RunId}/stop", null)).StatusCode);
+        var answer = await running;
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(60), "the test run ended with the sandbox, not at its time limit");
+        Assert.False((bool?)answer["result"]?["passed"] ?? false);
+        Assert.Empty(await r.F.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync());
+        // A late call from the worker cannot bring the sandbox back.
+        var late = await r.Ask("fs.write", new() { ["path"] = "src/todo.js", ["content"] = "x", ["taskId"] = "todo" }, subagent: "api_backend");
+        Assert.Equal("tool_error", (string)late["type"]!);
+        Assert.Empty(await r.F.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync());
+    }
 }

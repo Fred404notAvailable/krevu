@@ -108,6 +108,10 @@ class Checkpoints:
         self.conn.close()
 
 
+class RebuildFailed(Exception):
+    """After a restart, the sandbox could not be rebuilt from the project and the saved files."""
+
+
 class GraphRun:
     def __init__(self, run_id: str, emit_event: EmitEvent, ask_tool: AskTool, client: ModelClient, config: ModelConfig,
                  checkpoints: Checkpoints, speed: float = 1.0, fails: str | None = None,
@@ -235,9 +239,13 @@ class GraphRun:
             tid = s.file_tasks.get(path, "")
             sub = tasks[tid]["subagent"] if tid in tasks else None
             if content is None:
-                self.tools.call("developer", "fs.delete", {"path": path, "taskId": tid}, sub)
+                a = self.tools.call("developer", "fs.delete", {"path": path, "taskId": tid}, sub)
+                ok = a.ok or a.code == "not_found"       # created and deleted by the run: nothing to delete
             else:
-                self.tools.call("developer", "fs.write", {"path": path, "content": content, "taskId": tid}, sub)
+                a = self.tools.call("developer", "fs.write", {"path": path, "content": content, "taskId": tid}, sub)
+                ok = a.ok
+            if not ok:
+                raise RebuildFailed(f"The sandbox could not be rebuilt after a restart ({path}: {a.message}).")
         ctx.emit("log.line", {"agent": "developer", "stream": "system", "text": f"Sandbox ready with the run's {len(s.files)} saved files."})
 
     def _build(self) -> StateGraph:
@@ -317,6 +325,11 @@ class GraphRun:
             self.check()
             ctx = self._ctx(s)
             plan = s.plan or {"tasks": []}
+            # KREVU_WORKER_SPEED > 0 (tests): a pause before every wave after the first, once the previous
+            # wave is checkpointed, so a stop or a restart can land in the middle of the Developer.
+            if self.speed > 0 and s.done_tasks:
+                self._stop.wait(self.speed)
+                self.check()
             self._replay(ctx, s)
             wave = developer_agent.ready_tasks(plan, set(s.done_tasks))
             if not wave:
@@ -652,6 +665,10 @@ class GraphRun:
         except Stopped:
             self.emit("run.stopped", {"reason": "user", "detail": "You stopped the run."})
             self._set(status="stopped", reason="stopped", **self._spent())
+        except RebuildFailed as e:
+            message = f"{e} Start the run again."
+            self.emit("run.failed", {"reason": "interrupted", "message": message})
+            self._set(status="failed", reason=message, **self._spent())
         except CapReached:
             self.emit("run.stopped", {"reason": "cost_cap", "detail": f"Stopped at your cost cap of ${S.money(self.tracker.cap)}."})
             self._set(status="capped", reason="cost_cap", **self._spent())

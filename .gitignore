@@ -57,3 +57,6 @@ env/
 Thumbs.db
 *.sw?
 *.suo
+
+# Local launch profiles written by IDE and dotnet tooling
+**/Properties/launchSettings.json

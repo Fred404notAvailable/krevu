@@ -91,9 +91,26 @@ The stack is taken from the project: `.krevu/sandbox.json` if present, else `pac
 
 ## Restarts
 
-**Decision: rebuild.** After an API or worker restart, orphan containers are removed. A run
-that was in the middle of the Developer resumes from its last completed node with a fresh
-container: the API copies the project in again, and the Developer node replays the files
-saved with every completed task (they are in the run's checkpoint) through `fs.write` before
-it continues. A run that cannot be rebuilt (its project folder is gone) is marked
-`interrupted` with the reason.
+**Decision: rebuild.** After an API or worker restart, orphan containers are removed (the API
+removes its own containers when it shuts down, and every container of its instance when it
+starts). A run that was in the middle of the Developer resumes from its last completed node
+(the Developer is checkpointed after every wave) with a fresh container: the API copies the
+project in again, and the first node that uses the sandbox writes back every file the run saved
+(path, content and task are in the checkpoint) through `fs.write`, before it goes on. The
+packages are installed again (`deps.install`) the same way. A worker restart without an API
+restart finds the container still there; writing the same files again changes nothing.
+
+A run whose sandbox cannot be rebuilt (its project folder is gone, a saved file is refused) ends
+as interrupted (`run.failed`, reason `interrupted`) with the reason; it is never resumed on a
+half-rebuilt sandbox.
+
+## Stop, pause and the end of a run
+
+- **Stop** sends `stop_run` to the worker and closes the run's sandbox at once: the container
+  goes, so a command running in it (a test run, an install) is killed, and the worker's tool
+  call returns instead of waiting for its time limit. A closed run never gets a sandbox again,
+  whatever a late tool call asks. The run ends with `run.stopped`.
+- **Pause** takes effect at the worker's next check, which comes before every model call and
+  every tool call, so between tasks; the sandbox stays as it is until **Continue**.
+- **The end of a run** (finished, stopped, rejected, failed) removes its container. A run that
+  is only interrupted keeps it until the restart's cleanup.

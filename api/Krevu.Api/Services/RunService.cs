@@ -98,7 +98,11 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
         if (RunState.Finished.Contains(run.Phase)) return Wire.Error(409, ApiErrorError.Conflict, "The run has already ended.");
         var cmd = KrevuJson.Read<WorkerCommand>(new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = "stop_run", ["runId"] = runId }.ToJsonString());
-        if (!await worker.SendAsync(cmd, ct))
+        var sent = await worker.SendAsync(cmd, ct);
+        // The sandbox goes now: a command running in it (tests, an install) is killed, and the worker's
+        // tool call returns at once instead of after its time limit.
+        await sandbox.CloseAsync(runId, ct);
+        if (!sent)
         {
             // No worker to stop it: the API ends the run itself, as the worker would have.
             await hub.AppendAsync(hub.Make("run.stopped", runId, new JsonObject { ["reason"] = "user", ["detail"] = "You stopped the run." }), ct);

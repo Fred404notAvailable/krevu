@@ -115,7 +115,12 @@ class GateResolvedPayload(BaseModel):
     )
     gateId: common_schema.Id
     kind: common_schema.GateKind
-    decision: Literal['approved', 'rejected']
+    decision: Annotated[
+        Literal['approved', 'rejected', 'changes_requested'],
+        Field(
+            description='changes_requested: at the review gate, the person asked for changes (reason says what); the Developer works on them and the gate opens again.'
+        ),
+    ]
     reason: str | None = None
     edited: bool | None = None
 
@@ -237,14 +242,6 @@ class TestsPassedPayload(BaseModel):
         extra='forbid',
     )
     results: list[common_schema.TestResult]
-
-
-class ReviewOpenedPayload(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    files: list[str]
-    summary: str
 
 
 class RunPausedPayload(BaseModel):
@@ -415,6 +412,34 @@ class SelectedSkill(BaseModel):
     )
     name: Annotated[str, Field(description="The skill's name in the vault.")]
     reason: Annotated[str, Field(description='Why the Prompt Optimizer chose it.')]
+
+
+class FileDiff(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: str
+    status: Literal['added', 'changed', 'deleted']
+    added: Annotated[int, Field(ge=0)]
+    removed: Annotated[int, Field(ge=0)]
+    diff: Annotated[
+        str,
+        Field(
+            description='A unified diff (git style), cut at 20,000 characters; empty for a binary file.'
+        ),
+    ]
+    binary: bool | None = None
+    truncated: bool | None = None
+
+
+class ReviewTests(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    passed: bool
+    total: Annotated[int, Field(ge=0)]
+    failed: Annotated[int, Field(ge=0)]
+    skipped: Annotated[int | None, Field(ge=0)] = None
 
 
 class RunStartedEvent(BaseModel):
@@ -599,16 +624,31 @@ class TestsPassedEvent(BaseModel):
     origin: common_schema.EventOrigin | None = None
 
 
-class ReviewOpenedEvent(BaseModel):
+class ReviewOpenedPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    contractVersion: common_schema.ContractVersion
-    type: Literal['review.opened']
-    runId: common_schema.Id
-    at: common_schema.Timestamp
-    payload: ReviewOpenedPayload
-    origin: common_schema.EventOrigin | None = None
+    files: list[str]
+    summary: str
+    diff: Annotated[
+        list[FileDiff] | None,
+        Field(description='The real diff from the sandbox (Phase 4).'),
+    ] = None
+    tests: ReviewTests | None = None
+    healAttempts: Annotated[int | None, Field(ge=0)] = None
+    flaggedTests: Annotated[
+        list[str] | None,
+        Field(
+            description='Tests removed or skipped since the first test run, or test files deleted, that the plan did not ask for.'
+        ),
+    ] = None
+    round: Annotated[
+        int | None,
+        Field(
+            description='1 for the first review; one more after each round of requested changes (at most 3 rounds).',
+            ge=1,
+        ),
+    ] = None
 
 
 class RunPausedEvent(BaseModel):
@@ -825,6 +865,18 @@ class PlanProposedEvent(BaseModel):
     runId: common_schema.Id
     at: common_schema.Timestamp
     payload: PlanProposedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
+class ReviewOpenedEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['review.opened']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: ReviewOpenedPayload
     origin: common_schema.EventOrigin | None = None
 
 

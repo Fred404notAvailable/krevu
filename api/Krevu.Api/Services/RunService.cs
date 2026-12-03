@@ -84,6 +84,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         };
         if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
         if (req.Comment is not null) cmd["comment"] = req.Comment;
+        if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
         if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
 
         gate.Decision = null;

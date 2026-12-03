@@ -227,4 +227,9 @@ DEVELOPER_SCRIPT: dict[str, list[dict]] = {
         {"tool_calls": [{"name": "fs_patch", "arguments": {"path": "src/users.ts", "edits": [{"find": HEAL_FIND, "replace": HEAL_REPLACE}]}}]},
         finish("DELETE /users/:id answers 404 for an unknown user."),
     ],
+    # Changes asked for at Gate 2: the scripted Developer reads the file and changes nothing.
+    "developer/changes": [
+        {"tool_calls": [{"name": "fs_read", "arguments": {"path": "src/users.ts"}}]},
+        finish("Looked at your request; the code already does it."),
+    ],
 }

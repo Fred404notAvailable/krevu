@@ -142,7 +142,7 @@ public sealed record RunList
     public required IReadOnlyList<RunSummary> Runs { get; init; }
 }
 
-/// <summary>Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.</summary>
+/// <summary>Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why. At the review gate, edit means request changes (the comment says what), and approve may name the files to keep.</summary>
 public sealed record ResolveGateRequest
 {
     [JsonPropertyName("decision")]
@@ -154,6 +154,10 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("comment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Comment { get; init; }
+    /// <summary>At the review gate, with approve: the changed files to keep. Absent: all of them.</summary>
+    [JsonPropertyName("approvedPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ApprovedPaths { get; init; }
 }
 
 /// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
@@ -472,6 +476,10 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("comment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Comment { get; init; }
+    /// <summary>With decision 'approve' at the review gate: the changed files to keep (Export copies only these). Absent: all of them.</summary>
+    [JsonPropertyName("approvedPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ApprovedPaths { get; init; }
 }
 
 public sealed record StopRun : WorkerCommand
@@ -965,6 +973,7 @@ public sealed record GateResolvedPayload
     [JsonPropertyName("kind")]
     [JsonRequired]
     public required GateKind Kind { get; init; }
+    /// <summary>changes_requested: at the review gate, the person asked for changes (reason says what); the Developer works on them and the gate opens again.</summary>
     [JsonPropertyName("decision")]
     [JsonRequired]
     public required GateResolvedPayloadDecision Decision { get; init; }
@@ -1377,6 +1386,24 @@ public sealed record ReviewOpenedPayload
     [JsonPropertyName("summary")]
     [JsonRequired]
     public required string Summary { get; init; }
+    /// <summary>The real diff from the sandbox (Phase 4).</summary>
+    [JsonPropertyName("diff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<FileDiff>? Diff { get; init; }
+    [JsonPropertyName("tests")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewTests? Tests { get; init; }
+    [JsonPropertyName("healAttempts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HealAttempts { get; init; }
+    /// <summary>Tests removed or skipped since the first test run, or test files deleted, that the plan did not ask for.</summary>
+    [JsonPropertyName("flaggedTests")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? FlaggedTests { get; init; }
+    /// <summary>1 for the first review; one more after each round of requested changes (at most 3 rounds).</summary>
+    [JsonPropertyName("round")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Round { get; init; }
 }
 
 public sealed record RunPausedEvent : RunEvent
@@ -1970,6 +1997,50 @@ public sealed record SelectedSkill
     public required string Reason { get; init; }
 }
 
+/// <summary>One file the run changed, against the project as it was when the run started.</summary>
+public sealed record FileDiff
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("status")]
+    [JsonRequired]
+    public required FileDiffStatus Status { get; init; }
+    [JsonPropertyName("added")]
+    [JsonRequired]
+    public required int Added { get; init; }
+    [JsonPropertyName("removed")]
+    [JsonRequired]
+    public required int Removed { get; init; }
+    /// <summary>A unified diff (git style), cut at 20,000 characters; empty for a binary file.</summary>
+    [JsonPropertyName("diff")]
+    [JsonRequired]
+    public required string Diff { get; init; }
+    [JsonPropertyName("binary")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Binary { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Truncated { get; init; }
+}
+
+/// <summary>The last test run at Gate 2: whether it passed, how many tests, how many failed and were skipped.</summary>
+public sealed record ReviewTests
+{
+    [JsonPropertyName("passed")]
+    [JsonRequired]
+    public required bool Passed { get; init; }
+    [JsonPropertyName("total")]
+    [JsonRequired]
+    public required int Total { get; init; }
+    [JsonPropertyName("failed")]
+    [JsonRequired]
+    public required int Failed { get; init; }
+    [JsonPropertyName("skipped")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Skipped { get; init; }
+}
+
 /// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunPhase>))]
 public enum RunPhase
@@ -2259,6 +2330,7 @@ public enum GateResolvedPayloadDecision
 {
     [JsonStringEnumMemberName("approved")] Approved,
     [JsonStringEnumMemberName("rejected")] Rejected,
+    [JsonStringEnumMemberName("changes_requested")] ChangesRequested,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<LogLinePayloadStream>))]
@@ -2327,6 +2399,14 @@ public enum RunStoppedPayloadReason
 {
     [JsonStringEnumMemberName("user")] User,
     [JsonStringEnumMemberName("cost_cap")] CostCap,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<FileDiffStatus>))]
+public enum FileDiffStatus
+{
+    [JsonStringEnumMemberName("added")] Added,
+    [JsonStringEnumMemberName("changed")] Changed,
+    [JsonStringEnumMemberName("deleted")] Deleted,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ToolErrorCode>))]

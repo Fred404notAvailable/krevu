@@ -1,0 +1,12 @@
+{
+  "contractVersion": 1,
+  "type": "gate.resolved",
+  "runId": "run_7f3a",
+  "at": "2026-12-03T10:00:00.000Z",
+  "payload": {
+    "gateId": "gate_rv1",
+    "kind": "review",
+    "decision": "changes_requested",
+    "reason": "Answer 410 for a deleted user."
+  }
+}

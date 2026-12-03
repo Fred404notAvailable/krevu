@@ -57,7 +57,9 @@ class FakeTools:
         self.failing_files: list[str] = []
         #: Seconds each write waits (to see parallel tasks overlap).
         self.slow_writes = 0.0
-        self.diffs: list[dict] = []
+        #: The project as the sandbox was made from it (the diff's baseline), and Gate 2's approval.
+        self.baseline: dict[str, str] | None = None
+        self.review_approved = False
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -137,6 +139,28 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
     with t.lock:
         if t.sandbox is None:
             t.sandbox = dict(t.project)
+            t.baseline = dict(t.project)
+    if tool == "sandbox.diff":
+        return ok({"files": fake_diff(t)})
+    if tool == "sandbox.export":
+        if not t.review_approved:
+            return err("denied", "nothing goes into the project before you approve the changes at Gate 2")
+        changed = {d["path"]: d for d in fake_diff(t)}
+        paths = args.get("paths", list(changed))
+        written, deleted, conflicts, refused = [], [], [], []
+        with t.lock:
+            for p in paths:
+                if p not in changed:
+                    refused.append(p)
+                elif t.project.get(p) != t.baseline.get(p):
+                    conflicts.append(p)
+                elif changed[p]["status"] == "deleted":
+                    t.project.pop(p, None)
+                    deleted.append(p)
+                else:
+                    t.project[p] = t.sandbox[p]
+                    written.append(p)
+        return ok({"written": written, "deleted": deleted, "conflicts": conflicts, "refused": refused})
     if tool in ("fs.write", "fs.patch", "fs.delete"):
         path = str(args.get("path", "")).replace("\\", "/")
         while path.startswith("./"):
@@ -192,7 +216,24 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
     return err("denied", f"{tool} is not a tool here.")
 
 
-WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run")
+WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export")
+
+
+def fake_diff(t: FakeTools) -> list[dict]:
+    """The sandbox against the baseline, as the API's sandbox.diff answers."""
+    import difflib
+    out = []
+    for p in sorted(set(t.sandbox or {}) | set(t.baseline or {})):
+        a, b = (t.baseline or {}).get(p), (t.sandbox or {}).get(p)
+        if a == b:
+            continue
+        lines = list(difflib.unified_diff((a or "").splitlines(keepends=True), (b or "").splitlines(keepends=True),
+                                          "/dev/null" if a is None else f"a/{p}", "/dev/null" if b is None else f"b/{p}", n=3))
+        added = sum(1 for l in lines if l.startswith("+") and not l.startswith("+++"))
+        removed = sum(1 for l in lines if l.startswith("-") and not l.startswith("---"))
+        out.append({"path": p, "status": "added" if a is None else "deleted" if b is None else "changed",
+                    "added": added, "removed": removed, "diff": "".join(lines), "binary": False, "truncated": False})
+    return out
 
 
 def passing_report(names: list[str] | None = None) -> dict:
@@ -291,13 +332,18 @@ class Harness:
         self.wait(lambda ev: self.run.waiting())
         return g["payload"]
 
-    def answer(self, decision: str, comment: str | None = None, edited_plan: dict | None = None, n: int = 1) -> bool:
+    def answer(self, decision: str, comment: str | None = None, edited_plan: dict | None = None, n: int = 1,
+               approved_paths: list[str] | None = None) -> bool:
         gate = self.gate(n)
+        if gate["kind"] == "review" and decision == "approve":
+            self.tools.review_approved = True      # what the API records when the person answers
         cmd: dict[str, Any] = {"contractVersion": 1, "type": "resume_run", "runId": self.run_id, "gateId": gate["gateId"], "decision": decision}
         if comment is not None:
             cmd["comment"] = comment
         if edited_plan is not None:
             cmd["editedPlan"] = edited_plan
+        if approved_paths is not None:
+            cmd["approvedPaths"] = approved_paths
         return self.run.resume(cmd)
 
     def model_calls(self, agent: str) -> list[dict]:

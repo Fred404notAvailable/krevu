@@ -1,0 +1,7 @@
+{
+  "decision": "approve",
+  "approvedPaths": [
+    "src/users.ts",
+    "tests/users.test.ts"
+  ]
+}

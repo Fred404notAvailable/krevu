@@ -140,6 +140,12 @@ class ResumeRun(BaseModel):
         ),
     ] = None
     comment: Annotated[str | None, Field(description='Why, or what to change.')] = None
+    approvedPaths: Annotated[
+        list[str] | None,
+        Field(
+            description="With decision 'approve' at the review gate: the changed files to keep (Export copies only these). Absent: all of them."
+        ),
+    ] = None
 
 
 class WorkerCommand(

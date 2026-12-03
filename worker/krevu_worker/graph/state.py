@@ -67,3 +67,9 @@ class RunState(BaseModel):
     #: The person's hint for the next attempt (Retry with a hint), and why the run handed back.
     heal_hint: str | None = None
     handback_reason: str | None = None
+    #: Gate 2: rounds of changes asked for so far (at most MAX_CHANGE_ROUNDS), and the latest request.
+    change_rounds: int = 0
+    change_comment: str | None = None
+    #: The files the person kept at Gate 2 (None: all), and what Export wrote to the project.
+    approved_paths: list[str] | None = None
+    exported: list[str] = Field(default_factory=list)

@@ -282,12 +282,16 @@ export interface RunSummary {
   cost: number;
 }
 /**
- * Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.
+ * Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why. At the review gate, edit means request changes (the comment says what), and approve may name the files to keep.
  */
 export interface ResolveGateRequest {
   decision: GateDecision;
   editedPlan?: Plan;
   comment?: string;
+  /**
+   * At the review gate, with approve: the changed files to keep. Absent: all of them.
+   */
+  approvedPaths?: string[];
 }
 export interface Plan {
   /**
@@ -408,7 +412,10 @@ export interface GateResolvedEvent {
 export interface GateResolvedPayload {
   gateId: Id;
   kind: GateKind;
-  decision: 'approved' | 'rejected';
+  /**
+   * changes_requested: at the review gate, the person asked for changes (reason says what); the Developer works on them and the gate opens again.
+   */
+  decision: 'approved' | 'rejected' | 'changes_requested';
   reason?: string;
   edited?: boolean;
 }
@@ -608,6 +615,44 @@ export interface ReviewOpenedEvent {
 export interface ReviewOpenedPayload {
   files: string[];
   summary: string;
+  /**
+   * The real diff from the sandbox (Phase 4).
+   */
+  diff?: FileDiff[];
+  tests?: ReviewTests;
+  healAttempts?: number;
+  /**
+   * Tests removed or skipped since the first test run, or test files deleted, that the plan did not ask for.
+   */
+  flaggedTests?: string[];
+  /**
+   * 1 for the first review; one more after each round of requested changes (at most 3 rounds).
+   */
+  round?: number;
+}
+/**
+ * One file the run changed, against the project as it was when the run started.
+ */
+export interface FileDiff {
+  path: string;
+  status: 'added' | 'changed' | 'deleted';
+  added: number;
+  removed: number;
+  /**
+   * A unified diff (git style), cut at 20,000 characters; empty for a binary file.
+   */
+  diff: string;
+  binary?: boolean;
+  truncated?: boolean;
+}
+/**
+ * The last test run at Gate 2: whether it passed, how many tests, how many failed and were skipped.
+ */
+export interface ReviewTests {
+  passed: boolean;
+  total: number;
+  failed: number;
+  skipped?: number;
 }
 export interface RunPausedEvent {
   contractVersion: ContractVersion;
@@ -1028,6 +1073,10 @@ export interface ResumeRun {
    * Why, or what to change.
    */
   comment?: string;
+  /**
+   * With decision 'approve' at the review gate: the changed files to keep (Export copies only these). Absent: all of them.
+   */
+  approvedPaths?: string[];
 }
 /**
  * With decision 'edit' at a plan gate: the plan as the person changed it.

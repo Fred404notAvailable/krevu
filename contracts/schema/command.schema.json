@@ -153,6 +153,14 @@
         "comment": {
           "type": "string",
           "description": "Why, or what to change."
+        },
+        "approvedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "description": "With decision 'approve' at the review gate: the changed files to keep (Export copies only these). Absent: all of them."
         }
       }
     },

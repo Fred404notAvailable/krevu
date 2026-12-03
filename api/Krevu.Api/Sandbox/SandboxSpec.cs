@@ -27,7 +27,8 @@ public static class SandboxPath
 }
 
 /// <summary>The project's stack and the commands the sandbox runs for it (docs/sandbox.md, "Images").</summary>
-public sealed partial record SandboxSpec(string Stack, string? Check, string? Test, string? Install, string InstallManager, string? InstallProblem)
+public sealed partial record SandboxSpec(string Stack, string? Check, string? Test, string? Install, string InstallManager, string? InstallProblem,
+    bool HasDependencies = true)
 {
     public static readonly string[] Stacks = ["node", "dotnet", "python"];
 
@@ -90,7 +91,8 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
                 .Where(kv => kv.Value is not JsonValue v || !v.TryGetValue<string>(out var s) || !ExactVersion().IsMatch(s)).Select(kv => kv.Key).ToList();
             if (loose.Count > 0) problem = $"npm install needs a package-lock.json or exact versions; not pinned: {string.Join(", ", loose)}.";
         }
-        return new SandboxSpec("node", Script("typecheck", "build", "lint"), test, install, "npm", problem);
+        var any = (deps?.Count ?? 0) + (devDeps?.Count ?? 0) > 0;
+        return new SandboxSpec("node", Script("typecheck", "build", "lint"), test, install, "npm", any ? problem : null, any);
     }
 
     private static SandboxSpec Python(string folder)
@@ -108,7 +110,8 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         }
         else problem = "There is no requirements.txt to install from.";
         var test = pytest ? "python -m pytest -q -rA -p no:cacheprovider" : "python -m unittest discover -v";
-        return new SandboxSpec("python", "python -m compileall -q -x '(^|/)(\\.venv|venv|node_modules)/' .", test, install, "pip", problem);
+        var anyReq = File.Exists(req) && File.ReadAllLines(req).Any(l => l.Split('#')[0].Trim().Length > 0);
+        return new SandboxSpec("python", "python -m compileall -q -x '(^|/)(\\.venv|venv|node_modules)/' .", test, install, "pip", anyReq ? problem : null, anyReq);
     }
 
     private static SandboxSpec Dotnet(string folder)
@@ -120,8 +123,9 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             foreach (Match m in Regex.Matches(File.ReadAllText(p), "<PackageReference\\s+Include=\"([^\"]+)\"(?:\\s+Version=\"([^\"]*)\")?"))
                 if (!m.Groups[2].Success || m.Groups[2].Value.IndexOfAny(['*', '[', '(', ',']) >= 0 || m.Groups[2].Value.Length == 0) loose.Add(m.Groups[1].Value);
         if (loose.Count > 0) problem = $"dotnet restore needs exact package versions; not pinned: {string.Join(", ", loose.Distinct())}.";
+        var anyPackages = projects.Any(p => File.ReadAllText(p).Contains("<PackageReference", StringComparison.Ordinal));
         return new SandboxSpec("dotnet", "dotnet build -nologo -v q -clp:ErrorsOnly", "dotnet test -nologo -v q --logger \"console;verbosity=normal\"",
-            "dotnet restore -nologo", "dotnet", problem);
+            "dotnet restore -nologo", "dotnet", problem, anyPackages);
     }
 
     [GeneratedRegexAttribute(@"^\d+\.\d+\.\d+([-+][0-9A-Za-z.\-]+)?$")]

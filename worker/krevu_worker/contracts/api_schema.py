@@ -199,6 +199,12 @@ class ResolveGateRequest(BaseModel):
     decision: command_schema.GateDecision
     editedPlan: plan_schema.Plan | None = None
     comment: str | None = None
+    approvedPaths: Annotated[
+        list[str] | None,
+        Field(
+            description='At the review gate, with approve: the changed files to keep. Absent: all of them.'
+        ),
+    ] = None
 
 
 class SequencedEvent(BaseModel):

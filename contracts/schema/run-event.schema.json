@@ -380,8 +380,10 @@
         "decision": {
           "enum": [
             "approved",
-            "rejected"
-          ]
+            "rejected",
+            "changes_requested"
+          ],
+          "description": "changes_requested: at the review gate, the person asked for changes (reason says what); the Developer works on them and the gate opens again."
         },
         "reason": {
           "type": "string"
@@ -1048,6 +1050,32 @@
         },
         "summary": {
           "type": "string"
+        },
+        "diff": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileDiff"
+          },
+          "description": "The real diff from the sandbox (Phase 4)."
+        },
+        "tests": {
+          "$ref": "#/$defs/ReviewTests"
+        },
+        "healAttempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flaggedTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tests removed or skipped since the first test run, or test files deleted, that the plan did not ask for."
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1 for the first review; one more after each round of requested changes (at most 3 rounds)."
         }
       }
     },
@@ -2017,6 +2045,75 @@
         "reason": {
           "type": "string",
           "description": "Why the Prompt Optimizer chose it."
+        }
+      }
+    },
+    "FileDiff": {
+      "description": "One file the run changed, against the project as it was when the run started.",
+      "type": "object",
+      "required": [
+        "path",
+        "status",
+        "added",
+        "removed",
+        "diff"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "changed",
+            "deleted"
+          ]
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diff": {
+          "type": "string",
+          "description": "A unified diff (git style), cut at 20,000 characters; empty for a binary file."
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ReviewTests": {
+      "description": "The last test run at Gate 2: whether it passed, how many tests, how many failed and were skipped.",
+      "type": "object",
+      "required": [
+        "passed",
+        "total",
+        "failed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

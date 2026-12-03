@@ -55,6 +55,8 @@ from .state import GateDecision, RunState
 
 #: The plan can be proposed at most this many times (the first plan and two revisions); rejecting the last one stops the run.
 MAX_PLAN_ROUNDS = 3
+#: At Gate 2 the person can ask for changes this many times; after that the gate offers approve or reject only.
+MAX_CHANGE_ROUNDS = 3
 
 EmitEvent = Callable[[dict], Any]
 AskTool = Callable[[dict], dict]
@@ -140,6 +142,8 @@ class GraphRun:
         self._brief_cache: tuple[str, str] | None = None
         #: "Stop healing" was asked: the loop hands back at its next decision.
         self._heal_stop = False
+        #: The project's packages were installed in the sandbox by this process (deps.install, once).
+        self._installed = False
         self.graph = self._build().compile(checkpointer=checkpoints.saver)
 
     # ---------------- events ----------------
@@ -200,6 +204,22 @@ class GraphRun:
         files = {p: c for p, c in s.files.items() if c is not None}
         return ScriptedContinuation(self.run_id, s.prompt, s.cost_cap, s.max_heal, files, s.heal_attempt, self.emit,
                                     self.tracker, self.check, self.speed, self._stop.is_set, fails=self.fails)
+
+    def _install(self, ctx: AgentContext, agent: str) -> None:
+        """Once per process: the project's packages, through deps.install (the only call with network).
+        Skipped by the API when the project declares none; a failure is logged, and the build check or
+        the tests say what it means."""
+        if self._installed:
+            return
+        self._installed = True
+        a = self.tools.call(agent, "deps.install", {"manager": "auto"})
+        if not a.ok:
+            ctx.emit("log.line", {"agent": agent, "stream": "stderr", "text": f"Installing the project's packages was refused: {a.message}"})
+        elif not a.result.get("skipped"):
+            out = (str(a.result.get("stdout", "")) + str(a.result.get("stderr", ""))).strip().splitlines()[-5:]
+            ctx.emit("log.line", {"agent": agent, "stream": "system", "text": f"$ {a.result.get('command', 'install')}  (exit {a.result.get('exitCode')})"})
+            for line in out:
+                ctx.emit("log.line", {"agent": agent, "stream": "stdout", "text": line[:300]})
 
     def _replay(self, ctx: AgentContext, s: RunState) -> None:
         """Once per worker process, before the sandbox is used: write back every file saved with the
@@ -309,6 +329,7 @@ class GraphRun:
                 return {"status": "failed", "reason": message, **self._spent()}
             ids = ", ".join(t["id"] for t in wave)
             ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}" + (" in parallel" if len(wave) > 1 else "")})
+            self._install(ctx, "developer")
             if self._brief_cache is None:
                 summary, _ = architect_agent.project_summary(ctx, agent="developer")
                 skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
@@ -334,6 +355,7 @@ class GraphRun:
             ctx = self._ctx(s)
             self._replay(ctx, s)
             previous = [t["name"] for t in (s.qa or {}).get("tests", [])]
+            self._install(ctx, "qa")       # after a restart the rebuilt sandbox has none yet
             report = qa_agent.run(ctx, s.heal_attempt, previous or None)
             first = s.first_tests or [t["name"] for t in report.tests]
             out: dict[str, Any] = {"qa": report.as_dict(), "first_tests": first, "flagged_tests": flag_tests(s, report, first),
@@ -431,29 +453,129 @@ class GraphRun:
             return {"heal_hint": hint, "status": "running", "handback_reason": None}
 
         def open_review(s: RunState) -> dict:
+            """Gate 2: the Review agent's verdict (scripted until Phase 5), then the real diff from the sandbox."""
             self.check()
-            gate_id, _ = self._continuation(s).open_review()
-            return {"gate_id": gate_id, "gate_kind": "review", "status": "waiting", **self._spent()}
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            c = self._continuation(s)
+            c.review_verdict()
+            answer = self.tools.call("review", "sandbox.diff", {})
+            diff = list(answer.result.get("files", [])) if answer.ok else []
+            if not answer.ok:
+                ctx.emit("log.line", {"agent": "review", "stream": "stderr", "text": f"The diff could not be read: {answer.message}"})
+            report = s.qa or {}
+            tests = report.get("tests", [])
+            total, failed = len(tests), sum(t["outcome"] == "failed" for t in tests)
+            skipped = sum(t["outcome"] == "skipped" for t in tests)
+            added = sum(d["added"] for d in diff)
+            removed = sum(d["removed"] for d in diff)
+            n = len(diff)
+            summary = (f"{n} file{'s' if n != 1 else ''} changed (+{added} -{removed}); "
+                       + (f"all {total} tests pass" if report.get("passed") and total else f"{total - failed} of {total} tests pass")
+                       + (f" after {s.heal_attempt} heal attempt{'s' if s.heal_attempt != 1 else ''}" if s.heal_attempt else "") + ".")
+            if s.flagged_tests:
+                summary += f" {len(s.flagged_tests)} test{'s were' if len(s.flagged_tests) != 1 else ' was'} removed or skipped: check them."
+            payload: dict[str, Any] = {"files": [d["path"] for d in diff], "summary": summary, "diff": diff,
+                                       "tests": {"passed": bool(report.get("passed")), "total": total, "failed": failed, "skipped": skipped},
+                                       "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1}
+            self.emit("review.opened", payload)
+            gate_id = f"gate_{new_nonce()}"
+            more = ("" if s.change_rounds < MAX_CHANGE_ROUNDS
+                    else f" You asked for changes {MAX_CHANGE_ROUNDS} times; now approve or reject.")
+            # A gate that opens again after a refused request says why first.
+            why = f"{s.gate_detail} " if s.status == "reopen" and s.gate_detail else ""
+            detail = (f"{why}{summary} Approving copies the changed files into your project; nothing is committed yet. "
+                      "Rejecting keeps your project as it is." + more)
+            self.emit("gate.opened", {"gateId": gate_id, "kind": "review", "title": "Approve the changes?", "detail": detail, "estimatedCost": 0})
+            return {"gate_id": gate_id, "gate_kind": "review", "gate_detail": detail, "status": "waiting", **self._spent()}
 
         def review_gate(s: RunState) -> dict:
             cmd = interrupt({"gateId": s.gate_id, "kind": "review"})
-            record = GateDecision(gate_id=s.gate_id or "", kind="review", decision=cmd["decision"], comment=cmd.get("comment"))
-            if cmd["decision"] == "reject":
+            decision = cmd["decision"]
+            record = GateDecision(gate_id=s.gate_id or "", kind="review", decision=decision, comment=cmd.get("comment"), edited=decision == "edit")
+            base = {"decisions": [*s.decisions, record]}
+            if decision == "reject":
                 self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "rejected", "reason": cmd.get("comment", "") or ""})
-                message = "You rejected the changes at review. Nothing was kept."
+                message = "You rejected the changes at review. Your project was left as it was."
                 self.emit("run.failed", {"reason": "rejected", "message": message})
-                return {"decisions": [*s.decisions, record], "status": "failed", "reason": message}
-            return {"decisions": [*s.decisions, record], "status": "running"}
+                return {**base, "status": "failed", "reason": message}
+            if decision == "edit":
+                comment = (cmd.get("comment") or "").strip()
+                if s.change_rounds >= MAX_CHANGE_ROUNDS or not comment:
+                    why = (f"You already asked for changes {MAX_CHANGE_ROUNDS} times. Approve the changes or reject them."
+                           if comment else "Say what to change.")
+                    self.emit("log.line", {"agent": "review", "stream": "stderr", "text": why})
+                    return {**base, "status": "reopen", "gate_detail": why}
+                self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "changes_requested", "reason": comment})
+                return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment,
+                        "gate_id": None, "gate_kind": None}
+            paths = cmd.get("approvedPaths")
+            return {**base, "status": "running", "approved_paths": [str(p) for p in paths] if paths is not None else None}
+
+        def after_review_gate(s: RunState) -> str:
+            if s.status == "failed":
+                return END
+            if s.status == "reopen":
+                return "open_review"
+            return "changes" if s.change_comment else "commit"
+
+        def changes(s: RunState) -> dict:
+            """Changes asked for at Gate 2: a Developer task on the plan's files, then the tests again."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            n = s.change_rounds
+            plan = s.plan or {"tasks": []}
+            subs = [t["subagent"] for t in plan["tasks"]]
+            task = {"id": f"changes-{n}", "title": f"Making the changes you asked for (round {n} of {MAX_CHANGE_ROUNDS})",
+                    "description": "The person reviewed the change and asked for more. Do what they ask, within the plan's files. "
+                                   "Never delete, skip or weaken a test unless they ask for it.",
+                    "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
+                    "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
+                    "acceptance": ["What the person asked for is done", "The tests pass"]}
+            extra = "What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment or "", ctx.nonce)
+            if self._brief_cache is None:
+                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
+                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+                self._brief_cache = (summary_text, skills)
+            summary_text, skills = self._brief_cache
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra)
+            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="changes", title=task["title"])
+            files, owners = dict(s.files), dict(s.file_tasks)
+            for p, content in result.files.items():
+                files[p] = content
+                owners[p] = task["id"]
+            return {"files": files, "file_tasks": owners, "change_comment": None, **self._spent()}
 
         def commit(s: RunState) -> dict:
+            """After the approval the API copied the approved files into the project (Export). DevOps is
+            scripted until Phase 5: it reports a commit, but nothing is committed yet."""
             self.check()
-            self._continuation(s).commit(s.gate_id or "", self.started_monotonic)
-            return {"gate_id": None, "gate_kind": None, "status": "done", **self._spent()}
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            args: dict[str, Any] = {} if s.approved_paths is None else {"paths": s.approved_paths}
+            answer = self.tools.call("devops", "sandbox.export", args)
+            if not answer.ok:
+                message = f"Your approved changes could not be copied into the project: {answer.message}"
+                self.emit("run.failed", {"reason": "agent-failed", "message": message})
+                return {"status": "failed", "reason": message, **self._spent()}
+            r = answer.result
+            written, deleted = list(r.get("written", [])), list(r.get("deleted", []))
+            ctx.emit("log.line", {"agent": "devops", "stream": "system",
+                                  "text": f"Copied {len(written)} file{'s' if len(written) != 1 else ''} into your project"
+                                          + (f" and deleted {len(deleted)}" if deleted else "") + "."})
+            for p in r.get("conflicts", []):
+                ctx.emit("log.line", {"agent": "devops", "stream": "stderr",
+                                      "text": f"{p}: you changed it in your project during the run, so it was left as you have it."})
+            tests = (s.qa or {}).get("tests", [])
+            passing = sum(t["outcome"] == "passed" for t in tests)
+            self._continuation(s).commit(s.gate_id or "", self.started_monotonic, files=written + deleted, tests=(passing, len(tests)))
+            return {"gate_id": None, "gate_kind": None, "status": "done", "exported": written + deleted, **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
                          ("security", security), ("open_review", open_review),
-                         ("review_gate", review_gate), ("commit", commit)]:
+                         ("review_gate", review_gate), ("changes", changes), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
         g.add_edge("prompt_optimizer", "architect")
@@ -466,7 +588,8 @@ class GraphRun:
         g.add_edge("handback", "heal")
         g.add_edge("security", "open_review")
         g.add_edge("open_review", "review_gate")
-        g.add_conditional_edges("review_gate", lambda s: END if s.status == "failed" else "commit", ["commit", END])
+        g.add_conditional_edges("review_gate", after_review_gate, ["commit", "changes", "open_review", END])
+        g.add_edge("changes", "qa")
         g.add_edge("commit", END)
         return g
 

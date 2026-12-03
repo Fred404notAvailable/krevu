@@ -1,0 +1,30 @@
+{
+  "contractVersion": 1,
+  "type": "review.opened",
+  "runId": "run_7f3a",
+  "at": "2026-12-03T10:00:00.000Z",
+  "payload": {
+    "files": [
+      "src/users.ts"
+    ],
+    "summary": "1 file changed (+4 -0); all 5 tests pass after 1 heal attempt.",
+    "diff": [
+      {
+        "path": "src/users.ts",
+        "status": "changed",
+        "added": 4,
+        "removed": 0,
+        "diff": "--- a/src/users.ts\n+++ b/src/users.ts\n@@ -24,2 +24,6 @@\n   if (req.method === 'DELETE' && id) {\n+    if (!findUser(id)) {\n+      json(res, 404, { error: 'No such user.' });\n+      return true;\n+    }\n     if (id !== me) {\n"
+      }
+    ],
+    "tests": {
+      "passed": true,
+      "total": 5,
+      "failed": 0,
+      "skipped": 0
+    },
+    "healAttempts": 1,
+    "flaggedTests": [],
+    "round": 1
+  }
+}

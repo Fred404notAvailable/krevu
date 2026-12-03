@@ -13,6 +13,8 @@ public sealed class SandboxOptions
     public required string Dir { get; init; }
     /// <summary>Labels this API's containers, so two APIs (two data folders) never touch each other's.</summary>
     public required string Instance { get; init; }
+    /// <summary>The API's data folder, also a label (krevu.datadir): a test that killed its API removes what it left by it.</summary>
+    public string DataDir { get; init; } = "";
     public string Memory { get; init; } = "2g";
     public string Cpus { get; init; } = "2";
     public int Pids { get; init; } = 512;
@@ -103,6 +105,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         [
             "run", "-d", "--name", name,
             "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--label", $"krevu.datadir={options.DataDir}",
             "--init", "--network", "none", "--read-only",
             "--tmpfs", $"/tmp:rw,exec,nosuid,size={options.TmpSize}",
             "-v", Ws, "-v", "/baseline", "-v", "/home/krevu",
@@ -440,7 +443,8 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
             var image = await EnsureBuiltAsync("krevu-egress", [Path.Combine("egress", "Dockerfile"), Path.Combine("egress", "proxy.py")], ct);
             if (!(await docker.RunAsync(["network", "inspect", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct)).Ok)
             {
-                var n = await docker.RunAsync(["network", "create", "--internal", "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+                var n = await docker.RunAsync(["network", "create", "--internal", "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}",
+                    "--label", $"krevu.datadir={options.DataDir}", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
                 if (!n.Ok) throw new SandboxException("failed", "The sandbox network could not be created: " + Short(n.Stderr));
             }
             var running = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", EgressName], timeout: TimeSpan.FromSeconds(30), ct: ct);
@@ -449,6 +453,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
             var p = await docker.RunAsync(
             [
                 "run", "-d", "--name", EgressName, "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}",
+                "--label", $"krevu.datadir={options.DataDir}",
                 "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "128m", "--pids-limit", "64",
                 "-e", "KREVU_EGRESS_ALLOW=" + string.Join(',', options.Registries), image,
             ], timeout: TimeSpan.FromSeconds(60), ct: ct);
@@ -541,6 +546,7 @@ public static class SandboxOptionsFrom
         {
             Dir = s["Dir"] ?? Path.Combine(o.RepoRoot, "sandbox"),
             Instance = s["Instance"] ?? SandboxOptions.InstanceFor(o.DataDir),
+            DataDir = o.DataDir,
             Memory = s["Memory"] ?? "2g",
             Cpus = s["Cpus"] ?? "2",
             Pids = int.TryParse(s["Pids"], out var p) ? p : 512,

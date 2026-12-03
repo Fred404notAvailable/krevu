@@ -157,3 +157,24 @@ log's last lines, then `tests.passed` or `tests.failed`.
   QA compares every run with the first one: a test that disappeared, a skipped test, or a
   deleted test file is flagged, and Gate 2 shows the list. A plan task that names the test
   and says remove, delete, skip or drop makes it expected.
+
+## Gate 2: the real diff (Phase 4)
+
+After QA passes and Security's scripted check, Gate 2 opens with what the run really changed.
+
+- **The diff.** `sandbox.diff` compares the sandbox's working copy with the baseline copied in
+  when the run started: each file added, changed or deleted, with its line counts and a unified
+  diff (cut at 20,000 characters a file, 200,000 in all). It goes out in `review.opened`, with
+  the QA result, the number of heal attempts, the tests flagged as removed or skipped, and the
+  review round.
+- **Approve.** The person may untick files to leave out (`approvedPaths`). Then `sandbox.export`
+  copies only those files into the project folder, through PathGuard; the gate allows it only
+  after the person approved Gate 2. A file the person changed in the project during the run is
+  a conflict: it is left as they have it, and the run says so. DevOps (scripted until Phase 5)
+  reports the run; nothing is committed yet.
+- **Request changes.** The comment goes to the Developer as a task of its own (`changes-<n>`,
+  the plan's files only), then the tests run again and Gate 2 opens again. At most 3 rounds,
+  counted apart from heal attempts; a fourth request is refused and the gate asks for approve
+  or reject.
+- **Reject.** The run ends (`run.failed`, `rejected`), the sandbox is destroyed, and the project
+  folder is exactly as it was.

@@ -144,6 +144,8 @@ public static class RunState
                 }
                 if (S("decision") == "approved" && S("kind") is "plan" or "write") run.Phase = "building";
                 else if (S("decision") == "rejected" && S("kind") == "plan") run.Phase = "planning";
+                // Changes asked for at Gate 2: the Developer is at work again.
+                else if (S("decision") == "changes_requested") run.Phase = "building";
                 break;
             case "tests.started": run.Phase = "testing"; break;
             case "tests.failed": run.Phase = "healing"; break;

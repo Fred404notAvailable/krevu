@@ -61,24 +61,16 @@ class ScriptedContinuation(FakeRun):
         self.emit("security.findings", {"findings": []})
         self.finished_("security", "No security issues found.")
 
-    def open_review(self) -> tuple[str, dict]:
-        """Review's verdict and the review gate. Returns (gateId, gate.opened payload)."""
-        import secrets
+    def review_verdict(self) -> None:
+        """The Review agent's scripted verdict (Phase 5 makes it real). The gate itself is the real diff."""
         files = list(self.files)
-        total = len(S.TEST_NAMES)
         self.started_("review", "Waiting for your review")
         self.emit("review.verdict", {"verdict": "approve", "summary": f"The change does what the plan says; {len(files)} files reviewed.", "comments": []})
-        self.emit("review.opened", {"files": files, "summary": f"{len(files)} files changed, all {total} tests pass."})
-        gate_id = f"gate_{secrets.token_hex(4)}"
-        payload = {"gateId": gate_id, "kind": "review", "title": "Approve the changes?",
-                   "detail": f"{len(files)} files changed and all {total} tests pass. Approving keeps the changes in your project.",
-                   "estimatedCost": 0}
-        self.emit("gate.opened", payload)
-        return gate_id, payload
 
-    def commit(self, gate_id: str, started_monotonic: float | None = None) -> None:
-        files = list(self.files)
-        total = len(S.TEST_NAMES)
+    def commit(self, gate_id: str, started_monotonic: float | None = None, files: list[str] | None = None,
+               tests: tuple[int, int] | None = None) -> None:
+        files = list(self.files) if files is None else list(files)
+        passing, total = tests if tests else (len(S.TEST_NAMES), len(S.TEST_NAMES))
         self.emit("gate.resolved", {"gateId": gate_id, "kind": "review", "decision": "approved", "edited": False})
         self.finished_("review", "You approved the changes.")
         self.started_("devops", "Committing the change")
@@ -87,5 +79,5 @@ class ScriptedContinuation(FakeRun):
         self.finished_("devops", "Change committed.")
         import time
         duration = int((time.monotonic() - (started_monotonic or self.started)) * 1000)
-        self.emit("run.finished", {"stats": {"filesChanged": len(files), "testsPassing": total, "testsTotal": total,
+        self.emit("run.finished", {"stats": {"filesChanged": len(files), "testsPassing": passing, "testsTotal": total,
                                              "cost": round(self.tracker.cost, 6), "durationMs": max(duration, 0)}})

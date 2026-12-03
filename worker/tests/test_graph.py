@@ -53,12 +53,19 @@ def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
         p = dict(e["payload"])
         if e["type"] == "file.changed" or (e["type"] == "agent.progress" and p.get("agent") == "developer"):
             continue
+        # Gate 2 and the export are real (test_gate2.py): compare their files, not their text.
+        if e["type"] == "log.line" and p.get("agent") in ("devops", "developer", "qa"):
+            continue
         if e["type"] == "heal.attempt":
             p.pop("diff", None)
         if e["type"] == "heal.exhausted":
             p.pop("lastDiff", None)
         if e["type"] in ("review.opened", "commit.created"):
             p["files"] = sorted(p["files"])
+        if e["type"] == "review.opened":
+            p = {"files": p["files"]}
+        if e["type"] == "gate.opened" and p.get("kind") == "review":
+            p.pop("detail", None)
         rest.append({**e, "payload": p})
     return events[:cut], rest
 

@@ -237,7 +237,7 @@
       }
     },
     "ResolveGateRequest": {
-      "description": "Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.",
+      "description": "Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why. At the review gate, edit means request changes (the comment says what), and approve may name the files to keep.",
       "type": "object",
       "required": [
         "decision"
@@ -252,6 +252,14 @@
         },
         "comment": {
           "type": "string"
+        },
+        "approvedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "description": "At the review gate, with approve: the changed files to keep. Absent: all of them."
         }
       }
     },

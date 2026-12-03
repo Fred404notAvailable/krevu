@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 /// <summary>What the tool gate knows about a run when it decides a write or a command (docs/tool-policy.md).</summary>
-public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApproved, Plan? Plan, IReadOnlyList<string> FailingFiles)
+public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApproved, Plan? Plan, IReadOnlyList<string> FailingFiles,
+    bool ReviewApproved = false)
 {
     /// <summary>The approved plan (the last one proposed), whether Gate 1 was approved, and the files the last failed test run named.</summary>
     public static async Task<RunWork> LoadAsync(KrevuDb db, string runId, string projectFolder, CancellationToken ct)
@@ -22,7 +23,9 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
         if (planJson is not null && JsonNode.Parse(planJson)?["payload"]?["plan"] is JsonObject p) plan = KrevuJson.Read<Plan>(p.ToJsonString());
         var run = await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct);
         var failing = run?.FailingFilesJson is { } f ? JsonNode.Parse(f)!.AsArray().Select(x => (string)x!).ToList() : [];
-        return new RunWork(runId, projectFolder, approved, plan, failing);
+        // Gate 2: the person approved the changes (the API records "approve" when the answer arrives).
+        var reviewApproved = await db.Gates.AsNoTracking().AnyAsync(g => g.RunId == runId && g.Kind == "review" && (g.Decision == "approve" || g.Decision == "approved"), ct);
+        return new RunWork(runId, projectFolder, approved, plan, failing, reviewApproved);
     }
 
     public IEnumerable<string> PlanFiles => Plan?.Tasks.SelectMany(t => t.FilesAllowed) ?? [];
@@ -35,7 +38,11 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// </summary>
 public sealed partial class WorkTools(SandboxService sandbox)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export" };
+
+    /// <summary>The diff at Gate 2: each file's unified diff is cut here, and all of them together at MaxDiffTotal.</summary>
+    public const int MaxDiffChars = 20_000;
+    public const int MaxDiffTotal = 200_000;
     public static readonly HashSet<string> Writes = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete" };
 
     /// <summary>Content over this size is refused (a source file, not a data dump).</summary>
@@ -106,15 +113,21 @@ public sealed partial class WorkTools(SandboxService sandbox)
                 if (Str("command") is not { Length: > 0 } cmd) return (ToolDecision.Denied, "shell.run needs a command");
                 return Denied(cmd) is { } d ? (ToolDecision.Denied, $"The command was refused: {d}.") : (ToolDecision.Allowed, "A command in the sandbox, offline, as the sandbox user.");
             case "deps.install":
-                return Str("manager") is "npm" or "pip" or "dotnet"
+                return Str("manager") is "npm" or "pip" or "dotnet" or "auto"
                     ? (ToolDecision.Allowed, "The install step: the only call with network, to the package registries only.")
-                    : (ToolDecision.Denied, "deps.install needs manager: npm, pip or dotnet");
+                    : (ToolDecision.Denied, "deps.install needs manager: npm, pip, dotnet, or auto (the project's own)");
             case "test.run":
                 return Str("suite") is { } suite && !SafeSuite().IsMatch(suite)
                     ? (ToolDecision.Denied, "a suite is a test file or a test name: letters, digits and _ . / : - only")
                     : (ToolDecision.Allowed, "The project's test command, in the sandbox.");
             case "check.run":
                 return (ToolDecision.Allowed, "The project's build or typecheck, in the sandbox.");
+            case "sandbox.diff":
+                return (ToolDecision.Allowed, "The run's changes in the sandbox, against the project as it was.");
+            case "sandbox.export":
+                return work.ReviewApproved
+                    ? (ToolDecision.Allowed, "You approved the changes at Gate 2: the approved files go into the project.")
+                    : (ToolDecision.Denied, "nothing goes into the project before you approve the changes at Gate 2");
         }
         return (ToolDecision.Denied, $"{tool} is not a Krevu tool.");
     }
@@ -175,9 +188,43 @@ public sealed partial class WorkTools(SandboxService sandbox)
                 case "deps.install":
                 {
                     var manager = Str("manager")!;
+                    if (manager == "auto")
+                    {
+                        // The worker asks before the Developer and QA: nothing to do when the project declares no packages.
+                        if (!spec.HasDependencies) return ToolOutcome.Ok(new JsonObject { ["skipped"] = true, ["note"] = "The project declares no packages." });
+                        manager = spec.InstallManager;
+                    }
                     if (manager != spec.InstallManager) return ToolOutcome.Error("denied", $"This is a {spec.Stack} project: its packages come from {spec.InstallManager}, not {manager}.");
                     if (spec.InstallProblem is { } problem) return ToolOutcome.Error("denied", problem);
                     return Exec(await sandbox.ExecAsync(work.RunId, spec.Install!, sandbox.Options.InstallTimeout, network: true, ct), spec.Install);
+                }
+                case "sandbox.diff":
+                {
+                    var files = new JsonArray();
+                    var total = 0;
+                    foreach (var d in await sandbox.DiffAsync(work.RunId, ct))
+                    {
+                        var text = d.Binary ? "" : LineDiff.Unified(d.Path, d.Before, d.After);
+                        var room = Math.Max(0, Math.Min(MaxDiffChars, MaxDiffTotal - total));
+                        var cut = text.Length > room;
+                        if (cut) text = text[..room];
+                        total += text.Length;
+                        files.Add(new JsonObject
+                        {
+                            ["path"] = d.Path, ["status"] = d.Status, ["added"] = d.Added, ["removed"] = d.Removed, ["diff"] = text,
+                            ["binary"] = d.Binary, ["truncated"] = cut,
+                        });
+                    }
+                    return ToolOutcome.Ok(new JsonObject { ["files"] = files });
+                }
+                case "sandbox.export":
+                {
+                    IReadOnlyCollection<string> paths = args["paths"] is JsonArray chosen
+                        ? chosen.Select(p => p is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").Where(p => p.Length > 0).ToList()
+                        : (await sandbox.DiffAsync(work.RunId, ct)).Select(d => d.Path).ToList();
+                    var r = await sandbox.ExportAsync(work.RunId, paths, ct);
+                    JsonArray A(IEnumerable<string> xs) => new([.. xs.Select(x => (JsonNode)x)]);
+                    return ToolOutcome.Ok(new JsonObject { ["written"] = A(r.Written), ["deleted"] = A(r.Deleted), ["conflicts"] = A(r.Conflicts), ["refused"] = A(r.Refused) });
                 }
                 case "test.run":
                 {

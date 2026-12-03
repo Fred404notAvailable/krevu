@@ -33,6 +33,8 @@ if (process.env.KREVU_E2E_DOCKER === undefined) {
 
 export default defineConfig({
   testDir: 'e2e-real',
+  // Playwright kills the API at the end, before it can remove its sandboxes: the teardown does it.
+  globalTeardown: './e2e-real/teardown.ts',
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

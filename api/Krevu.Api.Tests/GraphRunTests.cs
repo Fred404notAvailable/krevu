@@ -112,6 +112,15 @@ public sealed class GraphRunTests : IDisposable
         var diff = await f.Service<Krevu.Api.Sandbox.SandboxService>().DiffAsync(runId);
         Assert.Equal(["src/auth.ts", "src/db.ts", "src/server.ts", "src/users.ts", "tests/users.test.ts"], diff.Select(d => d.Path));
         Assert.Equal(before, SandboxFixture.Hash(project.Folder));     // nothing reached the project folder
+
+        // Gate 2 shows the real diff from the sandbox, the tests and the heal attempt.
+        var opened = events.Single(e => Type(e) == "review.opened")["payload"]!;
+        Assert.Equal(["src/auth.ts", "src/db.ts", "src/server.ts", "src/users.ts", "tests/users.test.ts"], opened["diff"]!.AsArray().Select(d => (string)d!["path"]!));
+        var server = opened["diff"]!.AsArray().Single(d => (string)d!["path"]! == "src/server.ts")!;
+        Assert.Equal(("changed", 2, 0), ((string)server["status"]!, (int)server["added"]!, (int)server["removed"]!));
+        Assert.Contains("+import { usersRoutes } from './users.ts';", (string)server["diff"]!);
+        Assert.Equal(1, (int)opened["healAttempts"]!);
+        Assert.True((bool)opened["tests"]!["passed"]!);
         using (var scope = f.Services.CreateScope())
         {
             var writes = await scope.ServiceProvider.GetRequiredService<KrevuDb>().ToolAudit.Where(a => a.RunId == runId && a.Tool == "fs.write").ToListAsync();
@@ -119,9 +128,42 @@ public sealed class GraphRunTests : IDisposable
             Assert.Contains(writes, a => a.Subagent == "db" && a.ArgumentsJson.Contains("src/db.ts"));
         }
 
-        await Answer(c, runId, review);
-        await WaitFor(f, c, runId, "run.finished");
+        // Approve two of the five files: only those reach the project.
+        var keep = await c.PostAsync($"/api/runs/{runId}/gates/{review["payload"]!["gateId"]}",
+            TestApi.Body(new JsonObject { ["decision"] = "approve", ["approvedPaths"] = new JsonArray("src/db.ts", "src/server.ts") }));
+        Assert.True(keep.IsSuccessStatusCode, await keep.Content.ReadAsStringAsync());
+        var finished = await WaitFor(f, c, runId, "run.finished");
+        Assert.Equal(2, (int)finished["payload"]!["stats"]!["filesChanged"]!);
         Assert.Equal(RunPhase.Done, (await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).Phase);
+        Assert.True(File.Exists(Path.Combine(project.Folder, "src", "db.ts")));
+        Assert.Contains("usersRoutes", File.ReadAllText(Path.Combine(project.Folder, "src", "server.ts")));
+        Assert.False(File.Exists(Path.Combine(project.Folder, "src", "users.ts")));
+        Assert.False(File.Exists(Path.Combine(project.Folder, "tests", "users.test.ts")));
+        await Wait.Until(async () => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "the sandbox to be removed", f);
+    }
+
+    [DockerFact]
+    public async Task RejectAtGate2LeavesTheProjectExactlyAsItWas()
+    {
+        using var f = Graph();
+        var c = await Ready(f);
+        var (_, _, runId) = await TestApi.StartRun(f);
+        var project = await TestApi.Read<Project>(await c.GetAsync($"/api/projects/{(await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).ProjectId}"));
+        var before = SandboxFixture.Hash(project.Folder);
+        await Answer(c, runId, await WaitFor(f, c, runId, "gate.opened"));
+        var review = await WaitFor(f, c, runId, "gate.opened", 2);
+
+        // One round of requested changes first: the Developer and QA run again, and the gate opens again.
+        var res = await c.PostAsync($"/api/runs/{runId}/gates/{review["payload"]!["gateId"]}", TestApi.Body(new JsonObject { ["decision"] = "edit", ["comment"] = "Say 'No such user' in the 404." }));
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        var again = await WaitFor(f, c, runId, "gate.opened", 3);
+        var events = await Events(c, runId);
+        Assert.Contains(events, e => Type(e) == "gate.resolved" && (string)e["payload"]!["decision"]! == "changes_requested");
+        Assert.Equal(2, (int)events.Last(e => Type(e) == "review.opened")["payload"]!["round"]!);
+
+        await Answer(c, runId, again, "reject");
+        await WaitFor(f, c, runId, "run.failed");
+        Assert.Equal(before, SandboxFixture.Hash(project.Folder));
         await Wait.Until(async () => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "the sandbox to be removed", f);
     }
 

@@ -97,6 +97,10 @@ Four counters, separate from one another, all shown at Gate 2:
 
 And one overall cap: **12 Developer rounds per run** (every wave of the plan, every fix of any
 kind). When it is reached the run hands back to the person, with the full history of rounds.
+It is `maxDeveloperRounds` in the run's settings. A route into another round goes to the
+`roundcap` node instead, which emits `rounds.exhausted` (the four counters, the cap and the
+history) and waits: the person can roll back or stop. Retry with a hint is refused there.
+Gate 2's `review.opened` carries the same `counters`.
 
 ## DevOps and the commit
 

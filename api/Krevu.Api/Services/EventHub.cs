@@ -154,7 +154,8 @@ public static class RunState
             case "tests.failed": run.Phase = "healing"; break;
             case "heal.attempt": run.Phase = "healing"; break;
             case "heal.exhausted":
-            case "heal.stopped": run.Phase = "handback"; break;
+            case "heal.stopped":
+            case "rounds.exhausted": run.Phase = "handback"; break;
             case "run.paused": run.Paused = true; break;
             case "run.resumed":
                 run.Paused = false;

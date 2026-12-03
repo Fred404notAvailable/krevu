@@ -136,3 +136,26 @@ class EventOrigin(BaseModel):
     node: str
     step: Annotated[int, Field(ge=0)]
     attempt: Annotated[int, Field(ge=1)]
+
+
+class RunCounters(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    heal: Annotated[int, Field(description='QA heal attempts.', ge=0)]
+    security: Annotated[int, Field(description='Security fix rounds.', ge=0)]
+    review: Annotated[int, Field(description='Review fix rounds.', ge=0)]
+    changes: Annotated[
+        int, Field(description='Rounds of changes asked for at Gate 2.', ge=0)
+    ]
+    developer: Annotated[int, Field(description='All Developer rounds so far.', ge=0)]
+    developerCap: Annotated[int, Field(ge=1)]
+
+
+class DeveloperRound(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    round: Annotated[int, Field(ge=1)]
+    kind: Literal['plan', 'heal', 'security', 'review', 'changes']
+    summary: str

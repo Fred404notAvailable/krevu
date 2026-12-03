@@ -63,6 +63,8 @@ MAX_CHANGE_ROUNDS = 3
 MAX_SECURITY_ROUNDS = 3
 #: The Review agent's requested changes go back to the Developer at most this many times.
 MAX_REVIEW_ROUNDS = 2
+#: The nodes that are a Developer round, and what kind of round each is (docs/security-review-devops.md, "The loops").
+DEV_NODES = {"develop": "plan", "heal": "heal", "secfix": "security", "revfix": "review", "changes": "changes"}
 
 EmitEvent = Callable[[dict], Any]
 AskTool = Callable[[dict], dict]
@@ -230,6 +232,12 @@ class GraphRun:
             ctx.emit("log.line", {"agent": agent, "stream": "system", "text": f"$ {a.result.get('command', 'install')}  (exit {a.result.get('exitCode')})"})
             for line in out:
                 ctx.emit("log.line", {"agent": agent, "stream": "stdout", "text": line[:300]})
+
+    @staticmethod
+    def _counters(s: RunState) -> dict[str, int]:
+        """The four loop counters and the overall cap (shown at Gate 2)."""
+        return {"heal": s.heal_attempt, "security": s.security_rounds, "review": s.review_rounds, "changes": s.change_rounds,
+                "developer": s.dev_rounds, "developerCap": s.max_dev_rounds}
 
     def _replay(self, ctx: AgentContext, s: RunState) -> None:
         """Once per worker process, before the sandbox is used: write back every file saved with the
@@ -538,6 +546,14 @@ class GraphRun:
                 owners[p] = task["id"]
             return {"security_rounds": n, "files": files_now, "file_tasks": owners, **self._spent()}
 
+        def roundcap(s: RunState) -> dict:
+            """The run used its Developer rounds: hand back with the full history, and wait for Stop."""
+            detail = (f"The run used its {s.max_dev_rounds} Developer rounds (every wave of the plan and every fix) and stops "
+                      "trying, so the loops cannot run on. Stop it, or start again with a clearer prompt.")
+            self.emit("rounds.exhausted", {"counters": self._counters(s), "history": list(s.dev_history), "detail": detail})
+            interrupt({"handback": True, "reason": "rounds"})
+            return {}
+
         def handback(s: RunState) -> dict:
             """Healing stopped (the limit, a stuck loop, or Stop healing): wait for Retry with a hint, or Stop."""
             cmd = interrupt({"handback": True, "reason": s.handback_reason})
@@ -569,7 +585,8 @@ class GraphRun:
                 summary += f" {len(s.flagged_tests)} test{'s were' if len(s.flagged_tests) != 1 else ' was'} removed or skipped: check them."
             payload: dict[str, Any] = {"files": [d["path"] for d in diff], "summary": summary, "diff": diff,
                                        "tests": {"passed": bool(report.get("passed")), "total": total, "failed": failed, "skipped": skipped},
-                                       "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1}
+                                       "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1,
+                                       "counters": self._counters(s)}
             self.emit("review.opened", payload)
             gate_id = f"gate_{new_nonce()}"
             more = ("" if s.change_rounds < MAX_CHANGE_ROUNDS
@@ -666,24 +683,33 @@ class GraphRun:
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
-                         ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("open_review", open_review),
+                         ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("roundcap", roundcap),
+                         ("open_review", open_review),
                          ("review_gate", review_gate), ("changes", changes), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
         g.add_edge("prompt_optimizer", "architect")
         g.add_edge("architect", "open_gate1")
         g.add_edge("open_gate1", "gate1")
-        g.add_conditional_edges("gate1", after_gate1, ["architect", "develop", "open_gate1", END])
-        g.add_conditional_edges("develop", after_develop, ["develop", "qa", END])
-        g.add_conditional_edges("qa", after_qa, ["security", "heal", "handback"])
+        def capped(route):
+            """A route into a Developer round goes to roundcap once the run has used its rounds."""
+            def guarded(s: RunState) -> str:
+                nxt = route(s)
+                return "roundcap" if nxt in DEV_NODES and s.dev_rounds >= s.max_dev_rounds else nxt
+            return guarded
+
+        g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "develop", "open_gate1", "roundcap", END])
+        g.add_conditional_edges("develop", capped(after_develop), ["develop", "qa", "roundcap", END])
+        g.add_conditional_edges("qa", capped(after_qa), ["security", "heal", "handback", "roundcap"])
         g.add_conditional_edges("heal", lambda s: "handback" if s.status == "handback" else "qa", ["qa", "handback"])
-        g.add_edge("handback", "heal")
-        g.add_conditional_edges("security", after_security, ["secfix", "review"])
-        g.add_conditional_edges("review", after_review, ["revfix", "open_review"])
+        g.add_conditional_edges("handback", capped(lambda s: "heal"), ["heal", "roundcap"])
+        g.add_conditional_edges("security", capped(after_security), ["secfix", "review", "roundcap"])
+        g.add_conditional_edges("review", capped(after_review), ["revfix", "open_review", "roundcap"])
+        g.add_edge("roundcap", END)
         g.add_edge("revfix", "qa")
         g.add_edge("secfix", "qa")
         g.add_edge("open_review", "review_gate")
-        g.add_conditional_edges("review_gate", after_review_gate, ["commit", "changes", "open_review", END])
+        g.add_conditional_edges("review_gate", capped(after_review_gate), ["commit", "changes", "open_review", "roundcap", END])
         g.add_edge("changes", "qa")
         g.add_edge("commit", END)
         return g
@@ -701,6 +727,9 @@ class GraphRun:
                 out = fn(s)
             finally:
                 self._origin = None
+            if name in DEV_NODES and out.get("status") not in ("failed", "handback") and _did_work(name, s, out):
+                n = s.dev_rounds + 1
+                out = {**out, "dev_rounds": n, "dev_history": [*s.dev_history, {"round": n, "kind": DEV_NODES[name], "summary": _round_summary(name, s, out)}]}
             return {**out, "nodes_done": step + 1}
         return node
 
@@ -773,7 +802,7 @@ class GraphRun:
         settings = cmd.get("settings", {})
         state = RunState(run_id=self.run_id, prompt=cmd["prompt"], project_id=cmd["project"]["projectId"],
                          attachments=cmd.get("attachments", []), cost_cap=float(settings["costCap"]),
-                         max_heal=int(settings.get("maxHealAttempts", 5)))
+                         max_heal=int(settings.get("maxHealAttempts", 5)), max_dev_rounds=int(settings.get("maxDeveloperRounds", 12)))
         self.tracker.cap = state.cost_cap
         self._drive(state)
 
@@ -808,7 +837,7 @@ class GraphRun:
         """At a hand-back: one more fix attempt with the hint. False when the run is not waiting there."""
         with self._lock:
             s = self.state()
-            if s is None or s.status != "handback" or not self.waiting():
+            if s is None or s.status != "handback" or not self.waiting() or s.dev_rounds >= s.max_dev_rounds:
                 return False
         self._heal_stop = False
         self._drive(Command(resume={"hint": hint}))
@@ -845,6 +874,26 @@ class GraphRun:
         self.emit("run.resumed", {"note": "Resumed after a restart, from the last completed step."})
         self._drive(None)
         return "resumed"
+
+
+def _did_work(name: str, s: RunState, out: dict) -> bool:
+    """A develop run with no wave left, or a heal that only handed back, is not a round."""
+    if name == "develop":
+        return len(out.get("done_tasks", s.done_tasks)) > len(s.done_tasks)
+    return True
+
+
+def _round_summary(name: str, s: RunState, out: dict) -> str:
+    if name == "develop":
+        new = [t for t in out.get("done_tasks", []) if t not in s.done_tasks]
+        return f"Wave {s.waves + 1}: {', '.join(new)}"
+    if name == "heal":
+        return f"Heal attempt {out.get('heal_attempt', s.heal_attempt + 1)}"
+    if name == "secfix":
+        return f"Security round {out.get('security_rounds', s.security_rounds + 1)}"
+    if name == "revfix":
+        return f"Review round {out.get('review_rounds', s.review_rounds + 1)}"
+    return f"Changes you asked for, round {s.change_rounds}"
 
 
 def _heal_subagent(plan: dict, failing_files: list[str]) -> str:

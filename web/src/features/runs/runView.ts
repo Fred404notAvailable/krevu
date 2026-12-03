@@ -88,7 +88,8 @@ export interface RunView {
   tests: TestResult[];
   failing: FailedTest | null;
   heal: { attempt: number; max: number; path: string; diff: string; hint?: string } | null;
-  handback: { attempts: number; path: string; lastDiff: string; reason: 'exhausted' | 'stuck' | 'stopped'; detail?: string; failing?: string[] } | null;
+  handback: { attempts: number; path: string; lastDiff: string; reason: 'exhausted' | 'stuck' | 'stopped' | 'rounds'; detail?: string; failing?: string[];
+    history?: { round: number; kind: string; summary: string }[] } | null;
   activity: ActivityItem[];
   cost: number;
   tokens: number;
@@ -274,6 +275,13 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       n.handback = { attempts: e.payload.attempt, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'stopped', failing: e.payload.failing };
       n.doing = 'Healing stopped.';
       act({ kind: 'user', agent: 'user', text: 'You stopped healing.' });
+      break;
+    case 'rounds.exhausted':
+      n.status = 'handback';
+      n.handback = { attempts: e.payload.counters.developer, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'rounds',
+        detail: e.payload.detail, history: e.payload.history };
+      n.doing = `Used all ${e.payload.counters.developerCap} Developer rounds.`;
+      act({ kind: 'system', text: e.payload.detail });
       break;
     case 'tests.passed':
       endTestRun('passed');

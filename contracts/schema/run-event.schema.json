@@ -109,6 +109,9 @@
         },
         {
           "$ref": "#/$defs/RunStoppedEvent"
+        },
+        {
+          "$ref": "#/$defs/RoundsExhaustedEvent"
         }
       ],
       "discriminator": {
@@ -150,7 +153,8 @@
         "security.findings",
         "review.verdict",
         "commit.created",
-        "run.stopped"
+        "run.stopped",
+        "rounds.exhausted"
       ]
     },
     "RunStartedEvent": {
@@ -1076,6 +1080,9 @@
           "type": "integer",
           "minimum": 1,
           "description": "1 for the first review; one more after each round of requested changes (at most 3 rounds)."
+        },
+        "counters": {
+          "$ref": "common.schema.json#/$defs/RunCounters"
         }
       }
     },
@@ -2237,6 +2244,61 @@
         },
         "note": {
           "type": "string"
+        }
+      }
+    },
+    "RoundsExhaustedPayload": {
+      "type": "object",
+      "required": [
+        "counters",
+        "history",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "counters": {
+          "$ref": "common.schema.json#/$defs/RunCounters"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/DeveloperRound"
+          }
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "RoundsExhaustedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "description": "The run used its Developer rounds (maxDeveloperRounds) and hands back to the person, with the full history.",
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "rounds.exhausted"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/RoundsExhaustedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
         }
       }
     }

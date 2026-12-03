@@ -421,6 +421,10 @@ public sealed record RunSettings
     [JsonPropertyName("costCap")]
     [JsonRequired]
     public required double CostCap { get; init; }
+    /// <summary>Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12.</summary>
+    [JsonPropertyName("maxDeveloperRounds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxDeveloperRounds { get; init; }
 }
 
 public sealed record StartRun : WorkerCommand
@@ -683,6 +687,48 @@ public sealed record EventOrigin
     public required int Attempt { get; init; }
 }
 
+/// <summary>The run's four loop counters and the overall cap (docs/security-review-devops.md).</summary>
+public sealed record RunCounters
+{
+    /// <summary>QA heal attempts.</summary>
+    [JsonPropertyName("heal")]
+    [JsonRequired]
+    public required int Heal { get; init; }
+    /// <summary>Security fix rounds.</summary>
+    [JsonPropertyName("security")]
+    [JsonRequired]
+    public required int Security { get; init; }
+    /// <summary>Review fix rounds.</summary>
+    [JsonPropertyName("review")]
+    [JsonRequired]
+    public required int Review { get; init; }
+    /// <summary>Rounds of changes asked for at Gate 2.</summary>
+    [JsonPropertyName("changes")]
+    [JsonRequired]
+    public required int Changes { get; init; }
+    /// <summary>All Developer rounds so far.</summary>
+    [JsonPropertyName("developer")]
+    [JsonRequired]
+    public required int Developer { get; init; }
+    [JsonPropertyName("developerCap")]
+    [JsonRequired]
+    public required int DeveloperCap { get; init; }
+}
+
+/// <summary>One Developer round, for the history.</summary>
+public sealed record DeveloperRound
+{
+    [JsonPropertyName("round")]
+    [JsonRequired]
+    public required int Round { get; init; }
+    [JsonPropertyName("kind")]
+    [JsonRequired]
+    public required DeveloperRoundKind Kind { get; init; }
+    [JsonPropertyName("summary")]
+    [JsonRequired]
+    public required string Summary { get; init; }
+}
+
 public sealed record Plan
 {
     /// <summary>What will be built, in a few plain sentences.</summary>
@@ -821,6 +867,7 @@ public sealed record ProjectFile
 [JsonDerivedType(typeof(ReviewVerdictEvent), "review.verdict")]
 [JsonDerivedType(typeof(CommitCreatedEvent), "commit.created")]
 [JsonDerivedType(typeof(RunStoppedEvent), "run.stopped")]
+[JsonDerivedType(typeof(RoundsExhaustedEvent), "rounds.exhausted")]
 public abstract record RunEvent;
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunEventType>))]
@@ -860,6 +907,7 @@ public enum RunEventType
     [JsonStringEnumMemberName("review.verdict")] ReviewVerdict,
     [JsonStringEnumMemberName("commit.created")] CommitCreated,
     [JsonStringEnumMemberName("run.stopped")] RunStopped,
+    [JsonStringEnumMemberName("rounds.exhausted")] RoundsExhausted,
 }
 
 public sealed record RunStartedEvent : RunEvent
@@ -1432,6 +1480,9 @@ public sealed record ReviewOpenedPayload
     [JsonPropertyName("round")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Round { get; init; }
+    [JsonPropertyName("counters")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunCounters? Counters { get; init; }
 }
 
 public sealed record RunPausedEvent : RunEvent
@@ -2149,6 +2200,39 @@ public sealed record AcceptanceResult
     public string? Note { get; init; }
 }
 
+public sealed record RoundsExhaustedPayload
+{
+    [JsonPropertyName("counters")]
+    [JsonRequired]
+    public required RunCounters Counters { get; init; }
+    [JsonPropertyName("history")]
+    [JsonRequired]
+    public required IReadOnlyList<DeveloperRound> History { get; init; }
+    [JsonPropertyName("detail")]
+    [JsonRequired]
+    public required string Detail { get; init; }
+}
+
+/// <summary>The run used its Developer rounds (maxDeveloperRounds) and hands back to the person, with the full history.</summary>
+public sealed record RoundsExhaustedEvent : RunEvent
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("at")]
+    [JsonRequired]
+    public required string At { get; init; }
+    [JsonPropertyName("payload")]
+    [JsonRequired]
+    public required RoundsExhaustedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
+}
+
 /// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunPhase>))]
 public enum RunPhase
@@ -2431,6 +2515,16 @@ public enum TestResultStatus
     [JsonStringEnumMemberName("pass")] Pass,
     [JsonStringEnumMemberName("fail")] Fail,
     [JsonStringEnumMemberName("pending")] Pending,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<DeveloperRoundKind>))]
+public enum DeveloperRoundKind
+{
+    [JsonStringEnumMemberName("plan")] Plan,
+    [JsonStringEnumMemberName("heal")] Heal,
+    [JsonStringEnumMemberName("security")] Security,
+    [JsonStringEnumMemberName("review")] Review,
+    [JsonStringEnumMemberName("changes")] Changes,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PlanPackageManager>))]

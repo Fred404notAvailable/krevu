@@ -71,6 +71,10 @@ class RunState(BaseModel):
     security_findings: list[dict[str, Any]] = Field(default_factory=list)
     security_rounds: int = 0
     security_facts: dict[str, Any] = Field(default_factory=dict)
+    #: Every Developer round (each wave of the plan, each fix of any kind), its history, and the cap.
+    dev_rounds: int = 0
+    dev_history: list[dict[str, Any]] = Field(default_factory=list)
+    max_dev_rounds: int = 12
     #: Review: the latest review (verdict, acceptance, comments) and the review rounds so far.
     review: dict[str, Any] | None = None
     review_rounds: int = 0

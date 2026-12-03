@@ -30,7 +30,7 @@ const EVENT_TYPES: Record<RunEventType, true> = {
   'review.opened': true, 'run.paused': true, 'run.resumed': true, 'user.edited': true, 'steer.received': true,
   'files.reverted': true, 'budget.reached': true, 'run.finished': true, 'run.failed': true, 'cost.updated': true,
   'skills.selected': true, 'tool.requested': true, 'tool.decided': true, 'tool.result': true, 'attachment.added': true,
-  'security.findings': true, 'review.verdict': true, 'commit.created': true, 'run.stopped': true,
+  'security.findings': true, 'review.verdict': true, 'commit.created': true, 'run.stopped': true, 'rounds.exhausted': true,
 };
 
 /** All event types, for docs and tests. */

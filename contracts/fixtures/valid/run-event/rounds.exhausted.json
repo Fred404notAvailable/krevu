@@ -1,0 +1,29 @@
+{
+  "contractVersion": 1,
+  "type": "rounds.exhausted",
+  "runId": "run_7f3a",
+  "at": "2026-12-04T10:00:00.000Z",
+  "payload": {
+    "counters": {
+      "heal": 5,
+      "security": 3,
+      "review": 0,
+      "changes": 0,
+      "developer": 12,
+      "developerCap": 12
+    },
+    "history": [
+      {
+        "round": 1,
+        "kind": "plan",
+        "summary": "Wave 1: db, auth"
+      },
+      {
+        "round": 2,
+        "kind": "heal",
+        "summary": "Heal attempt 1"
+      }
+    ],
+    "detail": "The run used its 12 Developer rounds without the tests passing. Stop it, or start again with a clearer prompt."
+  }
+}

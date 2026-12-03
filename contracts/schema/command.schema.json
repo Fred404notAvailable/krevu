@@ -70,6 +70,12 @@
           "type": "number",
           "minimum": 0,
           "description": "US dollars for this run."
+        },
+        "maxDeveloperRounds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 12,
+          "description": "Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12."
         }
       }
     },

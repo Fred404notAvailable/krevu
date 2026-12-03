@@ -159,6 +159,78 @@
           "minimum": 1
         }
       }
+    },
+    "RunCounters": {
+      "description": "The run's four loop counters and the overall cap (docs/security-review-devops.md).",
+      "type": "object",
+      "required": [
+        "heal",
+        "security",
+        "review",
+        "changes",
+        "developer",
+        "developerCap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "heal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "QA heal attempts."
+        },
+        "security": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Security fix rounds."
+        },
+        "review": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Review fix rounds."
+        },
+        "changes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rounds of changes asked for at Gate 2."
+        },
+        "developer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "All Developer rounds so far."
+        },
+        "developerCap": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DeveloperRound": {
+      "description": "One Developer round, for the history.",
+      "type": "object",
+      "required": [
+        "round",
+        "kind",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "enum": [
+            "plan",
+            "heal",
+            "security",
+            "review",
+            "changes"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
     }
   }
 }

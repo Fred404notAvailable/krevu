@@ -22,6 +22,13 @@ class RunSettings(BaseModel):
         ),
     ] = 5
     costCap: Annotated[float, Field(description='US dollars for this run.', ge=0.0)]
+    maxDeveloperRounds: Annotated[
+        int | None,
+        Field(
+            description='Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12.',
+            ge=1,
+        ),
+    ] = 12
 
 
 class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):

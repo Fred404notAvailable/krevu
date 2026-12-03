@@ -74,7 +74,8 @@ export type RunEvent =
   | SecurityFindingsEvent
   | ReviewVerdictEvent
   | CommitCreatedEvent
-  | RunStoppedEvent;
+  | RunStoppedEvent
+  | RoundsExhaustedEvent;
 /**
  * The contract version every message carries. Raise it when a message changes in a way old readers cannot handle.
  */
@@ -134,7 +135,8 @@ export type RunEventType =
   | 'security.findings'
   | 'review.verdict'
   | 'commit.created'
-  | 'run.stopped';
+  | 'run.stopped'
+  | 'rounds.exhausted';
 /**
  * Why a run could not start.
  */
@@ -655,6 +657,7 @@ export interface ReviewOpenedPayload {
    * 1 for the first review; one more after each round of requested changes (at most 3 rounds).
    */
   round?: number;
+  counters?: RunCounters;
 }
 /**
  * One file the run changed, against the project as it was when the run started.
@@ -679,6 +682,32 @@ export interface ReviewTests {
   total: number;
   failed: number;
   skipped?: number;
+}
+/**
+ * The run's four loop counters and the overall cap (docs/security-review-devops.md).
+ */
+export interface RunCounters {
+  /**
+   * QA heal attempts.
+   */
+  heal: number;
+  /**
+   * Security fix rounds.
+   */
+  security: number;
+  /**
+   * Review fix rounds.
+   */
+  review: number;
+  /**
+   * Rounds of changes asked for at Gate 2.
+   */
+  changes: number;
+  /**
+   * All Developer rounds so far.
+   */
+  developer: number;
+  developerCap: number;
 }
 export interface RunPausedEvent {
   contractVersion: ContractVersion;
@@ -1039,6 +1068,30 @@ export interface RunStoppedPayload {
   detail?: string;
 }
 /**
+ * The run used its Developer rounds (maxDeveloperRounds) and hands back to the person, with the full history.
+ */
+export interface RoundsExhaustedEvent {
+  contractVersion: ContractVersion;
+  type: 'rounds.exhausted';
+  runId: Id;
+  at: Timestamp;
+  payload: RoundsExhaustedPayload;
+  origin?: EventOrigin;
+}
+export interface RoundsExhaustedPayload {
+  counters: RunCounters;
+  history: DeveloperRound[];
+  detail: string;
+}
+/**
+ * One Developer round, for the history.
+ */
+export interface DeveloperRound {
+  round: number;
+  kind: 'plan' | 'heal' | 'security' | 'review' | 'changes';
+  summary: string;
+}
+/**
  * GET /api/runs/{id}/events?afterSeq=n: the stored events after n, oldest first.
  */
 export interface EventList {
@@ -1138,6 +1191,10 @@ export interface RunSettings {
    * US dollars for this run.
    */
   costCap: number;
+  /**
+   * Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12.
+   */
+  maxDeveloperRounds?: number;
 }
 export interface StartRun {
   contractVersion: ContractVersion;

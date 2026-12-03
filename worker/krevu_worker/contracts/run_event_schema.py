@@ -47,6 +47,7 @@ class RunEventType(
             'review.verdict',
             'commit.created',
             'run.stopped',
+            'rounds.exhausted',
         ]
     ]
 ):
@@ -85,6 +86,7 @@ class RunEventType(
         'review.verdict',
         'commit.created',
         'run.stopped',
+        'rounds.exhausted',
     ]
 
 
@@ -472,6 +474,27 @@ class AcceptanceResult(BaseModel):
     note: str | None = None
 
 
+class RoundsExhaustedPayload(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    counters: common_schema.RunCounters
+    history: list[common_schema.DeveloperRound]
+    detail: str
+
+
+class RoundsExhaustedEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['rounds.exhausted']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: RoundsExhaustedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
 class RunStartedEvent(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -665,6 +688,7 @@ class ReviewOpenedPayload(BaseModel):
             ge=1,
         ),
     ] = None
+    counters: common_schema.RunCounters | None = None
 
 
 class RunPausedEvent(BaseModel):
@@ -1021,6 +1045,7 @@ class RunEvent(
         | ReviewVerdictEvent
         | CommitCreatedEvent
         | RunStoppedEvent
+        | RoundsExhaustedEvent
     ]
 ):
     root: Annotated[
@@ -1057,7 +1082,8 @@ class RunEvent(
         | SecurityFindingsEvent
         | ReviewVerdictEvent
         | CommitCreatedEvent
-        | RunStoppedEvent,
+        | RunStoppedEvent
+        | RoundsExhaustedEvent,
         Field(
             description="Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
             discriminator='type',

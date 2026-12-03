@@ -130,6 +130,7 @@ public sealed partial class ChatService(KrevuDb db, TimeProvider time)
             "tests.failed" when Count("heal.attempt") == 0 => $"{p["failed"]?["name"]} failed. Healing.",
             "heal.exhausted" => $"Couldn't fix this in {p["attempts"]} attempts.",
             "heal.stopped" => "Healing stopped. Edit by hand, retry with a hint, or roll back.",
+            "rounds.exhausted" => S("detail"),
             "tests.passed" => Count("heal.attempt") is var a && a > 0 ? $"Tests pass after {a} heal attempt{(a > 1 ? "s" : "")}." : "Tests pass.",
             "review.opened" => "Changes ready for your review.",
             "run.finished" when p["stats"] is JsonObject st =>

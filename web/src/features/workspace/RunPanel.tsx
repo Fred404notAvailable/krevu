@@ -78,6 +78,22 @@ function StateCards({ cur }: { cur: Current }) {
     );
   }
 
+  if (v.status === 'handback' && v.handback?.reason === 'rounds') {
+    return (
+      <Card tone="fail" title={`Used all ${v.handback.attempts} Developer rounds.`} testId="rounds-card" important>
+        {v.handback.detail && <p className="m-0 mb-2 text-mute">{v.handback.detail}</p>}
+        <ol className="m-0 list-none p-0 text-[13px]" aria-label="Developer rounds">
+          {(v.handback.history ?? []).map((r) => (
+            <li key={r.round} className="flex gap-2"><span className="w-6 font-mono text-mute">{r.round}</span><span className="w-16 text-mute">{r.kind}</span><span>{r.summary}</span></li>
+          ))}
+        </ol>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => cur.runId && runs.rollBack(cur.runId)}>Roll back</Button>
+        </div>
+      </Card>
+    );
+  }
+
   if (v.status === 'handback' && v.handback) {
     const editedSince = v.userEdits.includes(v.handback.path);
     return (

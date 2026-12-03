@@ -293,6 +293,8 @@ class Harness:
         self.run_id = run_id
         self.cap = cap
         self.fails = fails
+        #: Extra start settings (maxHealAttempts, maxDeveloperRounds).
+        self.settings: dict = {}
         #: Set to simulate the worker process dying: its later events are lost.
         self.dead = False
         self.run = self.new_run()
@@ -323,7 +325,7 @@ class Harness:
         self._emit({"contractVersion": 1, "type": "run.started", "runId": self.run_id, "at": "2026-12-03T00:00:00.000Z",
                     "payload": {"chatId": "chat_1", "projectId": "prj_1", "prompt": prompt}})
         self.run.start({"contractVersion": 1, "type": "start_run", "runId": self.run_id, "prompt": prompt, "attachments": [],
-                        "project": {"projectId": "prj_1"}, "settings": {"costCap": self.cap}})
+                        "project": {"projectId": "prj_1"}, "settings": {"costCap": self.cap, **self.settings}})
 
     def types(self) -> list[str]:
         return [e["type"] for e in self.events]

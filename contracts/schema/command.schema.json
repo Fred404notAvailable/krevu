@@ -24,6 +24,12 @@
     },
     {
       "$ref": "#/$defs/RecoverRun"
+    },
+    {
+      "$ref": "#/$defs/StopHealing"
+    },
+    {
+      "$ref": "#/$defs/RetryWithHint"
     }
   ],
   "discriminator": {
@@ -257,6 +263,54 @@
         },
         "runId": {
           "$ref": "common.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "StopHealing": {
+      "type": "object",
+      "description": "Stop the heal loop: no more fix attempts. The run hands back to the person with the failing tests (heal.stopped).",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "stop_healing"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "RetryWithHint": {
+      "type": "object",
+      "description": "One more fix attempt with the person's hint, after a hand-back. The attempt count goes on; nothing else is reset.",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "hint"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "retry_with_hint"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "hint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
         }
       }
     }

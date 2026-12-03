@@ -17,7 +17,7 @@ import json
 
 import pytest
 
-from graph_harness import PROMPT, FakeTools, Harness, golden
+from graph_harness import PROMPT, FakeTools, Harness, failing_report, golden
 from krevu_worker.fake import script as S
 from krevu_worker.graph.runner import MAX_PLAN_ROUNDS
 from krevu_worker.model.config import RetryPolicy
@@ -42,12 +42,12 @@ def comparable(events: list[dict]) -> list[dict]:
 
 def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
     """Phase 4: the planning half (through the plan gate's approval, or the whole run when it never
-    gets there) and the rest from QA on. The Developer between them is real: test_developer.py checks it.
-    In the rest, the scripted heal's file contents and diffs are left out (they patch real code now),
-    and file lists are sorted (parallel tasks finish in either order)."""
+    gets there) and the rest from Security on (still scripted). The Developer, QA and the heal loop
+    between them are real: test_developer.py and test_qa_heal.py check them. In the rest, file lists
+    are sorted (parallel tasks finish in either order)."""
     cut = next((i + 1 for i, e in enumerate(events) if e["type"] == "gate.resolved" and e["payload"]["kind"] == "plan"
                 and e["payload"]["decision"] == "approved"), len(events))
-    qa = next((i for i, e in enumerate(events) if e["type"] == "agent.started" and e["payload"]["agent"] == "qa"), len(events))
+    qa = next((i for i, e in enumerate(events) if e["type"] == "agent.started" and e["payload"]["agent"] == "security"), len(events))
     rest = []
     for e in events[qa:]:
         p = dict(e["payload"])
@@ -116,7 +116,10 @@ def test_other_golden_runs(tmp_path, name, answers):
 
 
 def test_healing_exhausted_matches_the_golden_run(tmp_path):
-    h = Harness(tmp_path, fails="always")
+    # The tests fail every time (the real heal loop: test_qa_heal.py); the planning half matches the golden run,
+    # and the run hands back and stops as it does.
+    h = Harness(tmp_path)
+    h.tools.test_reports = [failing_report()]
     h.start()
     h.answer("approve")
     h.wait_type("heal.exhausted")
@@ -124,6 +127,7 @@ def test_healing_exhausted_matches_the_golden_run(tmp_path):
     h.run.stop()
     finish(h, "run.stopped")
     assert_matches_golden(h.events, "heal-exhausted")
+    assert h.types()[-2:] == ["heal.exhausted", "run.stopped"] == [e["type"] for e in golden("heal-exhausted")][-2:]
 
 
 # ---------------- 2. the Prompt Optimizer ----------------

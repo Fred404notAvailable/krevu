@@ -261,6 +261,14 @@ public sealed record TestModelKeyResult
     public required string Message { get; init; }
 }
 
+/// <summary>POST /api/runs/{id}/heal/retry: one more fix attempt with this hint, after the run handed back.</summary>
+public sealed record RetryWithHintRequest
+{
+    [JsonPropertyName("hint")]
+    [JsonRequired]
+    public required string Hint { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]
@@ -524,6 +532,31 @@ public sealed record RecoverRun : WorkerCommand
     public required string RunId { get; init; }
 }
 
+/// <summary>Stop the heal loop: no more fix attempts. The run hands back to the person with the failing tests (heal.stopped).</summary>
+public sealed record StopHealing : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+}
+
+/// <summary>One more fix attempt with the person's hint, after a hand-back. The attempt count goes on; nothing else is reset.</summary>
+public sealed record RetryWithHint : WorkerCommand
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("hint")]
+    [JsonRequired]
+    public required string Hint { get; init; }
+}
+
 /// <summary>What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(StartRun), "start_run")]
@@ -533,6 +566,8 @@ public sealed record RecoverRun : WorkerCommand
 [JsonDerivedType(typeof(ContinueRun), "continue_run")]
 [JsonDerivedType(typeof(RaiseCap), "raise_cap")]
 [JsonDerivedType(typeof(RecoverRun), "recover_run")]
+[JsonDerivedType(typeof(StopHealing), "stop_healing")]
+[JsonDerivedType(typeof(RetryWithHint), "retry_with_hint")]
 public abstract record WorkerCommand;
 
 /// <summary>A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.</summary>
@@ -1237,6 +1272,22 @@ public sealed record HealExhaustedPayload
     [JsonPropertyName("lastDiff")]
     [JsonRequired]
     public required string LastDiff { get; init; }
+    /// <summary>limit: every attempt was used. stuck: two attempts in a row gave the same failure and the same change, so the loop stopped early. Absent means limit.</summary>
+    [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HealExhaustedPayloadReason? Reason { get; init; }
+    /// <summary>What the person sees: why healing stopped.</summary>
+    [JsonPropertyName("detail")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Detail { get; init; }
+    /// <summary>The tests still failing.</summary>
+    [JsonPropertyName("failing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Failing { get; init; }
+    /// <summary>The end of the last test run's output.</summary>
+    [JsonPropertyName("log")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Log { get; init; }
 }
 
 public sealed record HealStoppedEvent : RunEvent
@@ -1263,6 +1314,14 @@ public sealed record HealStoppedPayload
     [JsonPropertyName("attempt")]
     [JsonRequired]
     public required int Attempt { get; init; }
+    /// <summary>The tests still failing.</summary>
+    [JsonPropertyName("failing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Failing { get; init; }
+    /// <summary>The end of the last test run's output.</summary>
+    [JsonPropertyName("log")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Log { get; init; }
 }
 
 public sealed record TestsPassedEvent : RunEvent
@@ -2221,6 +2280,13 @@ public enum FileChangedAgent
     [JsonStringEnumMemberName("review")] Review,
     [JsonStringEnumMemberName("devops")] Devops,
     [JsonStringEnumMemberName("user")] User,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<HealExhaustedPayloadReason>))]
+public enum HealExhaustedPayloadReason
+{
+    [JsonStringEnumMemberName("limit")] Limit,
+    [JsonStringEnumMemberName("stuck")] Stuck,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunPausedPayloadReason>))]

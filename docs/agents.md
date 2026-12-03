@@ -129,3 +129,31 @@ A coordinator and four sub-agents: `db`, `api_backend`, `frontend` and `test_eng
 - **Restarts.** The files every finished wave wrote are in the checkpoint. The first node that
   uses the sandbox in a new worker process writes them back (the sandbox is rebuilt from the
   project after an API restart; docs/sandbox.md).
+
+## QA (`agents/qa.py`) and the heal loop (Phase 4)
+
+QA is a node of its own. It runs the project's tests in the sandbox (`test.run`) and makes no
+model call: the API already reads the output into data (the tests by name, the first failure
+messages, the files they point at; docs/tool-policy.md). QA reports it as `tests.started`, the
+log's last lines, then `tests.passed` or `tests.failed`.
+
+- **Pass:** the run goes on to Security (scripted until Phase 5) and Gate 2.
+- **Fail:** a heal attempt. The Developer gets a fix task (`fix-<n>`) with the failures and the
+  log inside the data fence. It may change the plan's files and the files the failing tests
+  point at, nothing else (the gate enforces it). The owner of the first failing non-test file
+  fixes it, else the API developer. After the fix the quick check runs, then QA again. Each
+  attempt is a `heal.attempt` with its unified diff.
+- **The limit:** `maxHealAttempts` (5 by default). After the last failed attempt the run hands
+  back (`heal.exhausted`, reason `limit`) with the failing tests and the end of the log. It
+  never loops silently.
+- **A stuck loop:** when two attempts in a row end with the same failure and the same change,
+  the loop stops early (`heal.exhausted`, reason `stuck`) and says why.
+- **Stop healing** (`POST /api/runs/{id}/heal/stop`): the attempt in progress finishes, then the
+  run hands back (`heal.stopped`) instead of trying again.
+- **Retry with a hint** (`POST /api/runs/{id}/heal/retry`, after a hand-back): one more
+  attempt, numbered after the others, with the person's hint in the fix task's brief (fenced
+  like everything else). Nothing else is reset.
+- **Tests may not be weakened.** A fix may not delete or skip a test unless the plan says so.
+  QA compares every run with the first one: a test that disappeared, a skipped test, or a
+  deleted test file is flagged, and Gate 2 shows the list. A plan task that names the test
+  and says remove, delete, skip or drop makes it expected.

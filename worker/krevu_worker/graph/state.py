@@ -56,5 +56,14 @@ class RunState(BaseModel):
     files: dict[str, str | None] = Field(default_factory=dict)
     file_tasks: dict[str, str] = Field(default_factory=dict)
 
-    # The temporary scripted continuation (graph/continuation.py).
+    #: QA's last report (agents/qa.py QaReport.as_dict), and the test names of its first run.
+    qa: dict[str, Any] | None = None
+    first_tests: list[str] = Field(default_factory=list)
+    #: Tests removed or skipped since the first run (reported at Gate 2), with why each is flagged.
+    flagged_tests: list[str] = Field(default_factory=list)
+    #: Heal attempts so far, and each one's change and the failure after it (stuck-loop detection).
     heal_attempt: int = 0
+    heal_history: list[dict[str, Any]] = Field(default_factory=list)
+    #: The person's hint for the next attempt (Retry with a hint), and why the run handed back.
+    heal_hint: str | None = None
+    handback_reason: str | None = None

@@ -202,6 +202,21 @@ class HealExhaustedPayload(BaseModel):
     attempts: Annotated[int, Field(ge=1)]
     path: str
     lastDiff: str
+    reason: Annotated[
+        Literal['limit', 'stuck'] | None,
+        Field(
+            description='limit: every attempt was used. stuck: two attempts in a row gave the same failure and the same change, so the loop stopped early. Absent means limit.'
+        ),
+    ] = None
+    detail: Annotated[
+        str | None, Field(description='What the person sees: why healing stopped.')
+    ] = None
+    failing: Annotated[
+        list[str] | None, Field(description='The tests still failing.')
+    ] = None
+    log: Annotated[
+        str | None, Field(description="The end of the last test run's output.")
+    ] = None
 
 
 class HealStoppedPayload(BaseModel):
@@ -209,6 +224,12 @@ class HealStoppedPayload(BaseModel):
         extra='forbid',
     )
     attempt: Annotated[int, Field(ge=0)]
+    failing: Annotated[
+        list[str] | None, Field(description='The tests still failing.')
+    ] = None
+    log: Annotated[
+        str | None, Field(description="The end of the last test run's output.")
+    ] = None
 
 
 class TestsPassedPayload(BaseModel):

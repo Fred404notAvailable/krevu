@@ -18,6 +18,7 @@ const FIXTURES = fileURLToPath(new URL('../../../contracts/fixtures', import.met
 // Exhaustive by type: adding or removing a union member without updating these is a compile error.
 const COMMAND_TYPES: Record<WorkerCommand['type'], true> = {
   start_run: true, resume_run: true, stop_run: true, pause_run: true, continue_run: true, raise_cap: true, recover_run: true,
+  stop_healing: true, retry_with_hint: true,
 };
 const TOOL_TYPES: Record<ToolMessage['type'], true> = { tool_request: true, tool_result: true, tool_error: true, tool_needs_approval: true };
 const AGENTS: Record<AgentId, true> = { prompt_optimizer: true, architect: true, developer: true, security: true, qa: true, review: true, devops: true };

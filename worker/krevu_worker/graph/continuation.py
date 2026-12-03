@@ -1,10 +1,10 @@
-"""TEMPORARY: the scripted rest of a run after the Developer: QA with scripted healing,
-Security, Review and DevOps.
+"""TEMPORARY: the scripted Security, Review and DevOps. Only these three remain scripted
+in Phase 4; Phase 5 replaces them.
 
-The Developer is real (agents/developer.py, Phase 4 Step 3). After it, the run still plays the
-fake worker's script (fake/run.py) from the test run on, so a whole run completes end to end.
-Phase 4 replaces QA and healing next (Step 4); Security, Review and DevOps stay scripted until
-Phase 5.
+The Developer, QA and the heal loop are real (agents/developer.py, agents/qa.py and the heal
+node in graph/runner.py). After QA passes, the run plays the fake worker's script (fake/run.py)
+for Security's check, Review's verdict and gate, and DevOps' commit, so a whole run completes
+end to end.
 
 The script's events go through the graph's emitter; its fixed costs through the run's
 cost tracker (so the cap still stops it); its waits through the run's stop and pause
@@ -18,10 +18,6 @@ from typing import Any, Callable
 from ..cost import CostTracker
 from ..fake import script as S
 from ..fake.run import FakeRun
-
-
-class HandBack(Exception):
-    """Healing ran out: the run waits for the person (Stop, in Phase 3)."""
 
 
 class ScriptedContinuation(FakeRun):
@@ -53,16 +49,17 @@ class ScriptedContinuation(FakeRun):
         self.cost = self.tracker.cost
 
     def wait_for(self, gate_id: str) -> dict:
-        if gate_id == "(hand-back)":
-            raise HandBack()
         raise RuntimeError("the continuation does not wait for gates itself")
 
     # ---------------- the parts the graph runs as nodes ----------------
 
-    def testing_only(self) -> None:
-        """QA (with scripted healing) and Security, after the real Developer. Raises HandBack when healing runs out."""
+    def security(self) -> None:
+        """Security's scripted check, after the real QA passed."""
         self.wait(400)
-        self.testing()
+        self.started_("security", "Checking the change")
+        self.progress("security", f"Checked {len(self.files)} changed files for secrets, injection and auth gaps", "security.scan")
+        self.emit("security.findings", {"findings": []})
+        self.finished_("security", "No security issues found.")
 
     def open_review(self) -> tuple[str, dict]:
         """Review's verdict and the review gate. Returns (gateId, gate.opened payload)."""

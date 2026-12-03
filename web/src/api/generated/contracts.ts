@@ -98,7 +98,8 @@ export type Id1 = string;
 /**
  * What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).
  */
-export type WorkerCommand = StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun;
+export type WorkerCommand =
+  StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun | StopHealing | RetryWithHint;
 export type RunEventType =
   | 'run.started'
   | 'plan.proposed'
@@ -549,6 +550,22 @@ export interface HealExhaustedPayload {
   attempts: number;
   path: string;
   lastDiff: string;
+  /**
+   * limit: every attempt was used. stuck: two attempts in a row gave the same failure and the same change, so the loop stopped early. Absent means limit.
+   */
+  reason?: 'limit' | 'stuck';
+  /**
+   * What the person sees: why healing stopped.
+   */
+  detail?: string;
+  /**
+   * The tests still failing.
+   */
+  failing?: string[];
+  /**
+   * The end of the last test run's output.
+   */
+  log?: string;
 }
 export interface HealStoppedEvent {
   contractVersion: ContractVersion;
@@ -560,6 +577,14 @@ export interface HealStoppedEvent {
 }
 export interface HealStoppedPayload {
   attempt: number;
+  /**
+   * The tests still failing.
+   */
+  failing?: string[];
+  /**
+   * The end of the last test run's output.
+   */
+  log?: string;
 }
 export interface TestsPassedEvent {
   contractVersion: ContractVersion;
@@ -940,6 +965,12 @@ export interface TestModelKeyResult {
   called: boolean;
   message: string;
 }
+/**
+ * POST /api/runs/{id}/heal/retry: one more fix attempt with this hint, after the run handed back.
+ */
+export interface RetryWithHintRequest {
+  hint: string;
+}
 export interface ChatMessage {
   id: Id;
   role: ChatRole;
@@ -1055,6 +1086,23 @@ export interface RecoverRun {
   contractVersion: ContractVersion;
   type: 'recover_run';
   runId: Id;
+}
+/**
+ * Stop the heal loop: no more fix attempts. The run hands back to the person with the failing tests (heal.stopped).
+ */
+export interface StopHealing {
+  contractVersion: ContractVersion;
+  type: 'stop_healing';
+  runId: Id;
+}
+/**
+ * One more fix attempt with the person's hint, after a hand-back. The attempt count goes on; nothing else is reset.
+ */
+export interface RetryWithHint {
+  contractVersion: ContractVersion;
+  type: 'retry_with_hint';
+  runId: Id;
+  hint: string;
 }
 /**
  * That a key is stored for a provider. The key itself is never sent back.

@@ -125,6 +125,8 @@ public static class RunState
                 var agent = S("agent");
                 if (agent is "prompt_optimizer" or "architect") run.Phase = "planning";
                 else if (agent == "developer" && run.Phase is "planning" or "plan-gate" or "write-gate") run.Phase = "building";
+                // Retry with a hint: the Developer's fix after a hand-back.
+                else if (agent == "developer" && run.Phase == "handback") run.Phase = "healing";
                 break;
             case "gate.opened":
                 var kind = S("kind") ?? "plan";

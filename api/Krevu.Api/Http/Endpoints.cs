@@ -114,6 +114,13 @@ public static class Endpoints
             var body = await Wire.ReadAsync<RaiseCapRequest>(req);
             return body.Problem ?? await runs.RaiseCapAsync(id, body.Value!.By, ct);
         });
+        // The heal loop: stop it (the run hands back), or one more attempt with a hint after a hand-back.
+        app.MapPost("/api/runs/{id}/heal/stop", (string id, RunService runs, CancellationToken ct) => runs.StopHealingAsync(id, ct));
+        app.MapPost("/api/runs/{id}/heal/retry", async (string id, HttpRequest req, RunService runs, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<RetryWithHintRequest>(req);
+            return body.Problem ?? await runs.RetryWithHintAsync(id, body.Value!.Hint, ct);
+        });
 
         // --- settings and secrets ---
         app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(await s.GetAsync(ct)));

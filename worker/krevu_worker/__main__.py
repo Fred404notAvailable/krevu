@@ -79,7 +79,7 @@ class Worker:
                     return True
                 run = self._graph_run(run_id)
                 self.runs[run_id] = run
-            elif kind in ("resume_run", "raise_cap", "stop_run") and run is None and self.engine == "graph":
+            elif kind in ("resume_run", "raise_cap", "stop_run", "stop_healing", "retry_with_hint") and run is None and self.engine == "graph":
                 # After a worker restart the API recovers waiting runs first; a command can still come first.
                 run = self._graph_run(run_id)
                 if run.state() is None:
@@ -104,6 +104,10 @@ class Worker:
             run.continue_()
         elif kind == "raise_cap":
             run.raise_cap(float(cmd["costCap"]))
+        elif kind == "stop_healing":
+            run.stop_healing()
+        elif kind == "retry_with_hint":
+            return run.retry_with_hint(cmd["hint"])
         return True
 
 

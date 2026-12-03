@@ -99,6 +99,16 @@ public sealed class GraphRunTests : IDisposable
             string.Join(" | ", events.Where(e => (string?)e["payload"]?["agent"] == "developer").Select(e => Type(e) + ": " + (e["payload"]!["message"] ?? e["payload"]!["text"] ?? e["payload"]!["path"] ?? e["payload"]!["step"]))));
         var subagents = events.Where(e => Type(e) == "agent.started" && (string?)e["payload"]!["subagent"] is not null).Select(e => (string)e["payload"]!["subagent"]!).ToHashSet();
         Assert.Equal(new HashSet<string> { "db", "api_backend", "test_engineer" }, subagents);
+        // QA ran the real tests in Docker: users.delete failed once, one heal attempt fixed it, then 5 of 5 passed.
+        var failed = events.Single(e => Type(e) == "tests.failed")["payload"]!;
+        Assert.Equal("users.delete", (string)failed["failed"]!["name"]!);
+        Assert.Contains("expected 404", (string)failed["failed"]!["message"]!);
+        var heal = events.Single(e => Type(e) == "heal.attempt")["payload"]!;
+        Assert.Equal((1, "src/users.ts"), ((int)heal["attempt"]!, (string)heal["path"]!));
+        Assert.Contains("+    if (!findUser(id)) {", (string)heal["diff"]!);
+        var passed = events.Single(e => Type(e) == "tests.passed")["payload"]!["results"]!.AsArray();
+        Assert.Equal(5, passed.Count);
+        Assert.All(passed, r => Assert.Equal("pass", (string)r!["status"]!));
         var diff = await f.Service<Krevu.Api.Sandbox.SandboxService>().DiffAsync(runId);
         Assert.Equal(["src/auth.ts", "src/db.ts", "src/server.ts", "src/users.ts", "tests/users.test.ts"], diff.Select(d => d.Path));
         Assert.Equal(before, SandboxFixture.Hash(project.Folder));     // nothing reached the project folder

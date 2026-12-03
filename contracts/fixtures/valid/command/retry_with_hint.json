@@ -1,0 +1,6 @@
+{
+  "contractVersion": 1,
+  "type": "retry_with_hint",
+  "runId": "run_7f3a",
+  "hint": "The 404 belongs in users.ts, before the 403 check."
+}

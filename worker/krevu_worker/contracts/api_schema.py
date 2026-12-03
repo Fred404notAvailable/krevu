@@ -122,6 +122,13 @@ class TestModelKeyResult(BaseModel):
     message: str
 
 
+class RetryWithHintRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    hint: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
 class ProjectList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

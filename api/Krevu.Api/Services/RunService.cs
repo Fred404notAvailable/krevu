@@ -174,6 +174,23 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         return Results.Accepted();
     }
 
+    /// <summary>POST /api/runs/{id}/heal/stop: no more fix attempts; the run hands back after the attempt in progress.</summary>
+    public async Task<IResult> StopHealingAsync(string runId, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        if (run.Phase is not ("testing" or "healing")) return Wire.Error(409, ApiErrorError.Conflict, "The run is not healing.");
+        return await SendAsync("stop_healing", runId, null, ct) ? Results.Accepted() : Unreachable();
+    }
+
+    /// <summary>POST /api/runs/{id}/heal/retry: after a hand-back, one more fix attempt with the person's hint.</summary>
+    public async Task<IResult> RetryWithHintAsync(string runId, string hint, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
+        if (run.Phase != "handback") return Wire.Error(409, ApiErrorError.Conflict, "Retry with a hint works after the run hands back.");
+        if (string.IsNullOrWhiteSpace(hint)) return Wire.Error(400, ApiErrorError.InvalidBody, "Write a hint first.");
+        return await SendAsync("retry_with_hint", runId, new JsonObject { ["hint"] = hint.Trim() }, ct) ? Results.Accepted() : Unreachable();
+    }
+
     private async Task<bool> SendAsync(string type, string runId, JsonObject? extra, CancellationToken ct)
     {
         var body = new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = type, ["runId"] = runId };

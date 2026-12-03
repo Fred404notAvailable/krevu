@@ -89,6 +89,8 @@ class TaskResult:
     summary: str
     #: path -> content after the task (None: deleted), for every file the task wrote.
     files: dict[str, str | None] = field(default_factory=dict)
+    #: path -> content before the task first touched it (None: the task created it).
+    before: dict[str, str | None] = field(default_factory=dict)
     check_ok: bool = True
     check_output: str = ""
 
@@ -216,6 +218,7 @@ def run_call(ctx: AgentContext, sub: str, tid: str, name: str, raw_args: str, re
             ctx.emit("agent.progress", {"agent": AGENT, "subagent": sub, "message": f"Refused: {tool} {path} ({answer.message})", "tool": tool})
             return as_data(tool, f"refused ({answer.code}): {answer.message}", ctx.nonce), None
         after = None if tool == "fs.delete" else _read(ctx, sub, path)
+        result.before.setdefault(path, before)
         result.files[path] = after
         if after is not None:
             ctx.emit("file.changed", {"path": path, "before": before, "after": after, "agent": AGENT, "subagent": sub})

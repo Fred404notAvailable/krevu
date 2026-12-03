@@ -7,135 +7,420 @@
     "ApiError": {
       "description": "Every 4xx and 5xx answer.",
       "type": "object",
-      "required": ["error", "message"],
+      "required": [
+        "error",
+        "message"
+      ],
       "additionalProperties": false,
       "properties": {
-        "error": { "enum": ["invalid_body", "not_found", "conflict", "unauthorized", "forbidden", "internal"] },
-        "message": { "type": "string", "description": "What went wrong, in plain words." },
-        "details": { "type": "array", "items": { "type": "string" }, "description": "For invalid_body: each problem, with its path in the body." }
+        "error": {
+          "enum": [
+            "invalid_body",
+            "not_found",
+            "conflict",
+            "unauthorized",
+            "forbidden",
+            "internal"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "What went wrong, in plain words."
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For invalid_body: each problem, with its path in the body."
+        }
       }
     },
     "HealthReport": {
       "type": "object",
-      "required": ["status", "api", "database", "worker", "version"],
+      "required": [
+        "status",
+        "api",
+        "database",
+        "worker",
+        "version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["ok", "degraded"] },
-        "api": { "const": "ok" },
-        "database": { "enum": ["ok", "error"] },
-        "worker": { "enum": ["running", "starting", "restarting", "stopped", "error"] },
-        "version": { "type": "string" }
+        "status": {
+          "enum": [
+            "ok",
+            "degraded"
+          ]
+        },
+        "api": {
+          "const": "ok"
+        },
+        "database": {
+          "enum": [
+            "ok",
+            "error"
+          ]
+        },
+        "worker": {
+          "enum": [
+            "running",
+            "starting",
+            "restarting",
+            "stopped",
+            "error"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
       }
     },
-
     "ProjectList": {
-      "type": "object", "required": ["projects"], "additionalProperties": false,
-      "properties": { "projects": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/Project" } } }
+      "type": "object",
+      "required": [
+        "projects"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "project.schema.json#/$defs/Project"
+          }
+        }
+      }
     },
     "OpenProjectRequest": {
       "description": "Open a folder as a project. POST /api/projects/demo opens the demo project and takes no body.",
-      "type": "object", "required": ["folder"], "additionalProperties": false,
-      "properties": { "folder": { "type": "string", "minLength": 1 } }
+      "type": "object",
+      "required": [
+        "folder"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "folder": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "ProjectFileList": {
-      "type": "object", "required": ["files"], "additionalProperties": false,
-      "properties": { "files": { "type": "array", "items": { "$ref": "project.schema.json#/$defs/ProjectFile" } } }
+      "type": "object",
+      "required": [
+        "files"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "project.schema.json#/$defs/ProjectFile"
+          }
+        }
+      }
     },
-
     "ChatList": {
-      "type": "object", "required": ["chats"], "additionalProperties": false,
-      "properties": { "chats": { "type": "array", "items": { "$ref": "chat.schema.json#/$defs/ChatSummary" } } }
+      "type": "object",
+      "required": [
+        "chats"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "chat.schema.json#/$defs/ChatSummary"
+          }
+        }
+      }
     },
     "CreateChatRequest": {
-      "type": "object", "required": ["projectId", "prompt"], "additionalProperties": false,
-      "properties": { "projectId": { "$ref": "common.schema.json#/$defs/Id" }, "prompt": { "type": "string", "minLength": 1 } }
+      "type": "object",
+      "required": [
+        "projectId",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "ChatPatch": {
       "description": "PATCH /api/chats/{id}: only the fields to change. removed: true hides the chat from every list (it can be restored with removed: false).",
-      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
       "properties": {
-        "title": { "type": "string", "minLength": 1, "pattern": "\\S" },
-        "pinned": { "type": "boolean" },
-        "archived": { "type": "boolean" },
-        "removed": { "type": "boolean" }
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "removed": {
+          "type": "boolean"
+        }
       }
     },
     "AppendMessageRequest": {
-      "type": "object", "required": ["role", "text"], "additionalProperties": false,
-      "properties": { "role": { "$ref": "chat.schema.json#/$defs/ChatRole" }, "text": { "type": "string" } }
+      "type": "object",
+      "required": [
+        "role",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "$ref": "chat.schema.json#/$defs/ChatRole"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
     },
-
     "StartRunRequest": {
-      "type": "object", "required": ["chatId", "prompt"], "additionalProperties": false,
-      "properties": { "chatId": { "$ref": "common.schema.json#/$defs/Id" }, "prompt": { "type": "string", "minLength": 1 } }
+      "type": "object",
+      "required": [
+        "chatId",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "RaiseCapRequest": {
       "description": "POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.",
-      "type": "object", "required": ["by"], "additionalProperties": false,
-      "properties": { "by": { "type": "number", "exclusiveMinimum": 0 } }
+      "type": "object",
+      "required": [
+        "by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
     },
     "RunList": {
-      "type": "object", "required": ["runs"], "additionalProperties": false,
-      "properties": { "runs": { "type": "array", "items": { "$ref": "run-summary.schema.json#/$defs/RunSummary" } } }
+      "type": "object",
+      "required": [
+        "runs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "run-summary.schema.json#/$defs/RunSummary"
+          }
+        }
+      }
     },
     "ResolveGateRequest": {
       "description": "Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why.",
-      "type": "object", "required": ["decision"], "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "decision"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "decision": { "$ref": "command.schema.json#/$defs/GateDecision" },
-        "editedPlan": { "$ref": "plan.schema.json#/$defs/Plan" },
-        "comment": { "type": "string" }
+        "decision": {
+          "$ref": "command.schema.json#/$defs/GateDecision"
+        },
+        "editedPlan": {
+          "$ref": "plan.schema.json#/$defs/Plan"
+        },
+        "comment": {
+          "type": "string"
+        }
       }
     },
-
     "SequencedEvent": {
       "description": "A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.",
-      "type": "object", "required": ["seq", "event"], "additionalProperties": false,
-      "properties": { "seq": { "type": "integer", "minimum": 1 }, "event": { "$ref": "run-event.schema.json#/$defs/RunEvent" } }
+      "type": "object",
+      "required": [
+        "seq",
+        "event"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event": {
+          "$ref": "run-event.schema.json#/$defs/RunEvent"
+        }
+      }
     },
     "EventList": {
       "description": "GET /api/runs/{id}/events?afterSeq=n: the stored events after n, oldest first.",
-      "type": "object", "required": ["events"], "additionalProperties": false,
-      "properties": { "events": { "type": "array", "items": { "$ref": "#/$defs/SequencedEvent" } } }
+      "type": "object",
+      "required": [
+        "events"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SequencedEvent"
+          }
+        }
+      }
     },
     "EventAck": {
       "description": "The API's answer to POST /internal/events: the seq it gave the event.",
-      "type": "object", "required": ["seq"], "additionalProperties": false,
-      "properties": { "seq": { "type": "integer", "minimum": 1 } }
-    },
-
-    "AgentModelsPatch": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "seq"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "prompt_optimizer": { "type": "string" }, "architect": { "type": "string" }, "developer": { "type": "string" },
-        "security": { "type": "string" }, "qa": { "type": "string" }, "review": { "type": "string" }, "devops": { "type": "string" }
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "AgentModelsPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt_optimizer": {
+          "type": "string"
+        },
+        "architect": {
+          "type": "string"
+        },
+        "developer": {
+          "type": "string"
+        },
+        "security": {
+          "type": "string"
+        },
+        "qa": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "devops": {
+          "type": "string"
+        }
       }
     },
     "SettingsPatch": {
       "description": "PATCH /api/settings: only the fields to change. Model keys are not changed here.",
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "setupComplete": { "type": "boolean" },
-        "projectId": { "type": ["string", "null"] },
-        "costCap": { "type": "number", "minimum": 0 },
-        "models": { "$ref": "#/$defs/AgentModelsPatch" },
-        "approvals": { "$ref": "settings.schema.json#/$defs/Approvals" }
+        "setupComplete": {
+          "type": "boolean"
+        },
+        "projectId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "costCap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "models": {
+          "$ref": "#/$defs/AgentModelsPatch"
+        },
+        "approvals": {
+          "$ref": "settings.schema.json#/$defs/Approvals"
+        }
       }
     },
     "StoreModelKeyRequest": {
       "description": "PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.",
-      "type": "object", "required": ["provider", "key"], "additionalProperties": false,
-      "properties": { "provider": { "type": "string", "minLength": 1 }, "key": { "type": "string", "minLength": 1 } }
+      "type": "object",
+      "required": [
+        "provider",
+        "key"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "TestModelKeyRequest": {
       "description": "POST /api/secrets/model-key/test: test the key typed in (key), or the stored one when key is left out. With the scripted model nothing is called.",
-      "type": "object", "additionalProperties": false,
-      "properties": { "key": { "type": "string", "minLength": 1 } }
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "TestModelKeyResult": {
       "description": "called: whether a real call to the model was made (one tiny call). The message never contains the key.",
-      "type": "object", "required": ["ok", "called", "message"], "additionalProperties": false,
-      "properties": { "ok": { "type": "boolean" }, "called": { "type": "boolean" }, "message": { "type": "string" } }
+      "type": "object",
+      "required": [
+        "ok",
+        "called",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "called": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "RetryWithHintRequest": {
+      "description": "POST /api/runs/{id}/heal/retry: one more fix attempt with this hint, after the run handed back.",
+      "type": "object",
+      "required": [
+        "hint"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      }
     }
   }
 }

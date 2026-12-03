@@ -105,6 +105,25 @@ class RecoverRun(BaseModel):
     runId: common_schema.Id
 
 
+class StopHealing(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['stop_healing']
+    runId: common_schema.Id
+
+
+class RetryWithHint(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['retry_with_hint']
+    runId: common_schema.Id
+    hint: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
 class ResumeRun(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -125,11 +144,27 @@ class ResumeRun(BaseModel):
 
 class WorkerCommand(
     RootModel[
-        StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun
+        StartRun
+        | ResumeRun
+        | StopRun
+        | PauseRun
+        | ContinueRun
+        | RaiseCap
+        | RecoverRun
+        | StopHealing
+        | RetryWithHint
     ]
 ):
     root: Annotated[
-        StartRun | ResumeRun | StopRun | PauseRun | ContinueRun | RaiseCap | RecoverRun,
+        StartRun
+        | ResumeRun
+        | StopRun
+        | PauseRun
+        | ContinueRun
+        | RaiseCap
+        | RecoverRun
+        | StopHealing
+        | RetryWithHint,
         Field(
             description='What the API tells the worker, as HTTP POST /commands on the worker (docs/architecture.md).',
             discriminator='type',

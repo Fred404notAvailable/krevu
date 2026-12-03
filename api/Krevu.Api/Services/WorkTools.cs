@@ -15,7 +15,8 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
     /// <summary>The approved plan (the last one proposed), whether Gate 1 was approved, and the files the last failed test run named.</summary>
     public static async Task<RunWork> LoadAsync(KrevuDb db, string runId, string projectFolder, CancellationToken ct)
     {
-        var approved = await db.Gates.AsNoTracking().AnyAsync(g => g.RunId == runId && g.Kind == "plan" && (g.Decision == "approve" || g.Decision == "edit"), ct);
+        // Approved means the worker resolved Gate 1 (gate.resolved "approved"): an edited plan it refused never gets there.
+        var approved = await db.Gates.AsNoTracking().AnyAsync(g => g.RunId == runId && g.Kind == "plan" && g.Decision == "approved", ct);
         var planJson = await db.Events.AsNoTracking().Where(e => e.RunId == runId && e.Type == "plan.proposed").OrderByDescending(e => e.Seq).Select(e => e.Json).FirstOrDefaultAsync(ct);
         Plan? plan = null;
         if (planJson is not null && JsonNode.Parse(planJson)?["payload"]?["plan"] is JsonObject p) plan = KrevuJson.Read<Plan>(p.ToJsonString());

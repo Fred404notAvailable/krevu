@@ -198,7 +198,7 @@ read **`config/model.json`**:
 | `timeoutSeconds` | The limit for one call. A call that runs over is cancelled and counts as a timeout. |
 | `testTimeoutSeconds` | The limit for the "Test key" call. |
 | `retry` | 429 and 5xx answers, and timeouts, are retried. There are at most `maxAttempts` attempts in all. The wait is `baseDelaySeconds × 2^n`, capped at `maxDelaySeconds`, plus jitter, or the server's `Retry-After`. Other 4xx answers are not retried. |
-| `agents.<agent>` | `thinking` (only the Architect thinks), `reasoningEffort`, and `maxTokens`. `maxTokens` is sent as `max_tokens` on every call and is kept modest on purpose: the cost check before each call assumes all of it is used. |
+| `agents.<agent>` | `thinking` (only the Architect thinks; the Developer has it off), `reasoningEffort`, and `maxTokens` (the Developer 4,000: a sub-agent writes one file per call). `maxTokens` is sent as `max_tokens` on every call and is kept modest on purpose: the cost check before each call assumes all of it is used. |
 | `prices`, `peakHoursUtc` | USD per `perTokens` tokens (cache hit, cache miss, output) at peak and off-peak, and when peak applies. Chinese public holidays are not known, so peak rates are charged then, which can only overestimate. |
 | `reasoningTokensInCompletion` | `true`: `reasoning_tokens` are part of `completion_tokens` and are not added again. Unconfirmed (see above). Set it to `false` to bill them on top. |
 

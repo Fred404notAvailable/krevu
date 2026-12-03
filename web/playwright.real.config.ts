@@ -5,8 +5,9 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * The key end-to-end tests against the real backend: the C# API (which starts the
- * Python worker: the LangGraph engine, the real Prompt Optimizer and Architect on the
- * scripted model) and the web app built with VITE_API=real. A fresh data folder and a
+ * Python worker: the LangGraph engine, the real agents on the scripted model, the
+ * Developer and QA in the Docker sandbox) and the web app built with VITE_API=real.
+ * Needs Docker: without it every test skips (KREVU_E2E_DOCKER=0). A fresh data folder and a
  * small fixed vault (worker/tests/make_vault.py) per run; nothing is written to
  * %LOCALAPPDATA%\Krevu and the real vault is not read.
  *
@@ -19,6 +20,15 @@ const VAULT = path.join(process.env.KREVU_E2E_DATA, 'vault');
 if (!process.env.KREVU_E2E_VAULT_READY) {
   execFileSync(path.resolve('../worker/.venv/Scripts/python.exe'), [path.resolve('../worker/tests/make_vault.py'), VAULT]);
   process.env.KREVU_E2E_VAULT_READY = '1';
+}
+// The graph engine's Developer and QA run in Docker (docs/sandbox.md): without it every test here skips, and says so.
+if (process.env.KREVU_E2E_DOCKER === undefined) {
+  try {
+    execFileSync('docker', ['version', '--format', '{{.Server.Version}}'], { stdio: 'ignore', timeout: 20_000 });
+    process.env.KREVU_E2E_DOCKER = '1';
+  } catch {
+    process.env.KREVU_E2E_DOCKER = '0';
+  }
 }
 
 export default defineConfig({

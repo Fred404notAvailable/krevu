@@ -51,7 +51,7 @@ public sealed class ProjectService(KrevuDb db, KrevuOptions options, PathGuard g
         return (ToContract(row), null);
     }
 
-    /// <summary>The demo project: a small Express service in the data folder, the same files as the mock's.</summary>
+    /// <summary>The demo project, in the data folder (contracts/demo-project.json).</summary>
     public async Task<Project> AddDemoAsync(CancellationToken ct = default)
     {
         var folder = Path.Combine(options.DataDir, "projects", DemoName);
@@ -100,39 +100,12 @@ public sealed class ProjectService(KrevuDb db, KrevuOptions options, PathGuard g
         return files.OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
     }
 
-    private const string ServerBefore = """
-        import express from 'express';
-
-        const app = express();
-        app.use(express.json());
-
-        app.get('/health', (_req, res) => res.json({ ok: true }));
-
-        app.listen(3000, () => console.log('Listening on :3000'));
-
-        """;
-
-    /// <summary>web/src/api/mock/script.ts DEMO_FILES.</summary>
-    public static readonly (string Path, string Content)[] DemoFiles =
-    [
-        ("package.json", """
-            {
-              "name": "krevu-demo",
-              "private": true,
-              "type": "module",
-              "scripts": {
-                "dev": "tsx watch src/server.ts",
-                "test": "vitest run"
-              },
-              "dependencies": {
-                "express": "^5.1.0",
-                "jsonwebtoken": "^9.0.2",
-                "pg": "^8.13.0"
-              }
-            }
-
-            """),
-        ("README.md", "# krevu-demo\n\nA small Express service used to try Krevu.\n\n```\nnpm run dev\n```\n"),
-        ("src/server.ts", ServerBefore),
-    ];
+    /// <summary>
+    /// The demo project's files: contracts/demo-project.json, the one copy the worker's scripted
+    /// run (fake/demo.py) reads too. A small Node 24 service with no dependencies, so it builds and
+    /// tests in the sandbox offline.
+    /// </summary>
+    public IReadOnlyList<(string Path, string Content)> DemoFiles =>
+        System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(options.RepoRoot, "contracts", "demo-project.json")))!
+            .AsObject().Select(kv => (kv.Key, (string)kv.Value!)).ToList();
 }

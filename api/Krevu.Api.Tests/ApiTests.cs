@@ -80,7 +80,8 @@ public class ApiTests
         var demo = await TestApi.Read<Project>(await c.PostAsync("/api/projects/demo", null));
         Assert.Equal("krevu-demo", demo.Name);
         var demoFiles = await TestApi.Read<ProjectFileList>(await c.GetAsync($"/api/projects/{demo.Id}/files"));
-        Assert.Equal(["README.md", "package.json", "src/server.ts"], demoFiles.Files.Select(x => x.Path).Order(StringComparer.Ordinal));
+        // contracts/demo-project.json: a Node 24 service with no dependencies (Phase 4).
+        Assert.Equal(["README.md", "package.json", "scripts/check.mjs", "src/server.ts"], demoFiles.Files.Select(x => x.Path).Order(StringComparer.Ordinal));
 
         var list = await TestApi.Read<ProjectList>(await c.GetAsync("/api/projects"));
         Assert.Equal(2, list.Projects.Count);

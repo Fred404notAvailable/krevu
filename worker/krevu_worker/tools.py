@@ -15,8 +15,10 @@ from typing import Any, Callable
 
 from . import contract_io
 
-#: The read-only tools of Phase 3. The API refuses every other tool.
+#: The read-only tools. They read the sandbox's copy once the run has one (docs/tool-policy.md).
 READ_ONLY = ("fs.list", "fs.read", "vault.search_skills", "vault.read_skill")
+#: The write and run tools of Phase 4: the sandbox only, after Gate 1, writes for the calling task's files only.
+WORK = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run")
 
 
 @dataclass
@@ -34,9 +36,11 @@ class ToolGate:
         self.run_id = run_id
         self.on_request = on_request
 
-    def call(self, agent: str, tool: str, arguments: dict[str, Any]) -> ToolAnswer:
+    def call(self, agent: str, tool: str, arguments: dict[str, Any], subagent: str | None = None) -> ToolAnswer:
         request = {"contractVersion": 1, "type": "tool_request", "requestId": f"req_{secrets.token_hex(6)}",
                    "runId": self.run_id, "agent": agent, "tool": tool, "arguments": arguments}
+        if subagent is not None:
+            request["subagent"] = subagent
         contract_io.read("tool", request)
         if self.on_request:
             self.on_request(agent, tool, arguments)
@@ -46,19 +50,20 @@ class ToolGate:
             return ToolAnswer(True, answer["result"])
         if answer["type"] == "tool_error":
             return ToolAnswer(False, code=answer["code"], message=answer["message"])
-        # Read-only tools never need approval; anything else is not used in Phase 3.
-        return ToolAnswer(False, code="denied", message="The tool needs approval, which Phase 3 agents do not ask for.")
+        # No Krevu tool asks for approval: the gate allows or denies.
+        return ToolAnswer(False, code="denied", message="The tool needs approval, which Krevu's agents do not ask for.")
 
-    def fs_list(self, agent: str, path: str = ".") -> ToolAnswer:
-        return self.call(agent, "fs.list", {"path": path})
+    def fs_list(self, agent: str, path: str = ".", subagent: str | None = None) -> ToolAnswer:
+        return self.call(agent, "fs.list", {"path": path}, subagent)
 
-    def fs_read(self, agent: str, path: str, start_line: int | None = None, end_line: int | None = None) -> ToolAnswer:
+    def fs_read(self, agent: str, path: str, start_line: int | None = None, end_line: int | None = None,
+                subagent: str | None = None) -> ToolAnswer:
         args: dict[str, Any] = {"path": path}
         if start_line is not None:
             args["startLine"] = start_line
         if end_line is not None:
             args["endLine"] = end_line
-        return self.call(agent, "fs.read", args)
+        return self.call(agent, "fs.read", args, subagent)
 
     def search_skills(self, agent: str, query: str) -> ToolAnswer:
         return self.call(agent, "vault.search_skills", {"query": query})

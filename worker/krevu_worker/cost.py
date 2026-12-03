@@ -15,6 +15,7 @@ the run's checkpointed state and the ledger (see graph/runner.py).
 from __future__ import annotations
 
 import logging
+import threading
 
 import datetime as dt
 from typing import Callable
@@ -46,6 +47,9 @@ class CostTracker:
         self.cost = float(cost)
         self.tokens = int(tokens)
         self.now = now
+        #: The worst case of calls in flight (parallel sub-agents): a new call must fit beside them.
+        self.reserved = 0.0
+        self._lock = threading.RLock()
 
     # ---------------- before and after a call ----------------
 
@@ -53,28 +57,40 @@ class CostTracker:
         return self.config.worst_case(count_tokens(messages), max_tokens, self.now())
 
     def precheck(self, messages: list[Message], max_tokens: int) -> float:
-        """Raises CapReached (after emitting budget.reached) when the call could cross the cap."""
+        """Raises CapReached (after emitting budget.reached) when the call could cross the cap, counting
+        the worst case of calls already in flight. Otherwise reserves this call's worst case and returns
+        it; record() or release() gives it back."""
         needed = self.worst_case(messages, max_tokens)
-        if self.cost + needed > self.cap:
-            self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
-            raise CapReached(self.cost, self.cap, needed)
+        with self._lock:
+            if self.cost + self.reserved + needed > self.cap:
+                self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
+                raise CapReached(self.cost, self.cap, needed)
+            self.reserved += needed
         return needed
 
-    def record(self, usage: Usage) -> float:
+    def release(self, reserved: float) -> None:
+        """A call that failed gives its reservation back."""
+        with self._lock:
+            self.reserved = max(0.0, self.reserved - reserved)
+
+    def record(self, usage: Usage, reserved: float = 0.0) -> float:
         """Add a finished call's real cost and emit cost.updated. Returns the call's cost."""
         spent = self.config.cost(usage, self.now())
-        self.cost += spent
-        self.tokens += usage.input_tokens + usage.output_tokens
-        self._updated()
+        with self._lock:
+            self.reserved = max(0.0, self.reserved - reserved)
+            self.cost += spent
+            self.tokens += usage.input_tokens + usage.output_tokens
+            self._updated()
         return spent
 
     # ---------------- scripted steps (the temporary continuation) ----------------
 
     def add(self, usd: float, tokens: int) -> None:
         """A scripted step's fixed cost. Reaching the cap stops the run, as in the fake worker."""
-        self.cost += usd
-        self.tokens += tokens
-        self._updated()
+        with self._lock:
+            self.cost += usd
+            self.tokens += tokens
+            self._updated()
         if self.cost >= self.cap:
             self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
             raise CapReached(self.cost, self.cap)
@@ -92,12 +108,16 @@ def call_model(client, tracker: CostTracker, config: ModelConfig, agent: str, st
     """One model call for an agent: its max_tokens and thinking setting from config/model.json,
     the cost check first, the cost record after. `before` runs right before the call (stop and pause checks)."""
     a = config.agent(agent)
-    tracker.precheck(messages, a.max_tokens)
-    if before:
-        before()
-    completion = client.complete(messages, tools, response_format, max_tokens=a.max_tokens, thinking=a.thinking,
-                                 reasoning_effort=a.reasoning_effort if a.thinking else None, agent=agent, step=step)
-    tracker.record(completion.usage)
+    reserved = tracker.precheck(messages, a.max_tokens) or 0.0
+    try:
+        if before:
+            before()
+        completion = client.complete(messages, tools, response_format, max_tokens=a.max_tokens, thinking=a.thinking,
+                                     reasoning_effort=a.reasoning_effort if a.thinking else None, agent=agent, step=step)
+    except BaseException:
+        tracker.release(reserved)
+        raise
+    tracker.record(completion.usage, reserved)
     _log_estimate(agent, step, messages, completion.usage)
     return completion
 

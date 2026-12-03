@@ -48,6 +48,13 @@ class RunState(BaseModel):
     #: Why the run failed or stopped, when it did.
     reason: str | None = None
 
+    #: The Developer's progress: plan tasks finished, and how many waves have run.
+    done_tasks: list[str] = Field(default_factory=list)
+    waves: int = 0
+    #: Every file the crew wrote in the sandbox: path -> content (None: deleted), and the task that wrote it.
+    #: After a restart the sandbox is rebuilt from the project and these (docs/sandbox.md, "Restarts").
+    files: dict[str, str | None] = Field(default_factory=dict)
+    file_tasks: dict[str, str] = Field(default_factory=dict)
+
     # The temporary scripted continuation (graph/continuation.py).
-    files: dict[str, str] = Field(default_factory=dict)
     heal_attempt: int = 0

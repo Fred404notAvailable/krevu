@@ -30,18 +30,21 @@ class ApiClient:
         self._token = token
         self.timeout = timeout
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, timeout: float | None = None) -> dict:
         req = urllib.request.Request(
             self.base + path, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._token}"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as res:
+        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as res:
             return json.loads(res.read().decode("utf-8"))
 
     def post_event(self, event: dict) -> int:
         return self._post("/internal/events", event)["seq"]
 
+    #: A tool call may build a sandbox image, install packages or run the tests: up to 25 minutes.
+    TOOL_TIMEOUT = 1500.0
+
     def post_tool(self, request: dict) -> dict:
-        return self._post("/internal/tool", request)
+        return self._post("/internal/tool", request, self.TOOL_TIMEOUT)
 
 
 class CommandServer(ThreadingHTTPServer):

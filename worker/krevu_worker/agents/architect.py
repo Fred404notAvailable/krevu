@@ -52,12 +52,12 @@ def system_prompt(nonce: str) -> str:
 
 # ---------------- the project summary ----------------
 
-def project_summary(ctx: AgentContext) -> tuple[str, set[str]]:
-    """Fenced text about the project, and the top-level names seen."""
+def project_summary(ctx: AgentContext, agent: str = AGENT) -> tuple[str, set[str]]:
+    """Fenced text about the project, and the top-level names seen (read as `agent`)."""
     ctx.check()
-    listing = ctx.tools.fs_list(AGENT, ".")
+    listing = ctx.tools.fs_list(agent, ".")
     if not listing.ok:
-        ctx.log(f"fs.list was refused: {listing.message}", AGENT, "stderr")
+        ctx.log(f"fs.list was refused: {listing.message}", agent, "stderr")
         return "(The project folder could not be listed.)", set()
     entries = listing.result.get("entries", [])
     names = {e["name"] for e in entries}
@@ -67,26 +67,26 @@ def project_summary(ctx: AgentContext) -> tuple[str, set[str]]:
     read: list[str] = []
     for name in wanted[:MAX_PROJECT_FILES]:
         ctx.check()
-        r = ctx.tools.fs_read(AGENT, name, 1, PROJECT_FILE_LINES)
+        r = ctx.tools.fs_read(agent, name, 1, PROJECT_FILE_LINES)
         if r.ok:
             read.append(name)
             parts.append(as_data(f"fs.read {name}", str(r.result.get("text", "")), ctx.nonce))
         else:
-            ctx.log(f"fs.read {name} was refused: {r.message}", AGENT, "stderr")
+            ctx.log(f"fs.read {name} was refused: {r.message}", agent, "stderr")
     if read:
-        ctx.progress(AGENT, f"Read {', '.join(read)}", "fs.read")
+        ctx.progress(agent, f"Read {', '.join(read)}", "fs.read")
     return "\n".join(parts), names
 
 
-def skill_texts(ctx: AgentContext, skills: list[dict]) -> str:
-    """The selected skills' text, together trimmed to SKILL_TOKEN_BUDGET (about 3 characters a token)."""
+def skill_texts(ctx: AgentContext, skills: list[dict], agent: str = AGENT, budget: int = SKILL_TOKEN_BUDGET) -> str:
+    """The selected skills' text, together trimmed to `budget` tokens (about 3 characters a token)."""
     if not skills:
         return "(No skills were selected.)"
-    per = SKILL_TOKEN_BUDGET * 3 // len(skills)
+    per = budget * 3 // len(skills)
     out = []
     for s in skills:
         ctx.check()
-        r = ctx.tools.read_skill(AGENT, s["name"])
+        r = ctx.tools.read_skill(agent, s["name"])
         if r.ok:
             text = str(r.result.get("text", ""))
             cut = text[:per] + ("\n[... trimmed]" if len(text) > per else "")

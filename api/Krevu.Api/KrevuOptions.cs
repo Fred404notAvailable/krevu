@@ -26,6 +26,10 @@ public sealed class KrevuOptions
 
     public required WorkerOptions Worker { get; init; }
 
+    /// <summary>The worker's engine: "graph" (the default) or "fake" (the Phase 2 script). Krevu:Worker:Env:KREVU_WORKER_ENGINE, else KREVU_WORKER_ENGINE.</summary>
+    public string WorkerEngine => (Worker.Env.TryGetValue("KREVU_WORKER_ENGINE", out var e) ? e
+        : Environment.GetEnvironmentVariable("KREVU_WORKER_ENGINE") ?? "graph").Trim().ToLowerInvariant() is { Length: > 0 } v ? v : "graph";
+
     /// <summary>"scripted" (the default: no key, no calls) or "deepseek". Config Krevu:Model:Mode, else KREVU_MODEL.</summary>
     public required string ModelMode { get; init; }
 

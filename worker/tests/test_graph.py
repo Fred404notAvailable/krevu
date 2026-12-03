@@ -40,11 +40,35 @@ def comparable(events: list[dict]) -> list[dict]:
     return out
 
 
+def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Phase 4: the planning half (through the plan gate's approval, or the whole run when it never
+    gets there) and the rest from QA on. The Developer between them is real: test_developer.py checks it.
+    In the rest, the scripted heal's file contents and diffs are left out (they patch real code now),
+    and file lists are sorted (parallel tasks finish in either order)."""
+    cut = next((i + 1 for i, e in enumerate(events) if e["type"] == "gate.resolved" and e["payload"]["kind"] == "plan"
+                and e["payload"]["decision"] == "approved"), len(events))
+    qa = next((i for i, e in enumerate(events) if e["type"] == "agent.started" and e["payload"]["agent"] == "qa"), len(events))
+    rest = []
+    for e in events[qa:]:
+        p = dict(e["payload"])
+        if e["type"] == "file.changed" or (e["type"] == "agent.progress" and p.get("agent") == "developer"):
+            continue
+        if e["type"] == "heal.attempt":
+            p.pop("diff", None)
+        if e["type"] == "heal.exhausted":
+            p.pop("lastDiff", None)
+        if e["type"] in ("review.opened", "commit.created"):
+            p["files"] = sorted(p["files"])
+        rest.append({**e, "payload": p})
+    return events[:cut], rest
+
+
 def assert_matches_golden(events, name):
-    got, want = comparable(events), comparable(golden(name))
-    for i, (g, w) in enumerate(zip(got, want)):
-        assert g == w, f"event {i} differs"
-    assert len(got) == len(want), [e["type"] for e in got[len(want):]] or [e["type"] for e in want[len(got):]]
+    for got_half, want_half in zip(halves(events), halves(golden(name))):
+        got, want = comparable(got_half), comparable(want_half)
+        for i, (g, w) in enumerate(zip(got, want)):
+            assert g == w, f"event {i} differs"
+        assert len(got) == len(want), [e["type"] for e in got[len(want):]] or [e["type"] for e in want[len(got):]]
 
 
 def finish(h: Harness, last: str = "run.finished") -> None:

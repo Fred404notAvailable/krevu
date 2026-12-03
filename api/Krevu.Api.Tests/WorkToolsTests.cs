@@ -305,7 +305,7 @@ public sealed class WorkToolsTests
                 RunId = run.RunId!, Seq = 900, Type = "plan.proposed", At = "2026-12-03T00:00:00.000Z",
                 Json = new JsonObject { ["contractVersion"] = 1, ["type"] = "plan.proposed", ["runId"] = run.RunId, ["at"] = "2026-12-03T00:00:00.000Z", ["payload"] = payload }.ToJsonString(),
             });
-            db.Gates.Add(new GateRow { Id = "gate_plan" + Guid.NewGuid().ToString("N")[..6], RunId = run.RunId!, Kind = "plan", OpenedAt = "2026-12-03T00:00:00.000Z", ResolvedAt = "2026-12-03T00:00:01.000Z", Decision = "approve" });
+            db.Gates.Add(new GateRow { Id = "gate_plan" + Guid.NewGuid().ToString("N")[..6], RunId = run.RunId!, Kind = "plan", OpenedAt = "2026-12-03T00:00:00.000Z", ResolvedAt = "2026-12-03T00:00:01.000Z", Decision = "approved" });
             await db.SaveChangesAsync();
         }
         return new Run(f, TestApi.Worker(f, token), run.RunId!, workspace);

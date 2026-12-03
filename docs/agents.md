@@ -1,9 +1,9 @@
-# The agents (Phase 3)
+# The agents (Phases 3 and 4)
 
-Two agents are real in Phase 3: the Prompt Optimizer and the Architect. They
-run as LangGraph nodes (docs/architecture.md, "The worker's graph") and talk to
+The Prompt Optimizer and the Architect are real since Phase 3, the Developer since
+Phase 4. They run as LangGraph nodes (docs/architecture.md, "The worker's graph") and talk to
 the model through `ModelClient` (docs/model.md). Every call goes through the
-cost check first. After Gate 1 the run is still scripted until Phase 4.
+cost check first. Security, Review and DevOps stay scripted until Phase 5.
 
 Rules both agents follow:
 
@@ -97,3 +97,35 @@ interrupt that survives restarts.
   (`rejected`): "You rejected the plan 3 times; the run stops after 3 plans."
 - A second answer to the same gate is refused, in the API (`409`) and in the
   worker.
+
+## The Developer (`agents/developer.py`, Phase 4)
+
+A coordinator and four sub-agents: `db`, `api_backend`, `frontend` and `test_engineer`.
+
+- **Waves.** The coordinator reads the approved Plan. The `develop` node runs one wave each
+  time: every task whose `dependsOn` are all done. The tasks of a wave run in parallel, one
+  thread each. The run is checkpointed after every wave, so a restart repeats at most one.
+- **The plan rule again.** Before a wave writes anything, the coordinator checks that no two of
+  its tasks list the same file. A plan that breaks it stops the run (`run.failed`,
+  `agent-failed`) with the tasks and the file named; nothing is written.
+- **What a sub-agent gets.** Its task (title, description, acceptance), the files it may write,
+  a short project summary (the top-level listing and the project files, read once for the
+  run), and the selected skills trimmed to 1,500 tokens. Everything read reaches the model
+  inside the data fence.
+- **Its tools.** Function tools: `fs_list`, `fs_read`, `fs_write`, `fs_patch`, `fs_delete` and
+  `finish`. Each is a tool request to the API's gate with the task's `taskId` and the
+  sub-agent; the gate writes only the task's `filesAllowed`, in the sandbox
+  (docs/tool-policy.md). A refused write comes back to the model with the reason and the files
+  it may write. At most 10 model calls per round.
+- **The quick check.** After each task the API runs the project's build or typecheck
+  (`check.run`) in the sandbox. An error goes back to that sub-agent, inside the fence, for up
+  to 2 more rounds. If it still fails, the task ends anyway and QA sees it.
+- **Events.** `agent.started`, `agent.progress` and `agent.finished` carry the sub-agent;
+  every write is a `file.changed` (before and after) with the agent and sub-agent, so the
+  screens show which file is being written.
+- **The model.** Thinking off, `maxTokens` 4,000 (config/model.json). The cost check runs
+  before every call; calls in flight reserve their worst case, so parallel sub-agents cannot
+  cross the cap together.
+- **Restarts.** The files every finished wave wrote are in the checkpoint. The first node that
+  uses the sandbox in a new worker process writes them back (the sandbox is rebuilt from the
+  project after an API restart; docs/sandbox.md).

@@ -11,7 +11,8 @@ and the last one repeats (so one bad answer means "bad forever"). An answer is:
 and may carry "usage": {"input": n, "cached": n, "output": n, "reasoning": n}.
 Without it, usage is estimated from the text (count_tokens).
 
-DEFAULT_SCRIPT plays the mock's story: the two skills and the users-API plan.
+DEFAULT_SCRIPT plays the mock's story: the two skills, the users-API plan, and the
+Developer's code for it in the demo project (fake/demo.py), with one heal attempt.
 KREVU_MODEL_SCRIPT=<file.json> merges a script file over it (a worker started by
 the API in a test).
 """
@@ -24,6 +25,7 @@ import os
 import threading
 from typing import Any
 
+from ..fake import demo
 from ..fake import script as S
 from .base import Completion, Message, ModelTimeout, RateLimited, ServerError, ToolCall, Usage, count_tokens
 
@@ -31,6 +33,7 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     "prompt_optimizer/select": [{"json": {"skills": S.SKILLS}}],
     "architect/plan": [{"json": S.PLAN}],
     "architect/revise": [{"json": S.PLAN}],
+    **demo.DEVELOPER_SCRIPT,
 }
 
 REFUSAL = "I can't help with that request."

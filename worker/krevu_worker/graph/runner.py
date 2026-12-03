@@ -1,11 +1,13 @@
 """One run as a LangGraph graph (docs/architecture.md, "The worker's graph").
 
-    prompt_optimizer -> architect -> open_gate1 -> gate1 --approve/edit--> develop -> open_review -> review_gate -> commit
-                            ^                        |                        |
-                            +------- reject ---------+                        +--> handback (healing ran out; waits for Stop)
+    prompt_optimizer -> architect -> open_gate1 -> gate1 --approve/edit--> develop (one wave per run, loops) -> test
+                            ^                        |                                                                 |
+                            +------- reject ---------+          handback (healing ran out; waits for Stop) <--+--> open_review -> review_gate -> commit
 
-- prompt_optimizer and architect are real agents (agents/); develop, open_review,
-  review_gate and commit are the TEMPORARY scripted continuation (continuation.py).
+- prompt_optimizer, architect and develop are real agents (agents/). develop runs the
+  approved plan in waves of parallel sub-agents, in the run's Docker sandbox through the
+  API's tool gate. test, open_review, review_gate and commit are the TEMPORARY scripted
+  continuation (continuation.py): QA and healing, Security, Review and DevOps.
 - gate1, review_gate and handback are real pauses (LangGraph interrupt): the
   checkpoint is saved and the thread ends. resume_run continues from it, after a
   worker or API restart too.
@@ -32,6 +34,7 @@ from langgraph.types import Command, interrupt
 
 from .. import contract_io
 from ..agents import architect as architect_agent
+from ..agents import developer as developer_agent
 from ..agents import prompt_optimizer as optimizer_agent
 from ..agents.context import AgentContext, AgentFailed
 from ..cost import CapReached, CostTracker
@@ -124,6 +127,10 @@ class GraphRun:
         self.started_monotonic = time.monotonic()
         #: The node running now: every event it emits carries it as `origin` (see EventOrigin in the contracts).
         self._origin: dict[str, Any] | None = None
+        #: The sandbox was rebuilt from the saved files in this process (after a restart, once).
+        self._replayed = False
+        #: The project summary and the skills' text, read once for every sub-agent's brief.
+        self._brief_cache: tuple[str, str] | None = None
         self.graph = self._build().compile(checkpointer=checkpoints.saver)
 
     # ---------------- events ----------------
@@ -181,8 +188,28 @@ class GraphRun:
 
     def _continuation(self, s: RunState) -> ScriptedContinuation:
         self.tracker.cap = s.cost_cap
-        return ScriptedContinuation(self.run_id, s.prompt, s.cost_cap, s.max_heal, s.files, s.heal_attempt, self.emit,
+        files = {p: c for p, c in s.files.items() if c is not None}
+        return ScriptedContinuation(self.run_id, s.prompt, s.cost_cap, s.max_heal, files, s.heal_attempt, self.emit,
                                     self.tracker, self.check, self.speed, self._stop.is_set, fails=self.fails)
+
+    def _replay(self, ctx: AgentContext, s: RunState) -> None:
+        """Once per worker process, before the sandbox is used: write back every file saved with the
+        completed nodes. After an API restart the sandbox is new (copied from the project) and this
+        rebuilds the run's work; when it survived, writing the same content changes nothing."""
+        if self._replayed:
+            return
+        self._replayed = True
+        if not s.files:
+            return
+        tasks = {t["id"]: t for t in (s.plan or {}).get("tasks", [])}
+        for path, content in s.files.items():
+            tid = s.file_tasks.get(path, "")
+            sub = tasks[tid]["subagent"] if tid in tasks else None
+            if content is None:
+                self.tools.call("developer", "fs.delete", {"path": path, "taskId": tid}, sub)
+            else:
+                self.tools.call("developer", "fs.write", {"path": path, "content": content, "taskId": tid}, sub)
+        ctx.emit("log.line", {"agent": "developer", "stream": "system", "text": f"Sandbox ready with the run's {len(s.files)} saved files."})
 
     def _build(self) -> StateGraph:
         g = StateGraph(RunState)
@@ -257,13 +284,50 @@ class GraphRun:
             return "architect" if s.revise_comment is not None else "develop"
 
         def develop(s: RunState) -> dict:
+            """One wave of the plan per run of this node: checkpointed after each wave."""
+            self.check()
+            ctx = self._ctx(s)
+            plan = s.plan or {"tasks": []}
+            self._replay(ctx, s)
+            wave = developer_agent.ready_tasks(plan, set(s.done_tasks))
+            if not wave:
+                return {**self._spent()}
+            problems = developer_agent.shared_files(wave)
+            if problems:
+                message = ("The plan cannot run: " + "; ".join(problems) +
+                           ". Tasks that run at the same time may not share a file; nothing was written.")
+                self.emit("run.failed", {"reason": "agent-failed", "message": message})
+                return {"status": "failed", "reason": message, **self._spent()}
+            ids = ", ".join(t["id"] for t in wave)
+            ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}" + (" in parallel" if len(wave) > 1 else "")})
+            if self._brief_cache is None:
+                summary, _ = architect_agent.project_summary(ctx, agent="developer")
+                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+                self._brief_cache = (summary, skills)
+            summary, skills = self._brief_cache
+            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary))
+            files, owners = dict(s.files), dict(s.file_tasks)
+            for r in results:
+                for path, content in r.files.items():
+                    files[path] = content
+                    owners[path] = r.task_id
+            return {"done_tasks": [*s.done_tasks, *(t["id"] for t in wave)], "files": files, "file_tasks": owners,
+                    "waves": s.waves + 1, **self._spent()}
+
+        def after_develop(s: RunState) -> str:
+            if s.status == "failed":
+                return END
+            return "develop" if developer_agent.ready_tasks(s.plan or {"tasks": []}, set(s.done_tasks)) else "test"
+
+        def test(s: RunState) -> dict:
+            """TEMPORARY: QA, scripted healing and Security (continuation.py) until Step 4."""
             self.check()
             c = self._continuation(s)
             try:
-                c.develop()
+                c.testing_only()
             except HandBack:
-                return {"files": c.files, "heal_attempt": c.heal_attempt, "status": "handback", **self._spent()}
-            return {"files": c.files, "heal_attempt": c.heal_attempt, **self._spent()}
+                return {"heal_attempt": c.heal_attempt, "status": "handback", **self._spent()}
+            return {"heal_attempt": c.heal_attempt, **self._spent()}
 
         def handback(s: RunState) -> dict:
             interrupt({"handback": True})     # waits for Stop: Edit by hand, Retry and Roll back come in Phase 4
@@ -290,7 +354,7 @@ class GraphRun:
             return {"gate_id": None, "gate_kind": None, "status": "done", **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
-                         ("gate1", gate1), ("develop", develop), ("handback", handback), ("open_review", open_review),
+                         ("gate1", gate1), ("develop", develop), ("test", test), ("handback", handback), ("open_review", open_review),
                          ("review_gate", review_gate), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
@@ -298,7 +362,8 @@ class GraphRun:
         g.add_edge("architect", "open_gate1")
         g.add_edge("open_gate1", "gate1")
         g.add_conditional_edges("gate1", after_gate1, ["architect", "develop", "open_gate1", END])
-        g.add_conditional_edges("develop", lambda s: "handback" if s.status == "handback" else "open_review", ["handback", "open_review"])
+        g.add_conditional_edges("develop", after_develop, ["develop", "test", END])
+        g.add_conditional_edges("test", lambda s: "handback" if s.status == "handback" else "open_review", ["handback", "open_review"])
         g.add_edge("handback", END)
         g.add_edge("open_review", "review_gate")
         g.add_conditional_edges("review_gate", lambda s: END if s.status == "failed" else "commit", ["commit", END])

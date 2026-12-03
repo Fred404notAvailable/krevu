@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
-    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log)
+    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -28,6 +28,8 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
         if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
         if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
+        // The graph engine's Developer and QA work in Docker (docs/sandbox.md); the Phase 2 script does not.
+        if (options.WorkerEngine == "graph" && !worker.AlwaysReady && !await sandbox.AvailableAsync(ct)) return (Blocked(StartBlock.Docker), null);
         // The real model needs a stored key; the scripted model needs none.
         if (options.ModelMode == "deepseek" && await settings.ModelKeyForAsync(options.Model.Provider, ct) is null)
             return (Blocked(StartBlock.NoKey), null);

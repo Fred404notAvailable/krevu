@@ -1,9 +1,10 @@
-"""TEMPORARY (until Phase 4): the scripted rest of a run, Developer to DevOps.
+"""TEMPORARY: the scripted rest of a run after the Developer: QA with scripted healing,
+Security, Review and DevOps.
 
-After Gate 1 the run still plays the fake worker's script (fake/run.py), so a whole run
-completes end to end. Phase 4 replaces this module with real Developer, QA, Security,
-Review and DevOps nodes. Healing here is scripted too: "Stop healing" and "Retry with a
-hint" stay stubs until then.
+The Developer is real (agents/developer.py, Phase 4 Step 3). After it, the run still plays the
+fake worker's script (fake/run.py) from the test run on, so a whole run completes end to end.
+Phase 4 replaces QA and healing next (Step 4); Security, Review and DevOps stay scripted until
+Phase 5.
 
 The script's events go through the graph's emitter; its fixed costs through the run's
 cost tracker (so the cap still stops it); its waits through the run's stop and pause
@@ -58,10 +59,9 @@ class ScriptedContinuation(FakeRun):
 
     # ---------------- the parts the graph runs as nodes ----------------
 
-    def develop(self) -> None:
-        """Developer, QA (with scripted healing) and Security. Raises HandBack when healing runs out."""
+    def testing_only(self) -> None:
+        """QA (with scripted healing) and Security, after the real Developer. Raises HandBack when healing runs out."""
         self.wait(400)
-        self.building()
         self.testing()
 
     def open_review(self) -> tuple[str, dict]:

@@ -1,11 +1,14 @@
 /**
- * The key end-to-end tests again, against the real API and the Python fake worker
+ * The key end-to-end tests again, against the real API and the Python worker's graph engine
  * (playwright.real.config.ts). The tests share one API, so each one starts its own chat.
  */
 import type { Page } from '@playwright/test';
 import { approvePlan, expect, gate, signedIn, startExample, test } from '../e2e/helpers';
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should the crew build?' });
+
+// Runs on the graph engine need the Docker sandbox (playwright.real.config.ts checks for it).
+test.skip(process.env.KREVU_E2E_DOCKER !== '1', 'Docker is not running: the real-API tests need the sandbox.');
 
 /** Signed in, and setup done once for the shared API. */
 async function ready(page: Page) {

@@ -11,8 +11,9 @@ namespace Krevu.Api.Tests;
 /// Step 9: whole runs through the real API and the worker's LangGraph engine with the scripted
 /// model: the real Prompt Optimizer and Architect read the project and the vault through the
 /// tool gate, Gate 1 waits, and a run waiting at Gate 1 is approved after the worker or the API
-/// starts again.
+/// starts again. Phase 4: the Developer writes in the Docker sandbox, so these need Docker.
 /// </summary>
+[Trait("Category", "Docker")]
 public sealed class GraphRunTests : IDisposable
 {
     private readonly VaultFixture _vault = new();
@@ -59,7 +60,7 @@ public sealed class GraphRunTests : IDisposable
         Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
     }
 
-    [Fact]
+    [DockerFact]
     public async Task AWholeRunGoesThroughTheRealOptimizerAndArchitect()
     {
         using var f = Graph();
@@ -85,15 +86,36 @@ public sealed class GraphRunTests : IDisposable
             Assert.All(audit, a => Assert.Contains(a.Tool, new[] { "fs.list", "fs.read", "vault.search_skills", "vault.read_skill" }));
         }
 
+        var project = await TestApi.Read<Project>(await c.GetAsync($"/api/projects/{(await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).ProjectId}"));
+        var before = SandboxFixture.Hash(project.Folder);
         await Answer(c, runId, gate1);
         var review = await WaitFor(f, c, runId, "gate.opened", 2);
         Assert.Equal("review", (string)review["payload"]!["kind"]!);
+
+        // The Developer's four sub-agents wrote the plan's files in the sandbox, each through the gate.
+        events = await Events(c, runId);
+        var changed = events.Where(e => Type(e) == "file.changed").Select(e => (string)e["payload"]!["path"]!).ToHashSet();
+        Assert.True(new HashSet<string> { "src/db.ts", "src/auth.ts", "src/users.ts", "src/server.ts", "tests/users.test.ts" }.IsSubsetOf(changed),
+            string.Join(" | ", events.Where(e => (string?)e["payload"]?["agent"] == "developer").Select(e => Type(e) + ": " + (e["payload"]!["message"] ?? e["payload"]!["text"] ?? e["payload"]!["path"] ?? e["payload"]!["step"]))));
+        var subagents = events.Where(e => Type(e) == "agent.started" && (string?)e["payload"]!["subagent"] is not null).Select(e => (string)e["payload"]!["subagent"]!).ToHashSet();
+        Assert.Equal(new HashSet<string> { "db", "api_backend", "test_engineer" }, subagents);
+        var diff = await f.Service<Krevu.Api.Sandbox.SandboxService>().DiffAsync(runId);
+        Assert.Equal(["src/auth.ts", "src/db.ts", "src/server.ts", "src/users.ts", "tests/users.test.ts"], diff.Select(d => d.Path));
+        Assert.Equal(before, SandboxFixture.Hash(project.Folder));     // nothing reached the project folder
+        using (var scope = f.Services.CreateScope())
+        {
+            var writes = await scope.ServiceProvider.GetRequiredService<KrevuDb>().ToolAudit.Where(a => a.RunId == runId && a.Tool == "fs.write").ToListAsync();
+            Assert.All(writes, a => Assert.Equal("allowed", a.Decision));
+            Assert.Contains(writes, a => a.Subagent == "db" && a.ArgumentsJson.Contains("src/db.ts"));
+        }
+
         await Answer(c, runId, review);
         await WaitFor(f, c, runId, "run.finished");
         Assert.Equal(RunPhase.Done, (await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).Phase);
+        await Wait.Until(async () => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "the sandbox to be removed", f);
     }
 
-    [Fact]
+    [DockerFact]
     public async Task ARunAtGate1IsApprovedAfterTheWorkerStartsAgain()
     {
         using var f = Graph();
@@ -114,7 +136,7 @@ public sealed class GraphRunTests : IDisposable
         Assert.Single(events, e => Type(e) == "skills.selected");
     }
 
-    [Fact]
+    [DockerFact]
     public async Task ARunAtGate1IsApprovedAfterTheApiStartsAgain()
     {
         var dataDir = Path.Combine(Path.GetTempPath(), "krevu-graph-restart-" + Guid.NewGuid().ToString("N")[..8]);

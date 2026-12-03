@@ -6,10 +6,12 @@ from __future__ import annotations
 import copy
 import json
 import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from krevu_worker import contract_io
+from krevu_worker.fake import demo
 from krevu_worker.fake import script as S
 from krevu_worker.graph.runner import Checkpoints, GraphRun
 from krevu_worker.model import RetryingClient, ScriptedModelClient, load_config
@@ -22,11 +24,8 @@ PROMPT = "Build a REST API with auth"
 PEAK = dt.datetime(2026, 11, 30, 2, 0, tzinfo=dt.timezone.utc)
 GOLDEN = Path(__file__).resolve().parents[2] / "contracts" / "golden"
 
-PROJECT = {
-    "package.json": '{\n  "name": "krevu-demo",\n  "dependencies": { "express": "^5.0.0" }\n}\n',
-    "README.md": "# krevu-demo\n",
-    **S.BASE_FILES,
-}
+#: The demo project as the real API creates it (fake/demo.py): no dependencies, Node 24.
+PROJECT = dict(demo.DEMO_FILES)
 
 VAULT = {
     "api-design-principles": ("REST API design: resources, status codes, errors.", "# API design\nUse nouns for resources.\n"),
@@ -36,18 +35,56 @@ VAULT = {
 
 
 class FakeTools:
-    """Answers ToolRequests as the API's tool gate does (docs/vault-access.md)."""
+    """Answers ToolRequests as the API's tool gate does (docs/vault-access.md, docs/tool-policy.md).
+
+    The sandbox is a dict: a copy of the project made on the first sandbox call; fs.read and fs.list
+    read it from then on. Writes follow the API's rules: after Gate 1 (`plan` set), the calling
+    task's filesAllowed only (fix-n: the plan's files and the failing tests' files; changes-n: the
+    plan's files). check.run and test.run answer from check_results and test_reports."""
 
     def __init__(self, project: dict[str, str] | None = None, vault: dict[str, tuple[str, str]] | None = None):
         self.project = dict(PROJECT if project is None else project)
         self.vault = dict(VAULT if vault is None else vault)
         self.requests: list[dict] = []
         self.lock = threading.Lock()
+        #: The approved plan, as the API reads it (the harness sets it when Gate 1 is approved).
+        self.plan: Callable[[], dict | None] = lambda: None
+        self.sandbox: dict[str, str] | None = None
+        #: path -> fn(content) -> (exit code, output) for check.run; every file that matches is checked.
+        self.check_results: dict[str, Callable[[str], tuple[int, str]]] = {}
+        #: test.run answers in order (the last repeats); a passing report when empty.
+        self.test_reports: list[dict] = []
+        self.failing_files: list[str] = []
+        #: Seconds each write waits (to see parallel tasks overlap).
+        self.slow_writes = 0.0
+        self.diffs: list[dict] = []
+
+    def files(self) -> dict[str, str]:
+        """What fs.read and fs.list see: the sandbox once it exists, else the project."""
+        return self.sandbox if self.sandbox is not None else self.project
+
+    def allowed(self, task_id: str | None, subagent: str | None) -> tuple[set[str] | None, str]:
+        plan = self.plan()
+        if plan is None:
+            return None, "nothing may be written before you approve the plan at Gate 1"
+        if not task_id:
+            return None, "a write must name its task (taskId)"
+        plan_files = {f for t in plan["tasks"] for f in t["filesAllowed"]}
+        if task_id.startswith("fix-"):
+            return plan_files | set(self.failing_files), ""
+        if task_id.startswith("changes-"):
+            return plan_files, ""
+        task = next((t for t in plan["tasks"] if t["id"] == task_id), None)
+        if task is None:
+            return None, f"task {task_id} is not in the approved plan"
+        if subagent is not None and task["subagent"] != subagent:
+            return None, f"task {task_id} belongs to the {task['subagent']} sub-agent, not {subagent}"
+        return set(task["filesAllowed"]), ""
 
     def __call__(self, request: dict) -> dict:
         contract_io.read("tool", request)
         with self.lock:
-            self.requests.append(copy.deepcopy(request))
+            self.requests.append(copy.deepcopy(request) | {"at": time.monotonic()})
         base = {"contractVersion": 1, "requestId": request["requestId"], "runId": request["runId"]}
         tool, args = request["tool"], request["arguments"]
 
@@ -57,10 +94,13 @@ class FakeTools:
         def err(code, message):
             return base | {"type": "tool_error", "code": code, "message": message}
 
+        work = sandbox_tool(self, request, ok, err)
+        if work is not None:
+            return work
         if tool == "fs.list":
             prefix = "" if args["path"] in (".", "") else args["path"].rstrip("/") + "/"
             names = {}
-            for p in self.project:
+            for p in self.files():
                 if p.startswith(prefix):
                     rest = p[len(prefix):]
                     head, sep, _ = rest.partition("/")
@@ -69,9 +109,9 @@ class FakeTools:
                 return err("not_found", f"{args['path']} does not exist")
             return ok({"path": args["path"], "entries": [{"name": n, "type": t} for n, t in sorted(names.items())], "truncated": False})
         if tool == "fs.read":
-            if args["path"] not in self.project:
+            if args["path"] not in self.files():
                 return err("not_found", f"{args['path']} does not exist")
-            lines = self.project[args["path"]].splitlines()
+            lines = self.files()[args["path"]].splitlines()
             a, b = args.get("startLine", 1), args.get("endLine", len(lines))
             return ok({"path": args["path"], "text": "\n".join(lines[a - 1:b]), "startLine": a, "endLine": min(b, len(lines)),
                        "totalLines": len(lines), "truncated": False})
@@ -85,6 +125,93 @@ class FakeTools:
                 return err("not_found", f"No selected, approved skill is named {args['name']}.")
             return ok({"name": args["name"], "text": self.vault[args["name"]][1], "truncated": False})
         return err("denied", f"{tool} is not a tool here.")
+
+
+def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
+    """The write and run tools, in memory, with the API's rules. None for the other tools."""
+    tool, args = request["tool"], request["arguments"]
+    if tool not in WORK_TOOLS:
+        return None
+    if t.plan() is None:
+        return err("denied", "nothing may be written or run before you approve the plan at Gate 1")
+    with t.lock:
+        if t.sandbox is None:
+            t.sandbox = dict(t.project)
+    if tool in ("fs.write", "fs.patch", "fs.delete"):
+        path = str(args.get("path", "")).replace("\\", "/")
+        while path.startswith("./"):
+            path = path[2:]
+        if path.startswith("..") or path.startswith("/") or ".." in path.split("/"):
+            return err("denied", f"{path}: '..' and absolute paths are not allowed")
+        files, why = t.allowed(args.get("taskId"), request.get("subagent"))
+        if files is None:
+            return err("denied", why)
+        if path not in files:
+            return err("denied", f"{path} is not in this task's filesAllowed ({', '.join(sorted(files))}). Write only those files.")
+        if t.slow_writes:
+            time.sleep(t.slow_writes)
+        with t.lock:
+            if tool == "fs.write":
+                created = path not in t.sandbox
+                t.sandbox[path] = args["content"]
+                return ok({"path": path, "created": created, "bytes": len(args["content"].encode()), "lines": len(args["content"].splitlines())})
+            if tool == "fs.delete":
+                if path not in t.sandbox:
+                    return err("not_found", f"{path} does not exist in the sandbox.")
+                del t.sandbox[path]
+                return ok({"path": path, "deleted": True})
+            text = t.sandbox.get(path)
+            if text is None:
+                return err("not_found", f"{path} does not exist; create it with fs.write.")
+            for n, e in enumerate(args.get("edits", []), start=1):
+                if text.count(e["find"]) != 1:
+                    return err("invalid_arguments", f"edit {n}: the text to find must appear exactly once in {path}.")
+                text = text.replace(e["find"], e["replace"])
+            t.sandbox[path] = text
+            return ok({"path": path, "edits": len(args.get("edits", [])), "added": 0, "removed": 0})
+    if tool == "check.run":
+        for path, fn in t.check_results.items():
+            if path in t.sandbox:
+                code, out = fn(t.sandbox[path])
+                if code:
+                    return ok({"exitCode": code, "stdout": "", "stderr": out, "durationMs": 5, "timedOut": False, "killed": False,
+                               "stdoutTruncated": False, "stderrTruncated": False, "command": "npm run --silent build"})
+        return ok({"exitCode": 0, "stdout": "Checked.\n", "stderr": "", "durationMs": 5, "timedOut": False, "killed": False,
+                   "stdoutTruncated": False, "stderrTruncated": False, "command": "npm run --silent build"})
+    if tool == "test.run":
+        with t.lock:
+            report = t.test_reports.pop(0) if len(t.test_reports) > 1 else (t.test_reports[0] if t.test_reports else passing_report())
+            t.failing_files = [] if report["passed"] else list(report["failingFiles"])
+        return ok(copy.deepcopy(report))
+    if tool == "shell.run":
+        return ok({"exitCode": 0, "stdout": "", "stderr": "", "durationMs": 1, "timedOut": False, "killed": False,
+                   "stdoutTruncated": False, "stderrTruncated": False})
+    if tool == "deps.install":
+        return ok({"exitCode": 0, "stdout": "installed\n", "stderr": "", "durationMs": 1, "timedOut": False, "killed": False,
+                   "stdoutTruncated": False, "stderrTruncated": False, "command": "npm ci"})
+    return err("denied", f"{tool} is not a tool here.")
+
+
+WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run")
+
+
+def passing_report(names: list[str] | None = None) -> dict:
+    names = names or list(S.TEST_NAMES)
+    return {"passed": True, "exitCode": 0, "timedOut": False, "format": "tap", "total": len(names), "passedCount": len(names),
+            "failedCount": 0, "skipped": [], "tests": [{"name": n, "outcome": "passed"} for n in names], "failures": [],
+            "moreFailures": 0, "failingFiles": [], "log": "\n".join(f"ok {i + 1} - {n}" for i, n in enumerate(names)),
+            "durationMs": 40, "command": "npm test --silent"}
+
+
+def failing_report(name: str = "users.delete", message: str = "expected 404 for an unknown user\n\n200 !== 404",
+                   files: list[str] | None = None, names: list[str] | None = None, skipped: list[str] | None = None) -> dict:
+    names = names or list(S.TEST_NAMES)
+    tests = [{"name": n, "outcome": "failed" if n == name else ("skipped" if n in (skipped or []) else "passed")} for n in names]
+    return {"passed": False, "exitCode": 1, "timedOut": False, "format": "tap", "total": len(names),
+            "passedCount": sum(x["outcome"] == "passed" for x in tests), "failedCount": 1, "skipped": list(skipped or []),
+            "tests": tests, "failures": [{"name": name, "message": message, "location": "/workspace/tests/users.test.ts:52:1"}],
+            "moreFailures": 0, "failingFiles": files if files is not None else ["tests/users.test.ts"],
+            "log": f"not ok 4 - {name}\n  error: {message.splitlines()[0]}", "durationMs": 40, "command": "npm test --silent"}
 
 
 class Harness:
@@ -106,6 +233,13 @@ class Harness:
         #: Set to simulate the worker process dying: its later events are lost.
         self.dead = False
         self.run = self.new_run()
+        self.tools.plan = self._approved_plan
+
+    def _approved_plan(self) -> dict | None:
+        """The last plan.proposed, once a plan gate was resolved approved (what RunWork.LoadAsync reads)."""
+        approved = any(e["type"] == "gate.resolved" and e["payload"]["kind"] == "plan" and e["payload"]["decision"] == "approved" for e in self.events)
+        plans = [e["payload"]["plan"] for e in self.events if e["type"] == "plan.proposed"]
+        return plans[-1] if approved and plans else None
 
     def new_run(self) -> GraphRun:
         """A fresh GraphRun over the same checkpoints: what a restarted worker builds."""

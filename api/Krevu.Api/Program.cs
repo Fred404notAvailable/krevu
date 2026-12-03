@@ -110,6 +110,23 @@ namespace Krevu.Api
                 await s.ServiceProvider.GetRequiredService<ChatService>().SayForEventAsync(runId, e);
             };
 
+            // A run that ends takes its sandbox with it (docs/sandbox.md). An interrupted run keeps
+            // it: it continues when the worker is ready (and is rebuilt if the API restarted).
+            hub.Stored += async (runId, e) =>
+            {
+                var type = (string?)e["type"];
+                var ends = type is "run.finished" or "run.stopped" || (type == "run.failed" && (string?)e["payload"]?["reason"] != "interrupted");
+                if (!ends) return;
+                try
+                {
+                    await services.GetRequiredService<Krevu.Api.Sandbox.SandboxService>().DestroyAsync(runId);
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or OperationCanceledException)
+                {
+                    log.LogWarning("Could not remove the sandbox of {RunId}: {Error}", runId, ex.Message);
+                }
+            };
+
             // A worker that is ready picks up the runs a restart left waiting or interrupted.
             services.GetRequiredService<WorkerLink>().Ready += launch => Task.Run(async () =>
             {

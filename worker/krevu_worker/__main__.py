@@ -47,11 +47,17 @@ class Worker:
             folder.mkdir(parents=True, exist_ok=True)
             self.checkpoints = Checkpoints(str(folder / "checkpoints.db"))
             self.config = config or load_config()
+            #: An injected client (tests) is shared; otherwise each run gets its own (below).
+            self._shared_client = client
             self.client = client or make_client(config=self.config)
 
     def _graph_run(self, run_id: str):
         from .graph.runner import GraphRun
-        return GraphRun(run_id, self.api.post_event, self.api.post_tool, self.client, self.config, self.checkpoints,
+        # The scripted model keeps its place in the script per agent and step: each run gets a client of
+        # its own, or a second run in the same worker would start where the first one stopped.
+        from .model import make_client, mode_from_env
+        client = self._shared_client or (make_client(config=self.config) if mode_from_env() == "scripted" else self.client)
+        return GraphRun(run_id, self.api.post_event, self.api.post_tool, client, self.config, self.checkpoints,
                         speed=self.speed)
 
     def on_command(self, cmd: dict) -> bool:

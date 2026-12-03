@@ -5,20 +5,31 @@ import { Markdown } from '../../components/Markdown';
 import { ParticleRim, ParticleSurface } from '../../particles/ParticleSurface';
 import { money } from '../../lib/format';
 import type { OpenGate, RunView } from '../runs/runView';
+import { InlineDiff } from './RunPanel';
 import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
-export function GateActions({ runId, gate, compact = false }: { runId: string; gate: OpenGate; compact?: boolean }) {
+export function GateActions({ runId, gate, compact = false, approvedPaths }: { runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[] }) {
   const { runs } = useApi();
   const ws = useWorkspace();
   const [reason, setReason] = useState('');
+  const [changing, setChanging] = useState(false);
+  const [changes, setChanges] = useState('');
+  const canRequest = gate.kind === 'review' && !!runs.requestChanges;
   const approve = () => {
     const edited = gate.kind === 'plan' && ws.editingPlan ? ws.planDraft : undefined;
-    runs.approve(runId, gate.gateId, edited);
+    runs.approve(runId, gate.gateId, edited, gate.kind === 'review' ? approvedPaths : undefined);
     ws.stopEditPlan();
     ws.setRejecting(false);
   };
+  const sendChanges = () => {
+    if (!changes.trim() || !runs.requestChanges) return;
+    runs.requestChanges(runId, gate.gateId, changes.trim());
+    setChanges('');
+    setChanging(false);
+  };
   const edit = () => {
+    if (canRequest) { setChanging(true); return; }
     if (gate.kind === 'plan') {
       if (ws.editingPlan) { ws.stopEditPlan(); return; }
       const md = runs.events(runId).filter((e) => e.type === 'plan.proposed').at(-1);
@@ -50,11 +61,25 @@ export function GateActions({ runId, gate, compact = false }: { runId: string; g
     );
   }
 
-  const label = gate.kind === 'plan' ? 'Approve plan' : gate.kind === 'write' ? 'Approve write' : 'Approve changes';
+  if (changing && !compact) {
+    return (
+      <form className="w-full" onSubmit={(e) => { e.preventDefault(); sendChanges(); }}>
+        <label htmlFor="request-changes" className="text-[13px] text-bone">What should the crew change? The Developer works on it and the tests run again.</label>
+        <textarea id="request-changes" autoFocus rows={2} value={changes} onChange={(e) => setChanges(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setChanging(false); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChanges(); } }}
+          placeholder="Answer 410 for a user that was deleted…" className="mt-2 block w-full resize-none rounded-[10px] bg-graphite px-3 py-2 text-sm text-bone" />
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" variant="primary" type="submit" disabled={!changes.trim()}>Request changes</Button>
+          <Button size="sm" onClick={() => setChanging(false)}>Cancel</Button>
+        </div>
+      </form>
+    );
+  }
+
+  const label = gate.kind === 'plan' ? 'Approve plan' : gate.kind === 'write' ? 'Approve write' : approvedPaths ? `Approve ${approvedPaths.length} file${approvedPaths.length === 1 ? '' : 's'}` : 'Approve changes';
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant={compact ? 'secondary' : 'primary'} kbd="A" onClick={approve} aria-keyshortcuts="a">{ws.editingPlan && gate.kind === 'plan' ? 'Approve edited plan' : label}</Button>
-      {gate.kind !== 'write' && <Button size="sm" kbd="E" onClick={edit} aria-keyshortcuts="e">{ws.editingPlan && gate.kind === 'plan' ? 'Stop editing' : 'Edit'}</Button>}
+      {gate.kind !== 'write' && <Button size="sm" kbd="E" onClick={edit} aria-keyshortcuts="e">{ws.editingPlan && gate.kind === 'plan' ? 'Stop editing' : canRequest ? 'Request changes' : 'Edit'}</Button>}
       <Button size="sm" kbd="R" onClick={() => { ws.setRejecting(true); ws.setNarrowPane('run'); }} aria-keyshortcuts="r">Reject</Button>
     </div>
   );
@@ -64,6 +89,10 @@ export function GateActions({ runId, gate, compact = false }: { runId: string; g
 export function GateCard({ view }: { view: RunView }) {
   const gate = view.gate as OpenGate;
   const ws = useWorkspace();
+  // Gate 2 with the real diff: every changed file is kept unless the person unticks it.
+  const [dropped, setDropped] = useState<string[]>([]);
+  const diff = gate.kind === 'review' ? view.review?.diff : undefined;
+  const kept = diff ? diff.map((d) => d.path).filter((p) => !dropped.includes(p)) : undefined;
   const excerpt = gate.kind === 'plan' && view.plan
     ? view.plan.markdown.split('\n').filter((l) => l.startsWith('- ')).slice(0, 4).join('\n')
     : '';
@@ -79,19 +108,55 @@ export function GateCard({ view }: { view: RunView }) {
       </div>
       {/* The Plan tab already shows the plan beside the card; on a phone the card carries the gist. */}
       {excerpt && <div className="mt-2 rounded-[10px] bg-ink px-3 py-1 min-[900px]:hidden"><Markdown source={excerpt} /></div>}
-      {gate.kind === 'review' && view.review && (
+      {gate.kind === 'review' && view.review && !diff && (
         <ul className="m-0 mt-2 list-none space-y-0.5 rounded-[10px] bg-ink px-3 py-2">
           {view.review.files.map((f) => (
             <li key={f}><button type="button" onClick={() => ws.openFile(f, 'diff')} className="rounded font-mono text-[12px] text-bone underline underline-offset-4">{f}</button></li>
           ))}
         </ul>
       )}
+      {gate.kind === 'review' && view.review && diff && (
+        <div className="mt-2 rounded-[10px] bg-ink px-3 py-2" data-testid="review-diff">
+          <p className="m-0 text-[13px] text-bone">{view.review.summary}</p>
+          {view.review.tests && (
+            <p className="m-0 mt-1 text-[12px] text-mute">
+              Tests: {view.review.tests.total - view.review.tests.failed} of {view.review.tests.total} pass
+              {view.review.tests.skipped ? `, ${view.review.tests.skipped} skipped` : ''}
+              {view.review.healAttempts ? ` · ${view.review.healAttempts} heal attempt${view.review.healAttempts === 1 ? '' : 's'}` : ''}
+              {view.review.round && view.review.round > 1 ? ` · review ${view.review.round}` : ''}
+            </p>
+          )}
+          {!!view.review.flaggedTests?.length && (
+            <div className="mt-2 rounded-[8px] border border-caution/40 px-2 py-1 text-[12px] text-caution" role="note" data-testid="flagged-tests">
+              <p className="m-0 font-semibold">Tests removed or skipped during the run:</p>
+              <ul className="m-0 list-disc pl-4">{view.review.flaggedTests.map((t) => <li key={t}>{t}</li>)}</ul>
+            </div>
+          )}
+          <ul className="m-0 mt-2 list-none space-y-1 p-0" aria-label="Changed files">
+            {diff.map((d) => (
+              <li key={d.path} data-file={d.path}>
+                <details>
+                  <summary className="flex cursor-pointer items-center gap-2 text-[12px]">
+                    <input type="checkbox" aria-label={`Keep ${d.path}`} checked={!dropped.includes(d.path)} onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setDropped((x) => (e.target.checked ? x.filter((p) => p !== d.path) : [...x, d.path]))} />
+                    <span className="font-mono text-bone">{d.path}</span>
+                    <span className="text-mute">{d.status}</span>
+                    <span className="ml-auto font-mono"><span className="text-pass">+{d.added}</span> <span className="text-fail">-{d.removed}</span></span>
+                  </summary>
+                  {d.binary ? <p className="m-0 mt-1 text-[12px] text-mute">A binary file.</p> : <InlineDiff diff={d.diff} max="max-h-64" />}
+                  {d.truncated && <p className="m-0 mt-1 text-[12px] text-mute">The diff is cut here; open the file for the rest.</p>}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="m-0 mt-2 text-[13px] text-bone">
         Estimated cost {money(gate.estimatedCost)} · so far {money(view.cost)}
         {gate.kind === 'plan' && <> · <button type="button" className="rounded underline underline-offset-4" onClick={() => ws.setTab('plan')}>Read the full plan</button></>}
       </p>
       <div className="mt-3">
-        <GateActions runId={view.runId} gate={gate} />
+        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} />
       </div>
       <p className="m-0 mt-2 text-[12px] text-mute">Shortcuts: <Kbd>A</Kbd> approve{gate.kind !== 'write' && <>, <Kbd>E</Kbd> edit</>}, <Kbd>R</Kbd> reject.</p>
     </ParticleRim>

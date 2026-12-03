@@ -92,8 +92,11 @@ export interface RunsApi {
   subscribe(runId: string, cb: (e: RunEvent) => void): Unsubscribe;
   /** Any change to any run (lists, badges). */
   subscribeAll(cb: () => void): Unsubscribe;
-  approve(runId: string, gateId: string, editedPlan?: string): void;
+  /** approvedPaths: at Gate 2, the changed files to keep (all when not given). */
+  approve(runId: string, gateId: string, editedPlan?: string, approvedPaths?: string[]): void;
   reject(runId: string, gateId: string, reason: string): void;
+  /** Gate 2: ask the crew for changes (at most 3 rounds). Only the real backend has it. */
+  requestChanges?: (runId: string, gateId: string, comment: string) => void;
   pause(runId: string): void;
   resume(runId: string): void;
   stop(runId: string): void;

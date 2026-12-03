@@ -5,7 +5,7 @@
  */
 
 import { AGENTS, agentLabel } from '../../api';
-import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, RunEvent, RunSummaryStats, TestResult } from '../../api';
+import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
 
@@ -75,6 +75,8 @@ export interface RunView {
   nodes: Record<AgentId, NodeState>;
   /** The Developer's subagents that have started; the Developer node is done when all of them are. */
   subagents: Partial<Record<DeveloperSubagent, NodeState>>;
+  /** The file each subagent wrote last: the live file activity under the Developer. */
+  subagentFiles: Partial<Record<DeveloperSubagent, string>>;
   /** A step that failed: its node scatters until the tests pass. */
   failedNode: AgentId | null;
   plan: { version: number; markdown: string; estimatedCost: number; structured: unknown } | null;
@@ -86,7 +88,7 @@ export interface RunView {
   tests: TestResult[];
   failing: FailedTest | null;
   heal: { attempt: number; max: number; path: string; diff: string; hint?: string } | null;
-  handback: { attempts: number; path: string; lastDiff: string; reason: 'exhausted' | 'stopped' } | null;
+  handback: { attempts: number; path: string; lastDiff: string; reason: 'exhausted' | 'stuck' | 'stopped'; detail?: string; failing?: string[] } | null;
   activity: ActivityItem[];
   cost: number;
   tokens: number;
@@ -94,7 +96,8 @@ export interface RunView {
   pausedDetail: string;
   budget: { cost: number; cap: number } | null;
   userEdits: string[];
-  review: { files: string[]; summary: string } | null;
+  /** Gate 2: the files, and with the real backend the diff, the tests, heal attempts and flagged tests. */
+  review: PayloadOf<'review.opened'> | null;
   /** Vault skills the Prompt optimizer picked. */
   skills: Array<{ name: string; reason: string }>;
   /** The Security agent's latest findings (empty: it found nothing); null before it ran. */
@@ -119,7 +122,7 @@ const agentName = (a: AgentId, subagent?: DeveloperSubagent): string => (a === '
 export function emptyRun(runId: string): RunView {
   return {
     runId, chatId: '', prompt: '', status: 'starting', doing: 'Starting the run',
-    nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {},
+    nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
     userEdits: [], review: null, skills: [], findings: null, verdict: null, commit: null, stopped: null,
@@ -200,6 +203,15 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'gate.resolved':
       n.gate = null;
+      if (e.payload.decision === 'changes_requested') {
+        // Gate 2: the person asked for changes; the Developer works on them and the gate opens again.
+        n.review = null;
+        n.status = 'building';
+        n.doing = 'The Developer is making the changes you asked for';
+        node('review', 'waiting');
+        act({ kind: 'user', agent: 'user', text: `You asked for changes: "${e.payload.reason ?? ''}"` });
+        break;
+      }
       if (e.payload.kind === 'plan') node('architect', 'done');
       if (e.payload.kind === 'review' && e.payload.decision === 'approved') node('review', 'done');
       act({ kind: 'user', agent: 'user', text: e.payload.decision === 'approved' ? (e.payload.edited ? 'You approved your edited plan.' : 'You approved.') : `You rejected: "${e.payload.reason ?? ''}"` });
@@ -219,6 +231,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
           crewChanged: (prev?.crewChanged ?? false) || e.payload.agent !== 'user',
         },
       };
+      if (e.payload.subagent) n.subagentFiles = { ...n.subagentFiles, [e.payload.subagent]: e.payload.path };
       break;
     }
     case 'user.edited':
@@ -250,12 +263,15 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'heal.exhausted':
       n.status = 'handback';
-      n.handback = { attempts: e.payload.attempts, path: e.payload.path, lastDiff: e.payload.lastDiff, reason: 'exhausted' };
-      n.doing = `Couldn't fix this in ${e.payload.attempts} attempts.`;
+      n.handback = {
+        attempts: e.payload.attempts, path: e.payload.path, lastDiff: e.payload.lastDiff,
+        reason: e.payload.reason === 'stuck' ? 'stuck' : 'exhausted', detail: e.payload.detail, failing: e.payload.failing,
+      };
+      n.doing = e.payload.reason === 'stuck' ? 'Healing stopped early: the same failure kept coming back.' : `Couldn't fix this in ${e.payload.attempts} attempts.`;
       break;
     case 'heal.stopped':
       n.status = 'handback';
-      n.handback = { attempts: e.payload.attempt, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'stopped' };
+      n.handback = { attempts: e.payload.attempt, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'stopped', failing: e.payload.failing };
       n.doing = 'Healing stopped.';
       act({ kind: 'user', agent: 'user', text: 'You stopped healing.' });
       break;

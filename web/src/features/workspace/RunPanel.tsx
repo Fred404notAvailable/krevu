@@ -81,7 +81,8 @@ function StateCards({ cur }: { cur: Current }) {
   if (v.status === 'handback' && v.handback) {
     const editedSince = v.userEdits.includes(v.handback.path);
     return (
-      <Card tone="fail" title={v.handback.reason === 'exhausted' ? `Couldn't fix this in ${v.handback.attempts} attempts.` : 'Healing stopped.'} testId="handback-card" important>
+      <Card tone="fail" title={v.handback.reason === 'exhausted' ? `Couldn't fix this in ${v.handback.attempts} attempts.` : v.handback.reason === 'stuck' ? 'Healing stopped early: the same failure kept coming back.' : 'Healing stopped.'} testId="handback-card" important>
+        {v.handback.detail && <p className="m-0 mb-1 text-mute">{v.handback.detail}</p>}
         {v.failing && <p className="m-0"><span className="font-mono text-[12px] text-fail">{v.failing.name}</span> still fails. The last patch is in the Diff tab.</p>}
         <p className="m-0 mt-1 text-mute">Your files are safe. Choose what happens next.</p>
         {hinting ? (

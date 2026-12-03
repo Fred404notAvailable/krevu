@@ -116,6 +116,7 @@ export function PipelineGraph({ view, onSelect, onClose }: { view: RunView | nul
                       {SUBAGENTS.filter((s) => view.subagents[s.id]).map((s) => (
                         <li key={s.id} data-subagent={s.id} data-state={view.subagents[s.id]} className="text-[11px] leading-4 text-mute">
                           {s.label}: {STATE_WORD[view.subagents[s.id] ?? 'waiting']}
+                          {view.subagentFiles[s.id] && <span className="block font-mono text-[10px] text-bone" data-subagent-file>{view.subagentFiles[s.id]!.split('/').pop()}</span>}
                         </li>
                       ))}
                     </ul>

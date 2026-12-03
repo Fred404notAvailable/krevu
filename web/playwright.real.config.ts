@@ -17,6 +17,8 @@ const WEB = 4181;
 const API = 5318;
 process.env.KREVU_E2E_DATA ??= path.join(os.tmpdir(), `krevu-e2e-${process.pid}-${Date.now()}`);
 const VAULT = path.join(process.env.KREVU_E2E_DATA, 'vault');
+// The teardown stops unfinished runs through the API before it removes their sandboxes.
+process.env.KREVU_E2E_API = `http://127.0.0.1:${API}`;
 if (!process.env.KREVU_E2E_VAULT_READY) {
   execFileSync(path.resolve('../worker/.venv/Scripts/python.exe'), [path.resolve('../worker/tests/make_vault.py'), VAULT]);
   process.env.KREVU_E2E_VAULT_READY = '1';

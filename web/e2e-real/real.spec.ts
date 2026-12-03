@@ -49,11 +49,29 @@ test('1. setup goes through the API and a run plays the whole story', async ({ p
   await expect(page.getByTestId('heal-card')).toContainText('users.delete expected 404', { timeout: 30_000 });
   await expect(gate(page)).toContainText('Approve the changes?', { timeout: 30_000 });
   await expect(page.locator('[data-step="qa"]')).toHaveAttribute('data-state', 'done');
+
+  // Gate 2 shows the real diff from the sandbox: every file, its lines, the tests and the heal attempt.
+  const review = page.getByTestId('review-diff');
+  await expect(review).toContainText('5 files changed');
+  await expect(review).toContainText('after 1 heal attempt');
+  await expect(review).toContainText('Tests: 5 of 5 pass · 1 heal attempt');
+  await expect(review.locator('li[data-file]')).toHaveCount(5);
+  const server = review.locator('li[data-file="src/server.ts"]');
+  await expect(server).toContainText('changed');
+  await expect(server).toContainText('+2 -0');
+  await server.locator('summary').click();
+  await expect(server.getByLabel('Proposed diff')).toContainText("import { usersRoutes } from './users.ts';");
+  // Nothing is in the project yet; approving copies the files there.
+  const runs = (await (await page.request.get('/api/runs')).json()).runs as { id: string; projectId: string }[];
+  const files = async () => ((await (await page.request.get(`/api/projects/${runs.at(-1)!.projectId}/files`)).json()).files as { path: string }[]).map((f) => f.path);
+  expect(await files()).not.toContain('src/users.ts');
+
   await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
   const done = page.getByTestId('finished-card');
   await expect(done).toContainText('Done');
   await expect(done).toContainText('5 of 5');
   await expect(page.getByTestId('status-chip')).toContainText('Done');
+  expect(await files()).toEqual(expect.arrayContaining(['src/db.ts', 'src/auth.ts', 'src/users.ts', 'src/server.ts', 'tests/users.test.ts']));
 });
 
 test('2. reject with a reason: the plan is revised once and the gate re-opens', async ({ page }) => {
@@ -103,6 +121,22 @@ test('4. stop: the run ends and the chat says so', async ({ page }) => {
   await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', 'running');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByTestId('status-chip')).toContainText(/Stopped|Failed/, { timeout: 30_000 });
+});
+
+test('6. the Developer\'s sub-agents show the files they write', async ({ page }) => {
+  await ready(page);
+  await startPrompt(page, 'Build a REST API with auth (sub-agents test)');
+  await approvePlan(page);
+  // The pipeline is a one-line summary until it is opened; the graph lists the sub-agents.
+  await page.getByRole('button', { name: /Show the graph/ }).click();
+  const subagents = page.getByRole('list', { name: 'Developer subagents' });
+  await expect(subagents.locator('[data-subagent="db"]')).toContainText('db.ts', { timeout: 30_000 });
+  await expect(subagents.locator('[data-subagent="test_engineer"]')).toContainText('users.test.ts', { timeout: 30_000 });
+  await expect(gate(page)).toContainText('Approve the changes?', { timeout: 60_000 });
+  await gate(page).getByRole('button', { name: /^Reject/ }).click();
+  await page.locator('#reject-reason').fill('Not now.');
+  await page.getByRole('button', { name: 'Send reason' }).click();
+  await expect(page.getByTestId('status-chip')).toContainText(/Failed|Stopped/, { timeout: 30_000 });
 });
 
 test('5. the plan comes from the real Prompt Optimizer and Architect (scripted model)', async ({ page }) => {

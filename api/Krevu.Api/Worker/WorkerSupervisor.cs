@@ -48,6 +48,10 @@ public sealed class WorkerLink
         return CryptographicOperations.FixedTimeEquals(given, expected);
     }
 
+    /// <summary>Raised when the worker must start again at once (the model key changed).</summary>
+    public event Action? RestartRequested;
+    public void RequestRestart() => RestartRequested?.Invoke();
+
     /// <summary>Raised when a worker launch is ready for commands, with its launch number.</summary>
     public event Action<int>? Ready;
     internal void RaiseReady(int launch) => Ready?.Invoke(launch);
@@ -92,10 +96,18 @@ public sealed class WorkerClient(WorkerLink link, IHttpClientFactory http, ILogg
 /// </summary>
 public sealed class WorkerSupervisor(
     KrevuOptions options, WorkerLink link, IServer server, IHostApplicationLifetime lifetime,
-    IHttpClientFactory http, ILogger<WorkerSupervisor> log) : BackgroundService
+    IHttpClientFactory http, IServiceProvider services, ILogger<WorkerSupervisor> log) : BackgroundService
 {
     private readonly object? _job = OperatingSystem.IsWindows() ? new JobObject() : null;
     private Process? _process;
+    private volatile bool _restartWanted;
+
+    /// <summary>The key changed: end this launch; the loop starts the next one at once, with the new key.</summary>
+    private void OnRestartRequested()
+    {
+        _restartWanted = true;
+        if (_process is { } p) Kill(p);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -112,6 +124,7 @@ public sealed class WorkerSupervisor(
             try { await started.Task; } catch (TaskCanceledException) { return; }
         }
 
+        link.RestartRequested += OnRestartRequested;
         var backoff = TimeSpan.FromSeconds(1);
         while (!stop.IsCancellationRequested)
         {
@@ -126,6 +139,14 @@ public sealed class WorkerSupervisor(
                 link.State = WorkerState.Error;
             }
             if (stop.IsCancellationRequested) break;
+            if (_restartWanted)
+            {
+                _restartWanted = false;
+                backoff = TimeSpan.FromSeconds(1);
+                link.State = WorkerState.Restarting;
+                log.LogInformation("Starting the worker again with the new model key");
+                continue;
+            }
             // A worker that ran a good while gets a fresh, short backoff.
             if (DateTime.UtcNow - since > TimeSpan.FromSeconds(60)) backoff = TimeSpan.FromSeconds(1);
             link.State = WorkerState.Restarting;
@@ -160,6 +181,14 @@ public sealed class WorkerSupervisor(
         psi.Environment["KREVU_DATA_DIR"] = options.DataDir;
         psi.Environment["KREVU_MODEL"] = options.ModelMode;
         psi.Environment["KREVU_MODEL_CONFIG"] = options.ModelConfigPath;
+        // The model key: only in the worker's environment, only for the real model. Never in a
+        // command, an event, a log line or a file; never inherited from the API's own environment.
+        psi.Environment.Remove("KREVU_DEEPSEEK_API_KEY");
+        if (options.ModelMode == "deepseek" && await ModelKeyAsync(stop) is { } key)
+        {
+            Redactor.AddSecret(key);
+            psi.Environment["KREVU_DEEPSEEK_API_KEY"] = key;
+        }
         psi.Environment["KREVU_WORKER_PORT"] = port.ToString();
         psi.Environment["KREVU_TOKEN"] = token;
         psi.Environment["PYTHONUNBUFFERED"] = "1";
@@ -201,6 +230,12 @@ public sealed class WorkerSupervisor(
         }
         log.LogWarning("Worker exited with code {Code}", process.ExitCode);
         link.RaiseExited(launch);
+    }
+
+    private async Task<string?> ModelKeyAsync(CancellationToken ct)
+    {
+        using var scope = services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<Services.SettingsStore>().ModelKeyForAsync(options.Model.Provider, ct);
     }
 
     private async Task<bool> WaitReadyAsync(int port, string token, Process process, CancellationToken stop)

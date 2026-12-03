@@ -9,7 +9,7 @@ namespace Krevu.Api.Services;
 /// The one Settings record. It lists model keys by ID and provider; the keys
 /// themselves are in the secret store under "Krevu/model-key/&lt;id&gt;".
 /// </summary>
-public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider time)
+public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider time, KrevuOptions options, Worker.WorkerLink link)
 {
     private const string RowKey = "settings";
 
@@ -73,6 +73,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
         secrets.Write(SecretName(id), key);
         var s = await GetAsync(ct);
         await SaveAsync(s with { ModelKeys = [.. s.ModelKeys, new ModelKeyInfo { Id = id, Provider = provider, AddedAt = Clock.Now(time) }] }, ct);
+        KeyChanged();
         return id;
     }
 
@@ -88,12 +89,19 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
         return pick is null ? null : secrets.Read(SecretName(pick.Id));
     }
 
+    /// <summary>With the real model the worker holds the key in its environment: it starts again with the new one.</summary>
+    private void KeyChanged()
+    {
+        if (options.ModelMode == "deepseek") link.RequestRestart();
+    }
+
     public async Task<bool> RemoveModelKeyAsync(string id, CancellationToken ct = default)
     {
         var s = await GetAsync(ct);
         if (s.ModelKeys.All(k => k.Id != id)) return false;
         secrets.Delete(SecretName(id));
         await SaveAsync(s with { ModelKeys = [.. s.ModelKeys.Where(k => k.Id != id)] }, ct);
+        KeyChanged();
         return true;
     }
 }

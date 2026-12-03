@@ -160,6 +160,15 @@ job object and goes with it. Options: `-ApiPort`, `-WebPort`, `-DataDir`,
 - **Stop, pause and the cap.** These are checked before every model call,
   every tool call and between scripted steps. A run stopped at its cap
   (`run.stopped` `cost_cap`) continues from where it stopped after `raise_cap`.
+- **The model key** (`KREVU_MODEL=deepseek` only).
+  - When the supervisor starts the worker, it reads the newest key for
+    `config/model.json`'s provider from the credential store and sets
+    `KREVU_DEEPSEEK_API_KEY` in the worker's environment.
+  - It never inherits the variable from its own environment, and in scripted
+    mode it never sets it.
+  - Storing or removing a key starts the worker again at once.
+  - The key is added to the log redactor. It is never in a command, event, log
+    line, file or prompt.
 - **The fake engine.** `KREVU_WORKER_ENGINE=fake` plays the Phase 2 script
   without checkpoints. The golden end-to-end tests use it.
 

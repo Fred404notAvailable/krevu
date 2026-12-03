@@ -15,8 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BOM = b"\xef\xbb\xbf"
-#: "·", "→" and "—"/"–"/quotes after a cp1252 round trip. Built from escapes so this file passes its own check.
-MOJIBAKE = ["Â·", "â†’", "â€"]
+#: "·", "→" and dashes or quotes after a cp1252 round trip. Built with chr() so this file passes its own check.
+MOJIBAKE = [chr(0xC2) + chr(0xB7), chr(0xE2) + chr(0x2020) + chr(0x2019), chr(0xE2) + chr(0x20AC)]
 BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".otf", ".pdf", ".zip", ".exe",
           ".dll", ".db", ".sqlite", ".mp4", ".webm", ".pyc"}
 

@@ -77,6 +77,7 @@ def test_no_secret_is_referenced_or_written_in(path):
 
 def test_the_phase_jobs_exist_and_the_last_one_reports_failures():
     w = load(ROOT / ".github" / "workflows" / "ci.yml")
+    assert w["on"] == {"workflow_dispatch": None}           # by hand only: test-all is the real gate
     jobs = w["jobs"]
     for need in ("encoding", "vault", "contracts", "csharp", "python", "web-typecheck", "web-lint", "vitest", "playwright", "eval"):
         assert need in jobs, need

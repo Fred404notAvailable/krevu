@@ -1,6 +1,9 @@
 # Continuous integration (Phase 6)
 
-`.github/workflows/ci.yml` runs on every push to `main`, on pull requests, and by hand. It needs
+`.github/workflows/ci.yml` runs **by hand only** (the Actions tab's Run workflow, or `gh workflow run CI`).
+This was your decision after its first run: on a one-person project `scripts	est-all.ps1` is the
+real gate and runs more than CI can, so CI is kept correct for a release or a new contributor
+without spending Actions minutes on every push. It needs
 no secret and uses none, it has read-only permissions (`contents: read`), every action is pinned
 by commit SHA (the tag it came from is in a comment), and `KREVU_DEEPSEEK_API_KEY` is set to an
 empty string for the workflow and for every job. `ci/tests/test_workflow.py` (run by
@@ -23,12 +26,12 @@ one that runs the most of Krevu as it is. Python 3.13.13, Node 24.16.0 and the .
 | Web typecheck | `npm run typecheck` | yes |
 | Web lint | `npm run lint` (oxlint) | yes |
 | Vitest | `vitest run` | yes |
-| Playwright (mock) | `playwright test`, Chromium | yes |
+| Playwright (mock) | `playwright test`, in the runner's Google Chrome, with the mock's run stretched 3 times (`KREVU_E2E_SLOWDOWN`) for the slower runner | yes |
 | Evaluation harness | `eval/tests`: every check, the batch, the total cap, the results format | yes, **without** the batch itself |
 | Result | prints each job's result, fails when any job did not pass | yes |
 
 Dependencies are cached (pip by the requirements files, npm by `web/package-lock.json`, NuGet
-by the project files, Playwright's Chromium by the lock file). Each job uploads its test report
+by the project files). Each job uploads its test report
 (JUnit XML, or TRX for C#) as an artifact, even when it fails. The evaluation job uploads the
 committed summary format (`eval/fixtures/summary.scripted.json`) and a note that says the batch
 did not run.

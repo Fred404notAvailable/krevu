@@ -41,6 +41,15 @@ public class KeyHandoffTests
         return (string?)body["keySha256"];
     }
 
+    /// <summary>The worker's key hash ("" for none), or null while it cannot be reached: a restart replaces the process,
+    /// and the old one can stop answering before the link notices (seen on CI's slower runners).</summary>
+    private static async Task<string?> TryKeyHash(WorkerLink link)
+    {
+        try { return await WorkerKeyHash(link) ?? ""; }
+        catch (HttpRequestException) { return null; }
+        catch (TaskCanceledException) { return null; }
+    }
+
     private static Task Ready(KrevuFactory f, WorkerLink link, int launches) =>
         Wait.Until(() => link.State == WorkerState.Running && link.Launches >= launches, $"worker launch {launches}", f);
 
@@ -58,15 +67,15 @@ public class KeyHandoffTests
 
         Assert.True((await Store(c, KeyA)).IsSuccessStatusCode);
         await Ready(f, link, 2);
-        Assert.Equal(Sha(KeyA), await WorkerKeyHash(link));
+        await Wait.Until(async () => await TryKeyHash(link) == Sha(KeyA), "the worker with key A", f);
 
         Assert.True((await Store(c, KeyB)).IsSuccessStatusCode);   // the newest key wins
         await Ready(f, link, 3);
-        Assert.Equal(Sha(KeyB), await WorkerKeyHash(link));
+        await Wait.Until(async () => await TryKeyHash(link) == Sha(KeyB), "the worker with key B", f);
 
         var settings = await TestApi.Read<Settings>(await c.GetAsync("/api/settings"));
         foreach (var k in settings.ModelKeys) Assert.True((await c.DeleteAsync($"/api/secrets/model-key/{k.Id}")).IsSuccessStatusCode);
-        await Wait.Until(async () => link.State == WorkerState.Running && await WorkerKeyHash(link) is null, "a worker without a key", f);
+        await Wait.Until(async () => link.State == WorkerState.Running && await TryKeyHash(link) == "", "a worker without a key", f);
 
         AssertNoKeyAnywhere(f, KeyA, KeyB);
     }

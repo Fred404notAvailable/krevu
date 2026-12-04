@@ -12,9 +12,13 @@ export const test = base.extend<{ errors: string[] }>({
 });
 export { expect };
 
-/** Simulated steps run at this fraction of their normal length. */
+/**
+ * Simulated steps run at this fraction of their normal length. KREVU_E2E_SLOWDOWN (CI sets it) stretches every
+ * factor on a slower machine, so the mock's run does not race past the state a test is checking.
+ */
 export async function speed(page: Page, factor: number) {
-  await page.addInitScript((f) => localStorage.setItem('krevu.dev.speed', String(f)), factor);
+  const slowdown = Math.max(1, Number(process.env.KREVU_E2E_SLOWDOWN ?? '1') || 1);
+  await page.addInitScript((f) => localStorage.setItem('krevu.dev.speed', String(f)), factor * slowdown);
 }
 
 /** A signed-in session without going through the sign-in page (tests other than 1). */

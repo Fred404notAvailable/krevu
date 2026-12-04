@@ -7,10 +7,9 @@
 
 name: CI
 
+# Started by hand only (Actions tab, Run workflow; or: gh workflow run CI). scripts	est-all.ps1 is the real gate:
+# it runs everything this workflow runs, and the Docker suites it cannot (docs/ci.md).
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -255,6 +254,8 @@ jobs:
     env:
       KREVU_DEEPSEEK_API_KEY: ''
       PLAYWRIGHT_JUNIT_OUTPUT_NAME: ../reports/playwright.xml
+      # The hosted runner is about 2.5 times slower than a desktop; the mock's simulated run is stretched to match.
+      KREVU_E2E_SLOWDOWN: '3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -265,13 +266,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
-        working-directory: web
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/AppData/Local/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-      - name: Chromium (the version web/package-lock.json pins)
-        run: npx playwright install chromium
         working-directory: web
       - run: npx playwright test --reporter=line,junit
         working-directory: web

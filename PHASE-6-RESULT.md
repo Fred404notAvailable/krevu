@@ -87,7 +87,7 @@ when any did not pass.
 
 `RunTrace` (`contracts/schema/api.schema.json`, `docs/tracing.md`):
 
-- **Totals:** model calls, tokens, cost, tool calls, refused tool calls.
+- **Totals:** model calls, tokens (and input, cached and output), cost, tool calls, refused tool calls.
 - **Per agent:** start, end, time, model calls, tokens, cost, tool calls, and the Developer's
   sub-agents (start, end, time, tool calls, tasks).
 - **Per graph step:** node, step, latest attempt and number of attempts, agents, start, end,
@@ -116,13 +116,16 @@ unmasked row and in a failed call's error. None of them appears in the trace or 
 
 ## Decisions for you
 
-1. **Tokens per kind.** The prompt asks the trace for input, cached and output tokens per agent.
-   The stored cost records keep only the running total (input plus output), and this phase must
-   not collect new data, so the trace reports one token count and says why. Shall a later phase
-   record each call's usage on its `cost.updated` event, so the trace can split them?
-2. **CI has not run on GitHub yet.** It runs after this push. If a hosted-runner detail differs
-   from what was checked locally (Python, Node and the .NET SDK are pinned to this machine's
-   versions), the `Result` job will name the failing job.
+1. **Tokens per kind: decided, done.** You chose to split them. Each `cost.updated` now carries its
+   call's `call: {input, cached, output}`, and the trace (API, web, `trace.ps1`) shows input, cached
+   and output per step, per agent and in total. Runs recorded before this have no split, and the
+   trace shows only their token count rather than a partial one.
+2. **CI: decided, manual only.** Its first run on GitHub found three real problems, now fixed:
+   `vault-tools/requirements.txt` did not list `jsonschema` (the tests only passed where it was
+   installed globally); a key-handoff test raced with a worker restart on the slower runner; and
+   three mock Playwright tests fell behind the mock's simulated run on the slower runner (the mock's
+   pace is now stretched 3 times there, `KREVU_E2E_SLOWDOWN`). You then chose to run CI by hand only
+   (`workflow_dispatch`), since `test-all` is the real gate on a one-person project.
 3. **Docker tests in CI.** Do you want a self-hosted Windows runner with Docker Desktop, so the
    Docker tests, the real-API Playwright tests and the scripted batch run in CI too?
 4. **The first real run** is ready (`scripts\first-real-run.ps1 -Confirm`, cap $0.25), as is

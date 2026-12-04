@@ -331,10 +331,21 @@ public sealed record TraceTotals
     [JsonPropertyName("modelCalls")]
     [JsonRequired]
     public required int ModelCalls { get; init; }
-    /// <summary>Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.</summary>
+    /// <summary>Input plus output tokens, as the cost records store them. inputTokens, cachedTokens and outputTokens split them when every record says how (runs from Phase 6 on).</summary>
     [JsonPropertyName("tokens")]
     [JsonRequired]
     public required int Tokens { get; init; }
+    /// <summary>Input tokens, the cached ones included. Present when every cost record of the run says how its call split (runs from Phase 6 on).</summary>
+    [JsonPropertyName("inputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? InputTokens { get; init; }
+    /// <summary>The part of the input served from the provider's cache.</summary>
+    [JsonPropertyName("cachedTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CachedTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OutputTokens { get; init; }
     /// <summary>US dollars: the sum of the cost records, which is the run's cost.</summary>
     [JsonPropertyName("cost")]
     [JsonRequired]
@@ -369,6 +380,15 @@ public sealed record TraceAgent
     [JsonPropertyName("tokens")]
     [JsonRequired]
     public required int Tokens { get; init; }
+    [JsonPropertyName("inputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? InputTokens { get; init; }
+    [JsonPropertyName("cachedTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CachedTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OutputTokens { get; init; }
     [JsonPropertyName("cost")]
     [JsonRequired]
     public required double Cost { get; init; }
@@ -439,6 +459,15 @@ public sealed record TraceSpan
     [JsonPropertyName("tokens")]
     [JsonRequired]
     public required int Tokens { get; init; }
+    [JsonPropertyName("inputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? InputTokens { get; init; }
+    [JsonPropertyName("cachedTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CachedTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OutputTokens { get; init; }
     [JsonPropertyName("cost")]
     [JsonRequired]
     public required double Cost { get; init; }
@@ -834,6 +863,20 @@ public sealed record RetryWithHint : WorkerCommand
 [JsonDerivedType(typeof(StopHealing), "stop_healing")]
 [JsonDerivedType(typeof(RetryWithHint), "retry_with_hint")]
 public abstract record WorkerCommand;
+
+/// <summary>One model call's tokens as the provider reported them: input (cached included), the cached part of it, and output. The run's tokens count input plus output.</summary>
+public sealed record CallTokens
+{
+    [JsonPropertyName("input")]
+    [JsonRequired]
+    public required int Input { get; init; }
+    [JsonPropertyName("cached")]
+    [JsonRequired]
+    public required int Cached { get; init; }
+    [JsonPropertyName("output")]
+    [JsonRequired]
+    public required int Output { get; init; }
+}
 
 /// <summary>A critical security finding the person accepted at Gate 2, with their reason in one short line.</summary>
 public sealed record Acknowledgement
@@ -2026,6 +2069,10 @@ public sealed record CostUpdatedPayload
     [JsonPropertyName("remaining")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Remaining { get; init; }
+    /// <summary>The model call this record is for (one cost.updated per call), from Phase 6 on. Absent in older runs.</summary>
+    [JsonPropertyName("call")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallTokens? Call { get; init; }
 }
 
 public sealed record SkillsSelectedEvent : RunEvent

@@ -10,7 +10,7 @@ namespace Krevu.Api.Services;
 /// <summary>
 /// A run's trace and its audit export (Phase 6 Step 2, docs/tracing.md), built only from what is already
 /// stored: the events (with their origin: graph node, step and attempt), ToolAudit and the cost records
-/// (cost.updated, one per model call). Nothing new is collected.
+/// (cost.updated, one per model call; from Phase 6 on each also carries its call's input, cached and output tokens).
 ///
 /// The trace keeps names, sizes, counts, durations and costs only. It never copies a payload's text: no
 /// prompt, model answer, file contents, command output or secret can reach it, because nothing it reads
@@ -35,7 +35,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
     {
         public required string Node;
         public required int Step;
-        public int Attempt, Calls, Tokens, Heal;
+        public int Attempt, Calls, Tokens, Heal, In, Cached, Out;
         public HashSet<int> Attempts = [];
         public double Cost;
         public DateTimeOffset Start = DateTimeOffset.MaxValue, End = DateTimeOffset.MinValue;
@@ -45,7 +45,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
 
     private sealed class AgentAcc
     {
-        public int Calls, Tokens, ToolCalls;
+        public int Calls, Tokens, ToolCalls, In, Cached, Out;
         public double Cost, Ms;
         public DateTimeOffset? Start, End;
         public Dictionary<DeveloperSubagent, SubAcc> Subs = [];
@@ -100,7 +100,9 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         AgentAcc Acc(AgentId a) => agents.TryGetValue(a, out var x) ? x : agents[a] = new AgentAcc();
 
         double lastCost = 0;
-        int lastTokens = 0, calls = 0, toolCalls = 0, denied = 0;
+        int lastTokens = 0, calls = 0, toolCalls = 0, denied = 0, totalIn = 0, totalCached = 0, totalOut = 0;
+        // The split is shown only when every cost record carries it (runs from Phase 6 on); otherwise it would be partial.
+        var split = true;
         RunCounters? counters = null;
 
         foreach (var e in events)
@@ -167,17 +169,34 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     lastCost = Math.Max(lastCost, cost);
                     lastTokens = Math.Max(lastTokens, tokens);
                     calls++;
+                    int ci = 0, cc = 0, co = 0;
+                    if (e.Payload["call"] is JsonObject call)
+                    {
+                        ci = (int)Num(call["input"]);
+                        cc = (int)Num(call["cached"]);
+                        co = (int)Num(call["output"]);
+                        totalIn += ci;
+                        totalCached += cc;
+                        totalOut += co;
+                    }
+                    else split = false;
                     if (span is not null)
                     {
                         span.Calls++;
                         span.Cost += dc;
                         span.Tokens += dt;
+                        span.In += ci;
+                        span.Cached += cc;
+                        span.Out += co;
                         var who = currentAgent.TryGetValue((span.Node, span.Step), out var a) ? a : NodeAgent.GetValueOrDefault(span.Node, AgentId.Developer);
                         if (!span.Agents.Contains(who)) span.Agents.Add(who);
                         var acc = Acc(who);
                         acc.Calls++;
                         acc.Cost += dc;
                         acc.Tokens += dt;
+                        acc.In += ci;
+                        acc.Cached += cc;
+                        acc.Out += co;
                     }
                     break;
                 }
@@ -226,6 +245,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
             {
                 Node = s.Node, Step = s.Step, Attempt = Math.Max(1, s.Attempt), Attempts = Math.Max(1, s.Attempts.Count), Agents = [.. s.Agents],
                 StartedAt = Stamp(s.Start), EndedAt = Stamp(s.End), DurationMs = ms, ModelCalls = s.Calls, Tokens = s.Tokens,
+                InputTokens = split ? s.In : null, CachedTokens = split ? s.Cached : null, OutputTokens = split ? s.Out : null,
                 Cost = Math.Round(s.Cost, 6), Heal = s.Heal > 0 ? s.Heal : null,
                 Tools = [.. s.Tools.OrderBy(t => t.Key.Tool, StringComparer.Ordinal).ThenBy(t => t.Key.Decision, StringComparer.Ordinal)
                     .Select(t => new TraceTool { Tool = t.Key.Tool, Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision), Count = t.Value })],
@@ -239,6 +259,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
             {
                 Agent = a, StartedAt = x.Start is { } s ? Stamp(s) : null, EndedAt = x.End is { } e ? Stamp(e) : null, DurationMs = x.Ms,
                 ModelCalls = x.Calls, Tokens = x.Tokens, Cost = Math.Round(x.Cost, 6), ToolCalls = x.ToolCalls,
+                InputTokens = split ? x.In : null, CachedTokens = split ? x.Cached : null, OutputTokens = split ? x.Out : null,
                 Subagents = [.. Enum.GetValues<DeveloperSubagent>().Where(x.Subs.ContainsKey).Select(sub =>
                 {
                     var v = x.Subs[sub];
@@ -259,7 +280,11 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         {
             RunId = run.Id, Phase = Wire.ParseEnum<RunPhase>(run.Phase), StartedAt = Stamp(started), EndedAt = ended is { } en ? Stamp(en) : null,
             DurationMs = Math.Max(0, (last - started).TotalMilliseconds),
-            Totals = new TraceTotals { ModelCalls = calls, Tokens = lastTokens, Cost = Math.Round(lastCost, 6), ToolCalls = toolCalls, Denied = denied },
+            Totals = new TraceTotals
+            {
+                ModelCalls = calls, Tokens = lastTokens, Cost = Math.Round(lastCost, 6), ToolCalls = toolCalls, Denied = denied,
+                InputTokens = split && calls > 0 ? totalIn : null, CachedTokens = split && calls > 0 ? totalCached : null, OutputTokens = split && calls > 0 ? totalOut : null,
+            },
             Counters = counters, Agents = agentList, Spans = spanList,
         };
     }

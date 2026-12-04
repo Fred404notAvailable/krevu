@@ -75,3 +75,19 @@ test('the audit export of a mock run carries the tool calls by name, never their
   expect(audit.entries.length).toBeGreaterThan(0);
   expect(audit.entries.every((e) => Object.keys(e.arguments).every((k) => k === 'path'))).toBe(true);
 });
+
+test('the tokens split into input, cached and output only when every cost record says how', () => {
+  const ev = (type: string, payload: object, s: number): RunEvent =>
+    ({ contractVersion: 1, type, runId: 'r', at: `2026-12-04T10:00:${String(s).padStart(2, '0')}.000Z`, payload, origin: { node: 'architect', step: 0, attempt: 1 } }) as unknown as RunEvent;
+  const events = [
+    ev('agent.started', { agent: 'architect', step: 'x' }, 0),
+    ev('cost.updated', { cost: 0.002, tokens: 1500, cap: 1, remaining: 1, call: { input: 1200, cached: 800, output: 300 } }, 1),
+    ev('cost.updated', { cost: 0.003, tokens: 1700, cap: 1, remaining: 1, call: { input: 150, cached: 0, output: 50 } }, 2),
+  ];
+  const t = buildTrace('r', 'done', events);
+  expect(t.totals).toMatchObject({ tokens: 1700, inputTokens: 1350, cachedTokens: 800, outputTokens: 350 });
+  expect(t.agents[0]).toMatchObject({ inputTokens: 1350, cachedTokens: 800, outputTokens: 350 });
+  const older = buildTrace('r', 'done', [...events, ev('cost.updated', { cost: 0.004, tokens: 1900, cap: 1, remaining: 1 }, 3)]);
+  expect(older.totals.inputTokens).toBeUndefined();
+  expect(older.spans[0].outputTokens).toBeUndefined();
+});

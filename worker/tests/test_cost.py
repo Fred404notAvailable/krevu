@@ -98,3 +98,16 @@ def test_the_estimate_against_real_usage_is_logged_in_debug_output(caplog):
         caplog.clear()
         call_model(client, tracker, config, "prompt_optimizer", "select", messages)
     assert not [r for r in caplog.records if r.name == "krevu_worker.tokens"]
+
+
+def test_each_cost_record_says_how_its_call_split():
+    """From Phase 6 on: input (cached included), the cached part and output, per call, adding up to the tokens."""
+    t, events = tracker(1.0)
+    t.record(Usage(input_tokens=4800, cached_input_tokens=3200, output_tokens=400))
+    t.record(Usage(input_tokens=1000, cached_input_tokens=0, output_tokens=50))
+    calls = [p["call"] for _, p in events]
+    assert calls == [{"input": 4800, "cached": 3200, "output": 400}, {"input": 1000, "cached": 0, "output": 50}]
+    assert events[-1][1]["tokens"] == sum(c["input"] + c["output"] for c in calls)
+    # A provider that reports more cached tokens than input is clamped, never trusted past the input.
+    t.record(Usage(input_tokens=10, cached_input_tokens=99, output_tokens=1))
+    assert events[-1][1]["call"] == {"input": 10, "cached": 10, "output": 1}

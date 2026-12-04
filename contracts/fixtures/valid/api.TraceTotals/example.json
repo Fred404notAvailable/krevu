@@ -1,6 +1,9 @@
 {
   "modelCalls": 5,
   "tokens": 7200,
+  "inputTokens": 6400,
+  "cachedTokens": 4100,
+  "outputTokens": 800,
   "cost": 0.011,
   "toolCalls": 2,
   "denied": 1

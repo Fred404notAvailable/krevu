@@ -1536,6 +1536,10 @@
         "remaining": {
           "type": "number",
           "description": "cap minus cost; below zero when the cap was passed."
+        },
+        "call": {
+          "$ref": "common.schema.json#/$defs/CallTokens",
+          "description": "The model call this record is for (one cost.updated per call), from Phase 6 on. Absent in older runs."
         }
       }
     },

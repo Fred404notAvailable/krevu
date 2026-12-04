@@ -336,6 +336,12 @@ class CostUpdatedPayload(BaseModel):
         float | None,
         Field(description='cap minus cost; below zero when the cap was passed.'),
     ] = None
+    call: Annotated[
+        common_schema.CallTokens | None,
+        Field(
+            description='The model call this record is for (one cost.updated per call), from Phase 6 on. Absent in older runs.'
+        ),
+    ] = None
 
 
 class ToolDecidedPayload(BaseModel):

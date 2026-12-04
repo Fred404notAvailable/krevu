@@ -38,6 +38,15 @@ class Id(RootModel[str]):
     ]
 
 
+class CallTokens(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    input: Annotated[int, Field(ge=0)]
+    cached: Annotated[int, Field(ge=0)]
+    output: Annotated[int, Field(ge=0)]
+
+
 class Acknowledgement(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

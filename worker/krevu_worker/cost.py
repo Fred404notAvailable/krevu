@@ -80,15 +80,19 @@ class CostTracker:
             self.reserved = max(0.0, self.reserved - reserved)
             self.cost += spent
             self.tokens += usage.input_tokens + usage.output_tokens
-            self._updated()
+            # This call's own split (input with the cached part, and output), so the trace can tell them apart.
+            self._updated({"input": max(0, int(usage.input_tokens)), "cached": max(0, min(int(usage.cached_input_tokens), int(usage.input_tokens))),
+                           "output": max(0, int(usage.output_tokens))})
         return spent
 
     def raise_cap(self, cap: float) -> None:
         self.cap = float(cap)
 
-    def _updated(self) -> None:
-        self.emit("cost.updated", {"cost": _round(self.cost), "tokens": self.tokens, "cap": self.cap,
-                                   "remaining": _round(self.cap - self.cost)})
+    def _updated(self, call: dict[str, int] | None = None) -> None:
+        payload: dict = {"cost": _round(self.cost), "tokens": self.tokens, "cap": self.cap, "remaining": _round(self.cap - self.cost)}
+        if call is not None:
+            payload["call"] = call
+        self.emit("cost.updated", payload)
 
 
 def call_model(client, tracker: CostTracker, config: ModelConfig, agent: str, step: str, messages: list[Message],

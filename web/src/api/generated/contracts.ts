@@ -922,6 +922,15 @@ export interface CostUpdatedPayload {
    * cap minus cost; below zero when the cap was passed.
    */
   remaining?: number;
+  call?: CallTokens;
+}
+/**
+ * The model call this record is for (one cost.updated per call), from Phase 6 on. Absent in older runs.
+ */
+export interface CallTokens {
+  input: number;
+  cached: number;
+  output: number;
 }
 export interface SkillsSelectedEvent {
   contractVersion: ContractVersion;
@@ -1291,9 +1300,18 @@ export interface TraceTotals {
    */
   modelCalls: number;
   /**
-   * Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.
+   * Input plus output tokens, as the cost records store them. inputTokens, cachedTokens and outputTokens split them when every record says how (runs from Phase 6 on).
    */
   tokens: number;
+  /**
+   * Input tokens, the cached ones included. Present when every cost record of the run says how its call split (runs from Phase 6 on).
+   */
+  inputTokens?: number;
+  /**
+   * The part of the input served from the provider's cache.
+   */
+  cachedTokens?: number;
+  outputTokens?: number;
   /**
    * US dollars: the sum of the cost records, which is the run's cost.
    */
@@ -1314,6 +1332,9 @@ export interface TraceAgent {
   durationMs: number;
   modelCalls: number;
   tokens: number;
+  inputTokens?: number;
+  cachedTokens?: number;
+  outputTokens?: number;
   cost: number;
   toolCalls: number;
   subagents: TraceSubagent[];
@@ -1352,6 +1373,9 @@ export interface TraceSpan {
   durationMs: number;
   modelCalls: number;
   tokens: number;
+  inputTokens?: number;
+  cachedTokens?: number;
+  outputTokens?: number;
   cost: number;
   /**
    * Heal attempts in this step.
@@ -1545,6 +1569,14 @@ export interface RetryWithHint {
   type: 'retry_with_hint';
   runId: Id;
   hint: string;
+}
+/**
+ * One model call's tokens as the provider reported them: input (cached included), the cached part of it, and output. The run's tokens count input plus output.
+ */
+export interface CallTokens1 {
+  input: number;
+  cached: number;
+  output: number;
 }
 /**
  * That a key is stored for a provider. The key itself is never sent back.

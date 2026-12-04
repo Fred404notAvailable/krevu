@@ -13,20 +13,23 @@ export const traceable = (view: RunView | null | undefined) => !!view && (view.s
 
 const AGENTS: AgentId[] = ['prompt_optimizer', 'architect', 'developer', 'security', 'qa', 'review', 'devops'];
 
-interface Acc { calls: number; tokens: number; cost: number; tools: number; ms: number; start?: string; end?: string; subs: Map<string, { tools: number; tasks: number; start?: string; end?: string }> }
+interface Acc { calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; tools: number; ms: number; start?: string; end?: string; subs: Map<string, { tools: number; tasks: number; start?: string; end?: string }> }
 
 export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunEvent[]): RunTrace {
-  type Span = { node: string; step: number; attempt: number; attempts: Set<number>; agents: AgentId[]; start: number; end: number; calls: number; tokens: number; cost: number; heal: number; tools: Map<string, number> };
+  type Span = { node: string; step: number; attempt: number; attempts: Set<number>; agents: AgentId[]; start: number; end: number; calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; heal: number; tools: Map<string, number> };
   const spans: Span[] = [];
   const byKey = new Map<string, Span>();
   const agents = new Map<AgentId, Acc>();
-  const acc = (a: AgentId) => agents.get(a) ?? agents.set(a, { calls: 0, tokens: 0, cost: 0, tools: 0, ms: 0, subs: new Map() }).get(a)!;
+  const acc = (a: AgentId) => agents.get(a) ?? agents.set(a, { calls: 0, tokens: 0, cost: 0, inp: 0, cached: 0, out: 0, tools: 0, ms: 0, subs: new Map() }).get(a)!;
   const requests = new Map<string, { tool: string; span?: Span }>();
   let lastCost = 0;
   let lastTokens = 0;
   let calls = 0;
   let toolCalls = 0;
   let denied = 0;
+  // The split shows only when every cost record carries it (runs from Phase 6 on).
+  let split = true;
+  const all = { inp: 0, cached: 0, out: 0 };
   let counters: RunCounters | undefined;
   let current: Span | undefined;
   let auto = 0;
@@ -39,7 +42,7 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       const key = `${origin.node}#${origin.step}`;
       let s = byKey.get(key);
       if (!s) {
-        s = { node: origin.node, step: origin.step, attempt: 0, attempts: new Set(), agents: [], start: Infinity, end: -Infinity, calls: 0, tokens: 0, cost: 0, heal: 0, tools: new Map() };
+        s = { node: origin.node, step: origin.step, attempt: 0, attempts: new Set(), agents: [], start: Infinity, end: -Infinity, calls: 0, tokens: 0, cost: 0, inp: 0, cached: 0, out: 0, heal: 0, tools: new Map() };
         byKey.set(key, s);
         spans.push(s);
       }
@@ -48,7 +51,7 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       if (origin.attempt === s.attempt) { s.start = Math.min(s.start, at); s.end = Math.max(s.end, at); }
       current = s;
     } else if (e.type === 'agent.started' && (!current || !current.agents.includes(p.agent as AgentId) || !p.subagent)) {
-      current = { node: String(p.agent), step: auto++, attempt: 1, attempts: new Set([1]), agents: [], start: at, end: at, calls: 0, tokens: 0, cost: 0, heal: 0, tools: new Map() };
+      current = { node: String(p.agent), step: auto++, attempt: 1, attempts: new Set([1]), agents: [], start: at, end: at, calls: 0, tokens: 0, cost: 0, inp: 0, cached: 0, out: 0, heal: 0, tools: new Map() };
       spans.push(current);
     } else if (current && !origin) {
       current.end = Math.max(current.end, at);
@@ -81,12 +84,16 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
         lastCost = Math.max(lastCost, cost);
         lastTokens = Math.max(lastTokens, tokens);
         calls += 1;
+        const c = p.call as { input: number; cached: number; output: number } | undefined;
+        if (!c) split = false;
+        const ci = c?.input ?? 0; const cc = c?.cached ?? 0; const co = c?.output ?? 0;
+        all.inp += ci; all.cached += cc; all.out += co;
         if (span) {
-          span.calls += 1; span.cost += dc; span.tokens += dt;
+          span.calls += 1; span.cost += dc; span.tokens += dt; span.inp += ci; span.cached += cc; span.out += co;
           const who = span.agents[span.agents.length - 1] ?? 'developer';
           if (!span.agents.includes(who)) span.agents.push(who);
           const x = acc(who);
-          x.calls += 1; x.cost += dc; x.tokens += dt;
+          x.calls += 1; x.cost += dc; x.tokens += dt; x.inp += ci; x.cached += cc; x.out += co;
         }
         break;
       }
@@ -131,6 +138,7 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
     return {
       node: s.node, step: s.step, attempt: Math.max(1, s.attempt), attempts: Math.max(1, s.attempts.size), agents: s.agents,
       startedAt: iso(s.start), endedAt: iso(s.end), durationMs: ms, modelCalls: s.calls, tokens: s.tokens, cost: round(s.cost),
+      ...(split ? { inputTokens: s.inp, cachedTokens: s.cached, outputTokens: s.out } : {}),
       ...(s.heal ? { heal: s.heal } : {}), tools,
     };
   });
@@ -139,6 +147,7 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
     return {
       agent: a, ...(x.start ? { startedAt: x.start } : {}), ...(x.end ? { endedAt: x.end } : {}), durationMs: x.ms,
       modelCalls: x.calls, tokens: x.tokens, cost: round(x.cost), toolCalls: x.tools,
+      ...(split ? { inputTokens: x.inp, cachedTokens: x.cached, outputTokens: x.out } : {}),
       subagents: [...x.subs.entries()].map(([subagent, v]) => ({
         subagent: subagent as TraceAgent['subagents'][number]['subagent'], ...(v.start ? { startedAt: v.start } : {}), ...(v.end ? { endedAt: v.end } : {}),
         durationMs: v.start && v.end ? Math.max(0, Date.parse(v.end) - Date.parse(v.start)) : 0, toolCalls: v.tools, tasks: v.tasks,
@@ -150,7 +159,10 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
   return {
     runId, phase, startedAt: iso(first), ...(['done', 'failed', 'completed_with_errors'].includes(phase) ? { endedAt: iso(last) } : {}),
     durationMs: Math.max(0, last - first),
-    totals: { modelCalls: calls, tokens: lastTokens, cost: round(lastCost), toolCalls, denied },
+    totals: {
+      modelCalls: calls, tokens: lastTokens, cost: round(lastCost), toolCalls, denied,
+      ...(split && calls > 0 ? { inputTokens: all.inp, cachedTokens: all.cached, outputTokens: all.out } : {}),
+    },
     ...(counters ? { counters } : {}), agents: outAgents, spans: outSpans,
   };
 }

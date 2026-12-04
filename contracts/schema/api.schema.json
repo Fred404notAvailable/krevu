@@ -526,7 +526,21 @@
         "tokens": {
           "type": "integer",
           "minimum": 0,
-          "description": "Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them."
+          "description": "Input plus output tokens, as the cost records store them. inputTokens, cachedTokens and outputTokens split them when every record says how (runs from Phase 6 on)."
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens, the cached ones included. Present when every cost record of the run says how its call split (runs from Phase 6 on)."
+        },
+        "cachedTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The part of the input served from the provider's cache."
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
         },
         "cost": {
           "type": "number",
@@ -576,6 +590,18 @@
           "minimum": 0
         },
         "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cachedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
           "type": "integer",
           "minimum": 0
         },
@@ -686,6 +712,18 @@
           "minimum": 0
         },
         "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cachedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
           "type": "integer",
           "minimum": 0
         },

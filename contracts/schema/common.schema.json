@@ -18,6 +18,30 @@
       "type": "string",
       "minLength": 1
     },
+    "CallTokens": {
+      "description": "One model call's tokens as the provider reported them: input (cached included), the cached part of it, and output. The run's tokens count input plus output.",
+      "type": "object",
+      "required": [
+        "input",
+        "cached",
+        "output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cached": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "Acknowledgement": {
       "description": "A critical security finding the person accepted at Gate 2, with their reason in one short line.",
       "type": "object",

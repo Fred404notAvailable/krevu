@@ -39,6 +39,9 @@ function Format-Secs([double]$ms) { return ($ms / 1000).ToString('0.0', [Globali
 Write-Host ""
 Write-Host "Run $($t.runId): $($t.phase), $(Format-Secs $t.durationMs)" -ForegroundColor Cyan
 Write-Host ("Totals: {0} model calls, {1:N0} tokens, {2}, {3} tool calls ({4} refused)" -f $t.totals.modelCalls, $t.totals.tokens, (Format-Money $t.totals.cost), $t.totals.toolCalls, $t.totals.denied)
+if ($null -ne $t.totals.inputTokens) {
+    Write-Host ("Tokens: {0:N0} in ({1:N0} cached), {2:N0} out" -f $t.totals.inputTokens, $t.totals.cachedTokens, $t.totals.outputTokens)
+}
 if ($t.counters) {
     Write-Host ("Counters: heal {0}, security {1}, review {2}, changes {3}, Developer rounds {4} of {5}" -f $t.counters.heal, $t.counters.security, $t.counters.review, $t.counters.changes, $t.counters.developer, $t.counters.developerCap)
 }
@@ -50,7 +53,7 @@ $t.agents | ForEach-Object {
         Agent  = $_.agent
         Time   = Format-Secs $_.durationMs
         Calls  = $_.modelCalls
-        Tokens = '{0:N0}' -f $_.tokens
+        Tokens = if ($null -ne $_.inputTokens) { '{0:N0} in ({1:N0} cached) / {2:N0} out' -f $_.inputTokens, $_.cachedTokens, $_.outputTokens } else { '{0:N0}' -f $_.tokens }
         Cost   = Format-Money $_.cost
         Tools  = $_.toolCalls
         Subs   = (($_.subagents | ForEach-Object { "$($_.subagent) ($($_.toolCalls) tools)" }) -join ', ')

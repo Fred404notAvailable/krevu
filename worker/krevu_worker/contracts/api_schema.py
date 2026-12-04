@@ -143,10 +143,24 @@ class TraceTotals(BaseModel):
     tokens: Annotated[
         int,
         Field(
-            description='Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.',
+            description='Input plus output tokens, as the cost records store them. inputTokens, cachedTokens and outputTokens split them when every record says how (runs from Phase 6 on).',
             ge=0,
         ),
     ]
+    inputTokens: Annotated[
+        int | None,
+        Field(
+            description='Input tokens, the cached ones included. Present when every cost record of the run says how its call split (runs from Phase 6 on).',
+            ge=0,
+        ),
+    ] = None
+    cachedTokens: Annotated[
+        int | None,
+        Field(
+            description="The part of the input served from the provider's cache.", ge=0
+        ),
+    ] = None
+    outputTokens: Annotated[int | None, Field(ge=0)] = None
     cost: Annotated[
         float,
         Field(
@@ -269,6 +283,9 @@ class TraceSpan(BaseModel):
     durationMs: Annotated[float, Field(ge=0.0)]
     modelCalls: Annotated[int, Field(ge=0)]
     tokens: Annotated[int, Field(ge=0)]
+    inputTokens: Annotated[int | None, Field(ge=0)] = None
+    cachedTokens: Annotated[int | None, Field(ge=0)] = None
+    outputTokens: Annotated[int | None, Field(ge=0)] = None
     cost: Annotated[float, Field(ge=0.0)]
     heal: Annotated[
         int | None, Field(description='Heal attempts in this step.', ge=0)
@@ -323,6 +340,9 @@ class TraceAgent(BaseModel):
     ]
     modelCalls: Annotated[int, Field(ge=0)]
     tokens: Annotated[int, Field(ge=0)]
+    inputTokens: Annotated[int | None, Field(ge=0)] = None
+    cachedTokens: Annotated[int | None, Field(ge=0)] = None
+    outputTokens: Annotated[int | None, Field(ge=0)] = None
     cost: Annotated[float, Field(ge=0.0)]
     toolCalls: Annotated[int, Field(ge=0)]
     subagents: list[TraceSubagent]

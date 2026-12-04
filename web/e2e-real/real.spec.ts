@@ -100,6 +100,7 @@ test('1. setup goes through the API and a run plays the whole story (15: through
   await page.getByRole('tab', { name: 'Trace' }).click();
   const trace = page.getByTestId('trace-panel');
   await expect(trace.getByTestId('trace-cost')).toHaveText(cost);
+  await expect(trace.getByTestId('trace-token-split')).toContainText(/[\d,]+ in \([\d,]+ cached\) · [\d,]+ out/);
   for (const agent of ['architect', 'developer', 'review']) await expect(trace.locator(`[data-agent="${agent}"]`)).toBeVisible();
   for (const node of ['develop', 'qa', 'security', 'commit']) await expect(trace.locator(`[data-node="${node}"]`).first()).toBeVisible();
 });

@@ -50,6 +50,11 @@ export function TracePanel({ view }: { view: RunView | null }) {
             <span className="text-bone" data-testid="trace-cost">{money(trace.totals.cost)}</span> · {trace.totals.toolCalls} tool call{trace.totals.toolCalls === 1 ? '' : 's'}
             {trace.totals.denied ? `, ${trace.totals.denied} refused` : ''} · {duration(trace.durationMs)}
           </p>
+          {trace.totals.inputTokens !== undefined && (
+            <p className="m-0 mt-0.5 text-[12px] text-mute" data-testid="trace-token-split">
+              {trace.totals.inputTokens.toLocaleString('en-US')} in ({(trace.totals.cachedTokens ?? 0).toLocaleString('en-US')} cached) · {(trace.totals.outputTokens ?? 0).toLocaleString('en-US')} out
+            </p>
+          )}
         </div>
         <Button size="sm" variant="ghost" onClick={() => { void saveAudit(); }}>Download audit</Button>
       </div>
@@ -64,7 +69,9 @@ export function TracePanel({ view }: { view: RunView | null }) {
                 <span className="h-2 overflow-hidden rounded-full bg-ink" aria-hidden="true">
                   <span className={`block h-full rounded-full ${TONE[a.agent] ?? 'bg-mute'}`} style={{ width: `${share(a.cost, trace.totals.cost)}%` }} />
                 </span>
-                <span className="font-mono text-mute">{money(a.cost)} · {a.modelCalls} call{a.modelCalls === 1 ? '' : 's'}</span>
+                <span className="font-mono text-mute" title={a.inputTokens !== undefined ? `${a.inputTokens} in (${a.cachedTokens ?? 0} cached), ${a.outputTokens ?? 0} out` : `${a.tokens} tokens`}>
+                  {money(a.cost)} · {a.modelCalls} call{a.modelCalls === 1 ? '' : 's'}
+                </span>
               </li>
             ))}
           </ul>

@@ -150,6 +150,46 @@ public class TraceTests
         Assert.DoesNotContain("outside the project", json);
     }
 
+    /// <summary>From Phase 6 on each cost record says how its call split: the trace adds input, cached and output per step,
+    /// per agent and in total, and they agree with the token count. A run with any record lacking it shows no split.</summary>
+    [Fact]
+    public async Task TheTokensSplitIntoInputCachedAndOutputWhenEveryRecordSaysHow()
+    {
+        using var f = new KrevuFactory(record: true);
+        var token = f.ActAsWorker();
+        var (_, _, runId) = await TestApi.StartRun(f, Prompt);
+        var w = TestApi.Worker(f, token);
+        JsonObject Call(double cost, int tokens, int input, int cached, int output)
+        {
+            var c = Cost(cost, tokens);
+            c["call"] = new JsonObject { ["input"] = input, ["cached"] = cached, ["output"] = output };
+            return c;
+        }
+        foreach (var e in new[]
+        {
+            E("agent.started", runId, new() { ["agent"] = "architect", ["step"] = "Planning" }, "architect", 0, 1, 1),
+            E("cost.updated", runId, Call(0.002, 1500, 1200, 800, 300), "architect", 0, 1, 2),
+            E("agent.started", runId, new() { ["agent"] = "developer", ["subagent"] = "db", ["step"] = "task:db" }, "develop", 1, 1, 3),
+            E("cost.updated", runId, Call(0.005, 3700, 2000, 1500, 200), "develop", 1, 1, 4),
+        })
+            Assert.True((await w.PostAsync("/internal/events", TestApi.Body(e))).IsSuccessStatusCode);
+        var c = f.CreateClient();
+        var t = await TestApi.Read<RunTrace>(await c.GetAsync($"/api/runs/{runId}/trace"));
+        Assert.Equal((3200, 2300, 500), (t.Totals.InputTokens, t.Totals.CachedTokens, t.Totals.OutputTokens));
+        Assert.Equal(t.Totals.Tokens, t.Totals.InputTokens + t.Totals.OutputTokens);
+        Assert.Equal((1200, 800, 300), (t.Agents.Single(a => a.Agent == AgentId.Architect).InputTokens, t.Agents.Single(a => a.Agent == AgentId.Architect).CachedTokens, t.Agents.Single(a => a.Agent == AgentId.Architect).OutputTokens));
+        var develop = t.Spans.Single(s => s.Node == "develop");
+        Assert.Equal((2000, 1500, 200), (develop.InputTokens, develop.CachedTokens, develop.OutputTokens));
+
+        // An older record without the split: the trace does not pretend to know it.
+        await w.PostAsync("/internal/events", TestApi.Body(E("cost.updated", runId, Cost(0.006, 4000), "develop", 1, 1, 5)));
+        var older = await TestApi.Read<RunTrace>(await c.GetAsync($"/api/runs/{runId}/trace"));
+        Assert.Null(older.Totals.InputTokens);
+        Assert.Null(older.Totals.CachedTokens);
+        Assert.All(older.Spans, s => Assert.Null(s.OutputTokens));
+        Assert.Equal(4000, older.Totals.Tokens);
+    }
+
     [Fact]
     public async Task AnUnknownRunHasNoTrace()
     {

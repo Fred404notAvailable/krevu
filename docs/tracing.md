@@ -9,7 +9,7 @@ collected.
 | Stored data | What the trace takes from it |
 |---|---|
 | The run's events, with their `origin` (graph node, step, attempt) | the steps, their agents, start and end times, heal attempts, the loop counters (`review.opened`, `rounds.exhausted`) |
-| The cost records (`cost.updated`, one per model call, with the run's running totals) | model calls, tokens and cost: each call is the difference from the record before it |
+| The cost records (`cost.updated`, one per model call, with the run's running totals and, from Phase 6 on, the call's own input, cached and output tokens) | model calls, tokens and cost: each call is the difference from the record before it; the split adds up each call's own counts |
 | `tool.requested` / `tool.decided` events, and ToolAudit | tool calls per step and per agent, with the tool gate's decision |
 | The run's row | its phase, start and end |
 
@@ -17,7 +17,8 @@ collected.
 
 The contract is `RunTrace` in `contracts/schema/api.schema.json`:
 
-- **Totals:** model calls, tokens, cost, tool calls, refused tool calls. The cost is the sum of the
+- **Totals:** model calls, tokens, cost, tool calls, refused tool calls, and the tokens split into
+  input (the cached ones included), cached and output. The cost is the sum of the
   cost records, which is the run's cost.
 - **Per agent:** start, end, time spent (its steps added up), model calls, tokens, cost, tool calls,
   and the Developer's sub-agents (start, end, tool calls, tasks).
@@ -29,11 +30,13 @@ The contract is `RunTrace` in `contracts/schema/api.schema.json`:
 - **The counters:** heal, security, review and change rounds, and the Developer rounds with their
   cap.
 
-Two things the stored data cannot say, so the trace does not guess:
+**The token split.** Each cost record carries its call's own `call: {input, cached, output}`
+(input includes the cached part, as the provider reports it), and the trace adds them up per step,
+per agent and in total. Runs recorded before this existed have records without it: for such a run
+the trace shows only the token count and leaves the split out, rather than show a partial one.
 
-- **Input, cached and output tokens.** A cost record keeps the run's total tokens (input plus
-  output), not the three apart, so the trace reports one token count. Splitting them would mean
-  recording more per call, which this phase does not do.
+One thing the stored data cannot say, so the trace does not guess:
+
 - **The cost of each Developer sub-agent.** Sub-agents of one wave call the model at the same time,
   and a cost record does not say which call it was, so their calls and cost are counted with the
   Developer's. Their tool calls are counted per sub-agent.

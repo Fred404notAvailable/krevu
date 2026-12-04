@@ -1103,6 +1103,9 @@
             "$ref": "common.schema.json#/$defs/Id"
           },
           "description": "Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out)."
+        },
+        "git": {
+          "$ref": "#/$defs/GitState"
         }
       }
     },
@@ -1417,6 +1420,17 @@
       "properties": {
         "stats": {
           "$ref": "common.schema.json#/$defs/RunSummaryStats"
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "completed_with_errors"
+          ],
+          "description": "completed_with_errors: the approved files are in the project, but the commit failed (detail says why). Absent means completed."
+        },
+        "detail": {
+          "type": "string",
+          "description": "What happened after Export: the commit skipped, or why it failed and what to do."
         }
       }
     },
@@ -2073,6 +2087,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "created": {
+          "type": "boolean",
+          "description": "false: the run's commit already existed (a restart); no second commit was made."
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "Krevu created the repository (git init -b main) for this commit."
+        },
+        "merge": {
+          "type": "string",
+          "description": "How to bring the change into the person's branch, e.g. git merge krevu/run-1a2b3c4d."
         }
       },
       "description": "The DevOps agent committed the approved change."
@@ -2319,6 +2345,53 @@
         },
         "origin": {
           "$ref": "common.schema.json#/$defs/EventOrigin"
+        }
+      }
+    },
+    "GitState": {
+      "description": "The project folder's git state at Gate 2 (git.preflight), for the files to export.",
+      "type": "object",
+      "required": [
+        "repository",
+        "dirty",
+        "runBranch",
+        "authorSet"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "boolean",
+          "description": "false: not a git repository (Gate 2 asks: create one, or skip the commit)."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The branch checked out now."
+        },
+        "head": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files to export that have uncommitted changes: Approve stays disabled until they are committed or stashed, or left out."
+        },
+        "runBranch": {
+          "type": "string",
+          "description": "The branch the commit goes on: krevu/run-<8 characters of the run ID>."
+        },
+        "existing": {
+          "type": "string",
+          "description": "The run's commit, when its branch already holds it."
+        },
+        "authorSet": {
+          "type": "boolean",
+          "description": "Krevu's settings name the commit's author."
+        },
+        "error": {
+          "type": "string",
+          "description": "git could not be asked (the commit will fail and say why)."
         }
       }
     }

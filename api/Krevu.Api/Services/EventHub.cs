@@ -113,7 +113,7 @@ public sealed class EventHub(IServiceScopeFactory scopes, TimeProvider time, ILo
 /// <summary>How each event moves the run's summary and its gates. Mirrors the mock engine.</summary>
 public static class RunState
 {
-    public static readonly string[] Finished = ["done", "failed", "interrupted"];
+    public static readonly string[] Finished = ["done", "completed_with_errors", "failed", "interrupted"];
     /// <summary>A run in these phases waits for the person; a restart does not interrupt it.</summary>
     public static readonly string[] Waiting = ["plan-gate", "write-gate", "review-gate", "handback"];
 
@@ -171,7 +171,7 @@ public static class RunState
                 if (p["cost"] is JsonValue c && c.TryGetValue<double>(out var cost)) run.Cost = cost;
                 break;
             case "run.finished":
-                run.Phase = "done";
+                run.Phase = S("outcome") == "completed_with_errors" ? "completed_with_errors" : "done";
                 run.Paused = false;
                 run.FinishedAt = at;
                 break;

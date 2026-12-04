@@ -15,7 +15,7 @@ export type Timestamp = string;
 export type ChatStatus = 'running' | 'needs-you' | 'done' | 'failed' | 'idle';
 export type ChatRole = 'user' | 'crew' | 'system';
 /**
- * interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.
+ * interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3. completed_with_errors: the approved files are in the project, but a later step (the commit) failed.
  */
 export type RunPhase =
   | 'planning'
@@ -27,6 +27,7 @@ export type RunPhase =
   | 'handback'
   | 'review-gate'
   | 'done'
+  | 'completed_with_errors'
   | 'failed'
   | 'interrupted';
 /**
@@ -298,6 +299,11 @@ export interface ResolveGateRequest {
    * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
    */
   acknowledged?: Id[];
+  /**
+   * At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.
+   */
+  commit?: 'create_repository' | 'skip';
+  gitAuthor?: GitAuthor;
 }
 export interface Plan {
   /**
@@ -356,6 +362,13 @@ export interface PlanPackage {
    * dotnet only: the .csproj to add it to, when the project has more than one.
    */
   project?: string;
+}
+/**
+ * At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings.
+ */
+export interface GitAuthor {
+  name: string;
+  email: string;
 }
 /**
  * A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.
@@ -677,6 +690,7 @@ export interface ReviewOpenedPayload {
    * Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out).
    */
   blocking?: Id[];
+  git?: GitState;
 }
 /**
  * One file the run changed, against the project as it was when the run started.
@@ -727,6 +741,40 @@ export interface RunCounters {
    */
   developer: number;
   developerCap: number;
+}
+/**
+ * The project folder's git state at Gate 2 (git.preflight), for the files to export.
+ */
+export interface GitState {
+  /**
+   * false: not a git repository (Gate 2 asks: create one, or skip the commit).
+   */
+  repository: boolean;
+  /**
+   * The branch checked out now.
+   */
+  branch?: string;
+  head?: string;
+  /**
+   * Files to export that have uncommitted changes: Approve stays disabled until they are committed or stashed, or left out.
+   */
+  dirty: string[];
+  /**
+   * The branch the commit goes on: krevu/run-<8 characters of the run ID>.
+   */
+  runBranch: string;
+  /**
+   * The run's commit, when its branch already holds it.
+   */
+  existing?: string;
+  /**
+   * Krevu's settings name the commit's author.
+   */
+  authorSet: boolean;
+  /**
+   * git could not be asked (the commit will fail and say why).
+   */
+  error?: string;
 }
 export interface RunPausedEvent {
   contractVersion: ContractVersion;
@@ -806,6 +854,14 @@ export interface RunFinishedEvent {
 }
 export interface RunFinishedPayload {
   stats: RunSummaryStats;
+  /**
+   * completed_with_errors: the approved files are in the project, but the commit failed (detail says why). Absent means completed.
+   */
+  outcome?: 'completed' | 'completed_with_errors';
+  /**
+   * What happened after Export: the commit skipped, or why it failed and what to do.
+   */
+  detail?: string;
 }
 export interface RunSummaryStats {
   filesChanged: number;
@@ -1067,6 +1123,18 @@ export interface CommitCreatedPayload {
   message: string;
   branch: string;
   files: string[];
+  /**
+   * false: the run's commit already existed (a restart); no second commit was made.
+   */
+  created?: boolean;
+  /**
+   * Krevu created the repository (git init -b main) for this commit.
+   */
+  initialized?: boolean;
+  /**
+   * How to bring the change into the person's branch, e.g. git merge krevu/run-1a2b3c4d.
+   */
+  merge?: string;
 }
 export interface RunStoppedEvent {
   contractVersion: ContractVersion;
@@ -1140,12 +1208,20 @@ export interface SettingsPatch {
   costCap?: number;
   models?: AgentModelsPatch;
   approvals?: Approvals;
+  gitAuthor?: GitAuthor1;
 }
 export interface Approvals {
   /**
    * Stop before every file write, not only at the plan and the review.
    */
   gateBeforeWrite: boolean;
+}
+/**
+ * The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.
+ */
+export interface GitAuthor1 {
+  name: string;
+  email: string;
 }
 /**
  * PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.
@@ -1243,6 +1319,10 @@ export interface ResumeRun {
    * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
    */
   acknowledged?: Id[];
+  /**
+   * At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.
+   */
+  commit?: 'create_repository' | 'skip';
 }
 /**
  * With decision 'edit' at a plan gate: the plan as the person changed it.
@@ -1352,6 +1432,7 @@ export interface Settings {
   models: AgentModels;
   approvals: Approvals;
   modelKeys: ModelKeyInfo[];
+  gitAuthor?: GitAuthor1;
 }
 export interface ToolRequest {
   contractVersion: ContractVersion;

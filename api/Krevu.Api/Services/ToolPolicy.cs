@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 using Krevu.Api.Data;
 using Krevu.Api.Http;
@@ -24,7 +25,7 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// deps.install and test.run, all in the run's sandbox, never on the project folder or the host.
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
-public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work)
+public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null)
 {
     /// <summary>The tools Phase 3 runs.</summary>
     public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "fs.list", "fs.read", "vault.search_skills", "vault.read_skill" };
@@ -43,15 +44,72 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
         }
         if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
-        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names))}.");
+        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names).Concat(GitTools.Names))}.");
     }
 
     /// <summary>Decide any request: the read-only rules, then the write and run rules for the run.</summary>
     public (ToolDecision Decision, string Reason) Decide(ToolRequest req, string workspace, RunWork? run)
     {
+        if (GitTools.Names.Contains(req.Tool)) return DecideGit(req.Tool, run!, Wire.Enum(req.Agent));
         if (!WorkTools.Names.Contains(req.Tool)) return Decide(req.Tool, req.Arguments, workspace);
         // Write and run tools name sandbox paths (relative, checked by SandboxPath and inside the container).
         return WorkTools.Decide(req.Tool, req.Arguments, run!, req.Subagent is { } s ? Wire.Enum(s) : null);
+    }
+
+    /// <summary>git.preflight reads the project's git state once the plan is approved; git.commit, only DevOps after Gate 2.</summary>
+    public static (ToolDecision Decision, string Reason) DecideGit(string tool, RunWork run, string agent)
+    {
+        if (!run.PlanApproved) return (ToolDecision.Denied, "git is not used before you approve the plan at Gate 1");
+        if (tool == "git.preflight") return (ToolDecision.Allowed, "Reads the project folder's git state (no change to it).");
+        if (agent != "devops") return (ToolDecision.Denied, "only the DevOps agent commits");
+        return run.ReviewApproved
+            ? (ToolDecision.Allowed, "You approved the changes at Gate 2: the exported files are committed on the run's own branch.")
+            : (ToolDecision.Denied, "nothing is committed before you approve the changes at Gate 2");
+    }
+
+    /// <summary>Run git.preflight or git.commit. The paths are the run's changed files only, whatever the caller names.</summary>
+    public async Task<ToolOutcome> RunGitAsync(string tool, JsonObject args, RunWork run, KrevuDb db, CancellationToken ct)
+    {
+        string? Str(string name) => args[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (git is null || sandbox is null) return ToolOutcome.Error("failed", "git is not set up in this API.");
+        try
+        {
+            var changed = sandbox.Exists(run.RunId)
+                ? (await sandbox.DiffAsync(run.RunId, ct)).Select(d => d.Path).ToHashSet(StringComparer.Ordinal)
+                : [];
+            var asked = args["paths"] is JsonArray a ? a.Select(p => p is JsonValue v && v.TryGetValue<string>(out var s) ? s : "").ToList() : [.. changed];
+            if (asked.FirstOrDefault(p => !changed.Contains(p)) is { } other)
+                return ToolOutcome.Error("denied", $"{other} is not a file this run changed: only the run's changes are committed.");
+            var row = await db.Settings.AsNoTracking().FirstOrDefaultAsync(r => r.Key == "settings", ct);
+            var author = row is null ? null : KrevuJson.Read<Settings>(row.Json).GitAuthor;
+            if (tool == "git.preflight")
+            {
+                var pre = await git.PreflightAsync(run.ProjectFolder, run.RunId, asked, ct);
+                var json = pre.ToJson();
+                json["authorSet"] = author is not null;
+                return ToolOutcome.Ok(json);
+            }
+            if (author is null) return ToolOutcome.Error("denied", "Krevu's settings do not name the commit's author: set it at Gate 2 or in Settings.");
+            var r = await git.CommitAsync(run.ProjectFolder, run.RunId, asked, Str("subject") ?? "", Str("body") ?? "", (author.Name, author.Email),
+                args["init"] is JsonValue iv && iv.TryGetValue<bool>(out var init) && init, ct);
+            return ToolOutcome.Ok(new JsonObject
+            {
+                ["sha"] = r.Sha, ["branch"] = r.Branch, ["created"] = r.Created, ["initialized"] = r.Initialized, ["checkedOut"] = r.CheckedOut,
+                ["merge"] = r.CheckedOut ? null : $"git merge {r.Branch}",
+            });
+        }
+        catch (GitException e)
+        {
+            return ToolOutcome.Error(e.Code, e.Message);
+        }
+        catch (Sandbox.SandboxException e)
+        {
+            return ToolOutcome.Error(e.Code, e.Message);
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return ToolOutcome.Error("failed", $"git could not run: {e.Message}");
+        }
     }
 
     private static IEnumerable<string> PathsIn(JsonObject args)
@@ -100,7 +158,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
     /// <summary>Decide, run (when allowed), audit, and answer one request.</summary>
     public async Task<ToolResponse> HandleAsync(ToolRequest req, string workspace, KrevuDb db, TimeProvider time, CancellationToken ct)
     {
-        var run = WorkTools.Names.Contains(req.Tool) ? await RunWork.LoadAsync(db, req.RunId, workspace, ct) : null;
+        var run = WorkTools.Names.Contains(req.Tool) || GitTools.Names.Contains(req.Tool) ? await RunWork.LoadAsync(db, req.RunId, workspace, ct) : null;
         var (decision, reason) = Decide(req, workspace, run);
         var now = Clock.Now(time);
         db.ToolAudit.Add(new ToolAuditRow
@@ -114,7 +172,9 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         switch (decision)
         {
             case ToolDecision.Allowed:
-                var outcome = run is not null
+                var outcome = run is not null && GitTools.Names.Contains(req.Tool)
+                    ? await RunGitAsync(req.Tool, req.Arguments, run, db, ct)
+                    : run is not null
                     ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)
                     : await work.ReadAsync(req.Tool, req.Arguments, req.RunId, ct) ?? Run(req.Tool, req.Arguments, workspace);
                 // Content the worker gets back never carries a secret's value (SecretMask).

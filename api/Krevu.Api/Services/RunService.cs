@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
-    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox)
+    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -79,6 +79,10 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
             && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged, ct) is { Count: > 0 } open)
             return Wire.Error(409, ApiErrorError.Conflict,
                 "Acknowledge each critical security finding before you approve, or leave its file out: " + string.Join("; ", open) + ".", open);
+        if (gate.Kind == "review" && req.Decision == GateDecision.Approve && await CommitProblemAsync(runId, req, ct) is { } commitProblem)
+            return Wire.Error(409, ApiErrorError.Conflict, commitProblem);
+        if (gate.Kind == "review" && req.GitAuthor is { } author)
+            await settings.PatchAsync(new SettingsPatch { GitAuthor = author }, ct);
         gate.Decision = Wire.Enum(req.Decision);
         gate.Comment = req.Comment;
         await db.SaveChangesAsync(ct);
@@ -91,12 +95,39 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.Comment is not null) cmd["comment"] = req.Comment;
         if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
         if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review") cmd["acknowledged"] = new JsonArray([.. ack.Select(i => (JsonNode)i)]);
+        if (req.Commit is { } commit && gate.Kind == "review") cmd["commit"] = Wire.Enum(commit);
         if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
 
         gate.Decision = null;
         gate.Comment = null;
         await db.SaveChangesAsync(ct);
         return Wire.Error(503, ApiErrorError.Internal, "The worker is not reachable. Try again in a moment.");
+    }
+
+    /// <summary>
+    /// Gate 2's git rules (docs/security-review-devops.md): a project that is not a repository needs the person's
+    /// choice; files to export with uncommitted changes are refused before Export; the commit needs an author.
+    /// </summary>
+    public async Task<string?> CommitProblemAsync(string runId, ResolveGateRequest req, CancellationToken ct)
+    {
+        if (await FindAsync(runId, ct) is not { } run || await db.Projects.FindAsync([run.ProjectId], ct) is not { } project) return null;
+        var opened = await db.Events.Where(e => e.RunId == runId && e.Type == "review.opened").OrderByDescending(e => e.Seq).Select(e => e.Json).FirstOrDefaultAsync(ct);
+        // Only a gate that showed git's state asks these questions (the Phase 2 script's gate does not).
+        if (opened is null || JsonNode.Parse(opened)?["payload"] is not JsonObject p || p["git"] is not JsonObject) return null;
+        var files = req.ApprovedPaths?.ToList() ?? (p["files"] as JsonArray ?? []).Select(f => (string?)f ?? "").Where(f => f.Length > 0).ToList();
+        if (files.Count == 0) return null;
+        GitPreflight pre;
+        try { pre = await git.PreflightAsync(project.Folder, runId, files, ct); }
+        catch (GitException) { return null; }                       // the commit says what went wrong
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { return null; }
+        if (!pre.Repository && req.Commit is null)
+            return "The project folder is not a git repository. Choose Create a repository here, or Skip the commit.";
+        if (pre.Repository && pre.Dirty.Count > 0)
+            return "These files have changes you have not committed, and the run would overwrite them: " + string.Join(", ", pre.Dirty)
+                + ". Commit or stash them first, or leave them out.";
+        if ((pre.Repository || req.Commit == ResolveGateRequestCommit.CreateRepository) && req.GitAuthor is null && (await settings.GetAsync(ct)).GitAuthor is null)
+            return "Say who the commit is by (a name and an email) before you approve.";
+        return null;
     }
 
     /// <summary>The run's latest scan: critical findings still open, in a file that is exported, and not acknowledged now.</summary>

@@ -1,15 +1,9 @@
-import type { AcceptanceResult, ReviewComment, RunCounters, SecurityFinding } from '../../api/generated/contracts';
+import type { AcceptanceResult, ReviewComment, RunCounters } from '../../api/generated/contracts';
 import type { RunView } from '../runs/runView';
 
 const SEVERITY_TONE: Record<string, string> = {
   critical: 'text-fail', high: 'text-fail', medium: 'text-caution', low: 'text-mute', info: 'text-mute',
 };
-
-/** The critical findings that keep Approve disabled: open, in a kept file (or none), not acknowledged. */
-export function blockingFindings(findings: SecurityFinding[] | null, kept: string[] | undefined, acked: string[]): SecurityFinding[] {
-  return (findings ?? []).filter((f) => f.severity === 'critical' && (f.state ?? 'open') === 'open'
-    && (!kept || !f.file || kept.includes(f.file)) && !acked.includes(f.id));
-}
 
 const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : '');
 

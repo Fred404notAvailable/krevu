@@ -159,6 +159,12 @@ class ResumeRun(BaseModel):
             description='With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.'
         ),
     ] = None
+    commit: Annotated[
+        Literal['create_repository', 'skip'] | None,
+        Field(
+            description='At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.'
+        ),
+    ] = None
 
 
 class WorkerCommand(

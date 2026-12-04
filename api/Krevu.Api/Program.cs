@@ -51,6 +51,7 @@ builder.Services.AddSingleton<IPathGuard>(sp => sp.GetRequiredService<PathGuard>
 builder.Services.AddSingleton(sp => new ReadOnlyTools(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<ToolPolicy>();
 builder.Services.AddSingleton<WorkTools>();
+builder.Services.AddSingleton<GitTools>();
 // The sandbox (docs/sandbox.md): one Docker container per run, through the docker CLI.
 builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));

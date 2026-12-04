@@ -66,10 +66,18 @@ test('1. setup goes through the API and a run plays the whole story', async ({ p
   const files = async () => ((await (await page.request.get(`/api/projects/${runs.at(-1)!.projectId}/files`)).json()).files as { path: string }[]).map((f) => f.path);
   expect(await files()).not.toContain('src/users.ts');
 
-  await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
+  // The demo folder is not a git repository: Approve waits for the choice, then for the commit's author.
+  const approve = gate(page).getByRole('button', { name: /^Approve changes/ });
+  await expect(approve).toBeDisabled();
+  await gate(page).getByLabel('Create a repository here and commit').check();
+  await expect(approve).toBeDisabled();
+  await gate(page).getByLabel('Commit author').fill('Krevu E2E');
+  await gate(page).getByLabel('Email').fill('e2e@example.test');
+  await approve.click();
   const done = page.getByTestId('finished-card');
   await expect(done).toContainText('Done');
   await expect(done).toContainText('5 of 5');
+  await expect(page.getByTestId('commit-result')).toContainText(/Committed [0-9a-f]{7} to krevu\/run-[0-9a-z]{8} in the new repository/);
   await expect(page.getByTestId('status-chip')).toContainText('Done');
   expect(await files()).toEqual(expect.arrayContaining(['src/db.ts', 'src/auth.ts', 'src/users.ts', 'src/server.ts', 'tests/users.test.ts']));
 });
@@ -99,6 +107,9 @@ test('3. reload mid-run: the chat opens with its state and the stream carries on
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('[data-step="architect"]')).toHaveAttribute('data-state', 'done');
   await expect(gate(page)).toContainText('Approve the changes?', { timeout: 60_000 });
+  // The tests share the demo folder: test 1 may already have made it a repository (with an author).
+  const skip = gate(page).getByLabel('Skip the commit (the files still go into the project)');
+  if (await skip.count()) await skip.check();
   await gate(page).getByRole('button', { name: /^Approve changes/ }).click();
   await expect(page.getByTestId('finished-card')).toBeVisible();
 

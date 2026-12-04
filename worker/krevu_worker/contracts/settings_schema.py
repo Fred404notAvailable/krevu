@@ -44,6 +44,16 @@ class Approvals(BaseModel):
     ]
 
 
+class GitAuthor(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: Annotated[str, Field(max_length=100, min_length=1, pattern='^[^\\r\\n<>]+$')]
+    email: Annotated[
+        str, Field(max_length=200, min_length=3, pattern='^[^\\s<>@]+@[^\\s<>@]+$')
+    ]
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -56,3 +66,4 @@ class Settings(BaseModel):
     models: AgentModels
     approvals: Approvals
     modelKeys: list[ModelKeyInfo]
+    gitAuthor: GitAuthor | None = None

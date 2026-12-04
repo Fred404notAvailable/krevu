@@ -42,6 +42,7 @@ from .. import contract_io
 from ..agents import architect as architect_agent
 from ..agents import developer as developer_agent
 from ..agents import qa as qa_agent
+from ..agents import devops as devops_agent
 from ..agents import review as review_agent
 from ..agents import security as security_agent
 from ..agents import prompt_optimizer as optimizer_agent
@@ -232,6 +233,19 @@ class GraphRun:
             ctx.emit("log.line", {"agent": agent, "stream": "system", "text": f"$ {a.result.get('command', 'install')}  (exit {a.result.get('exitCode')})"})
             for line in out:
                 ctx.emit("log.line", {"agent": agent, "stream": "stdout", "text": line[:300]})
+
+    def _git_state(self, paths: list[str]) -> dict[str, Any]:
+        """git.preflight for Gate 2 (the API's tool, never git itself)."""
+        answer = self.tools.call("devops", "git.preflight", {"paths": paths})
+        if not answer.ok:
+            return {"repository": False, "dirty": [], "runBranch": "", "authorSet": False, "error": answer.message}
+        r = answer.result
+        out = {"repository": bool(r.get("repository")), "dirty": list(r.get("dirty", [])), "runBranch": str(r.get("runBranch", "")),
+               "authorSet": bool(r.get("authorSet"))}
+        for k in ("branch", "head", "existing"):
+            if r.get(k):
+                out[k] = str(r[k])
+        return out
 
     @staticmethod
     def _counters(s: RunState) -> dict[str, int]:
@@ -588,6 +602,8 @@ class GraphRun:
                                        "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1,
                                        "counters": self._counters(s), "cost": round(self.tracker.cost, 6),
                                        "blocking": [f["id"] for f in security_agent.unacknowledged(s.security_findings, None)]}
+            if diff:
+                payload["git"] = self._git_state([d["path"] for d in diff])
             self.emit("review.opened", payload)
             gate_id = f"gate_{new_nonce()}"
             more = ("" if s.change_rounds < MAX_CHANGE_ROUNDS
@@ -631,7 +647,9 @@ class GraphRun:
                 return {**base, "status": "reopen", "gate_detail": why}
             findings = [{**f, "state": "acknowledged"} if f["id"] in acknowledged and f.get("state", "open") == "open" else f
                         for f in s.security_findings]
+            choice = cmd.get("commit")
             return {**base, "status": "running", "approved_paths": kept, "security_findings": findings,
+                    "commit_choice": choice if choice in ("create_repository", "skip") else None,
                     "acknowledged": [i for i in acknowledged if any(f["id"] == i for f in s.security_findings)]}
 
         def after_review_gate(s: RunState) -> str:
@@ -639,7 +657,7 @@ class GraphRun:
                 return END
             if s.status == "reopen":
                 return "open_review"
-            return "changes" if s.change_comment else "commit"
+            return "changes" if s.change_comment else "export"
 
         def changes(s: RunState) -> dict:
             """Changes asked for at Gate 2: a Developer task on the plan's files, then the tests again."""
@@ -669,12 +687,19 @@ class GraphRun:
                 owners[p] = task["id"]
             return {"files": files, "file_tasks": owners, "change_comment": None, **self._spent()}
 
-        def commit(s: RunState) -> dict:
-            """After the approval the API copied the approved files into the project (Export). DevOps is
-            scripted until Phase 5: it reports a commit, but nothing is committed yet."""
+        def export(s: RunState) -> dict:
+            """Gate 2 approved: Export copies the approved files into the project. The commit node then commits them
+            on the run's own branch (agents/devops.py, through the API's git tools); if Export worked but the commit
+            did not, the run ends completed_with_errors: the files are in the project, and the message says what to do."""
             self.check()
             ctx = self._ctx(s)
             self._replay(ctx, s)
+            resolved: dict[str, Any] = {"gateId": s.gate_id or "", "kind": "review", "decision": "approved", "edited": False}
+            if s.acknowledged:
+                resolved["acknowledged"] = list(s.acknowledged)
+            self.emit("gate.resolved", resolved)
+            ctx.finished("review", "You approved the changes.")
+            ctx.started("devops", "Committing the change")
             args: dict[str, Any] = {} if s.approved_paths is None else {"paths": s.approved_paths}
             answer = self.tools.call("devops", "sandbox.export", args)
             if not answer.ok:
@@ -683,23 +708,57 @@ class GraphRun:
                 return {"status": "failed", "reason": message, **self._spent()}
             r = answer.result
             written, deleted = list(r.get("written", [])), list(r.get("deleted", []))
-            ctx.emit("log.line", {"agent": "devops", "stream": "system",
-                                  "text": f"Copied {len(written)} file{'s' if len(written) != 1 else ''} into your project"
-                                          + (f" and deleted {len(deleted)}" if deleted else "") + "."})
+            ctx.log(f"Copied {len(written)} file{'s' if len(written) != 1 else ''} into your project"
+                    + (f" and deleted {len(deleted)}" if deleted else "") + ".", "devops", "system")
             for p in r.get("conflicts", []):
-                ctx.emit("log.line", {"agent": "devops", "stream": "stderr",
-                                      "text": f"{p}: you changed it in your project during the run, so it was left as you have it."})
+                ctx.log(f"{p}: you changed it in your project during the run, so it was left as you have it.", "devops", "stderr")
+            exported = written + deleted
+            return {"exported": exported, "status": "running", **self._spent()}
+
+        def commit(s: RunState) -> dict:
+            """DevOps: the commit of what Export copied (a restart after Export starts here: nothing is copied twice)."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            exported = list(s.exported or [])
             tests = (s.qa or {}).get("tests", [])
             passing = sum(t["outcome"] == "passed" for t in tests)
-            self._continuation(s).commit(s.gate_id or "", self.started_monotonic, files=written + deleted, tests=(passing, len(tests)),
-                                         acknowledged=s.acknowledged)
-            return {"gate_id": None, "gate_kind": None, "status": "done", "exported": written + deleted, **self._spent()}
+            outcome = devops_agent.commit(ctx, prompt=s.prompt, files=exported, choice=s.commit_choice, review=s.review, qa=s.qa,
+                                          findings=s.security_findings, heal_attempts=s.heal_attempt) if exported else \
+                {"ok": False, "skipped": "No file was copied into the project, so there is nothing to commit."}
+            finished: dict[str, Any] = {}
+            done_commit = None
+            if outcome["ok"]:
+                c = outcome["commit"]
+                done_commit = c
+                event = {"sha": c["sha"], "message": c.get("subject", f"The run's commit on {c['branch']}"), "branch": c["branch"],
+                         "files": exported, "created": c["created"], "initialized": c["initialized"]}
+                if c.get("merge"):
+                    event["merge"] = c["merge"]
+                ctx.progress("devops", f"Committed {len(exported)} files to {c['branch']}", "git.commit")
+                self.emit("commit.created", event)
+                ctx.finished("devops", f"Committed to {c['branch']}." + (f" Merge it with: {c['merge']}" if c.get("merge") else ""))
+            elif "skipped" in outcome:
+                ctx.log(outcome["skipped"], "devops", "system")
+                ctx.finished("devops", "Not committed: " + outcome["skipped"])
+                finished = {"detail": outcome["skipped"]}
+            else:
+                detail = (f"Your approved files are in the project, but {outcome['error'][0].lower() + outcome['error'][1:]} "
+                          "Commit them yourself, or fix the cause and run again.")
+                ctx.log(outcome["error"], "devops", "stderr")
+                ctx.finished("devops", "The commit failed.")
+                finished = {"outcome": "completed_with_errors", "detail": detail}
+            import time
+            duration = int((time.monotonic() - self.started_monotonic) * 1000)
+            self.emit("run.finished", {"stats": {"filesChanged": len(exported), "testsPassing": passing, "testsTotal": len(tests),
+                                                 "cost": round(self.tracker.cost, 6), "durationMs": max(duration, 0)}, **finished})
+            return {"gate_id": None, "gate_kind": None, "status": "done", "exported": exported, "commit": done_commit, **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
                          ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("roundcap", roundcap),
                          ("open_review", open_review),
-                         ("review_gate", review_gate), ("changes", changes), ("commit", commit)]:
+                         ("review_gate", review_gate), ("changes", changes), ("export", export), ("commit", commit)]:
             g.add_node(name, self._tagged(name, fn))
         g.add_edge(START, "prompt_optimizer")
         g.add_edge("prompt_optimizer", "architect")
@@ -723,7 +782,8 @@ class GraphRun:
         g.add_edge("revfix", "qa")
         g.add_edge("secfix", "qa")
         g.add_edge("open_review", "review_gate")
-        g.add_conditional_edges("review_gate", capped(after_review_gate), ["commit", "changes", "open_review", "roundcap", END])
+        g.add_conditional_edges("review_gate", capped(after_review_gate), ["export", "changes", "open_review", "roundcap", END])
+        g.add_conditional_edges("export", lambda s: END if s.status == "failed" else "commit", ["commit", END])
         g.add_edge("changes", "qa")
         g.add_edge("commit", END)
         return g

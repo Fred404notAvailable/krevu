@@ -42,7 +42,7 @@ def comparable(events: list[dict]) -> list[dict]:
 
 def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
     """Phase 4: the planning half (through the plan gate's approval, or the whole run when it never
-    gets there) and the rest from the answer at Gate 2 on (DevOps, still scripted). The Developer, QA, the heal loop, Security and Review
+    gets there) and the rest from the answer at Gate 2 on (Export and DevOps). The Developer, QA, the heal loop, Security and Review
     between them are real: test_developer.py and test_qa_heal.py check them. In the rest, file lists
     are sorted (parallel tasks finish in either order)."""
     cut = next((i + 1 for i, e in enumerate(events) if e["type"] == "gate.resolved" and e["payload"]["kind"] == "plan"
@@ -51,7 +51,7 @@ def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
     rest = []
     for e in events[qa:]:
         p = dict(e["payload"])
-        if e["type"] == "file.changed" or (e["type"] == "agent.progress" and p.get("agent") == "developer"):
+        if e["type"] == "file.changed" or (e["type"] == "agent.progress" and p.get("agent") in ("developer", "devops")):
             continue
         # Gate 2 and the export are real (test_gate2.py): compare their files, not their text.
         if e["type"] == "log.line" and p.get("agent") in ("devops", "developer", "qa"):
@@ -64,6 +64,11 @@ def halves(events: list[dict]) -> tuple[list[dict], list[dict]]:
             p["files"] = sorted(p["files"])
         if e["type"] == "review.opened":
             p = {"files": p["files"]}
+        # DevOps is real (test_devops.py): the commit's files are compared, not its SHA, branch or subject.
+        if e["type"] == "commit.created":
+            p = {"files": p["files"]}
+        if e["type"] == "agent.finished" and p.get("agent") == "devops":
+            p = {"agent": "devops"}
         if e["type"] == "gate.opened" and p.get("kind") == "review":
             p.pop("detail", None)
         rest.append({**e, "payload": p})

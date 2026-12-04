@@ -1,0 +1,17 @@
+{
+  "contractVersion": 1,
+  "type": "run.finished",
+  "runId": "run_7f3a91c2",
+  "at": "2026-12-04T10:00:00.000Z",
+  "payload": {
+    "stats": {
+      "filesChanged": 2,
+      "testsPassing": 6,
+      "testsTotal": 6,
+      "cost": 0.4,
+      "durationMs": 61000
+    },
+    "outcome": "completed_with_errors",
+    "detail": "Your approved files are in the project, but the commit failed: git update-ref failed. Commit them yourself, or run again."
+  }
+}

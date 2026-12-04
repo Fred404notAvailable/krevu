@@ -187,7 +187,10 @@ public static class GraphWait
 
     public static async Task Answer(HttpClient c, string runId, JsonObject gate, string decision = "approve")
     {
-        var res = await c.PostAsync($"/api/runs/{runId}/gates/{gate["payload"]!["gateId"]}", TestApi.Body(new JsonObject { ["decision"] = decision }));
+        var body = new JsonObject { ["decision"] = decision };
+        // Gate 2 in a folder that is not a repository asks what to do with the commit: these tests skip it.
+        if ((string?)gate["payload"]!["kind"] == "review" && decision == "approve") body["commit"] = "skip";
+        var res = await c.PostAsync($"/api/runs/{runId}/gates/{gate["payload"]!["gateId"]}", TestApi.Body(body));
         Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
     }
 }

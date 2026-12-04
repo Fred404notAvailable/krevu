@@ -64,6 +64,11 @@ class FakeTools:
         self.installed: list[str] = []
         #: security.scan answers in order (the last repeats): {"findings": [...], "notRun": {...}}; none found when empty.
         self.scan_results: list[dict] = []
+        #: The project folder's git, as git.preflight and git.commit see it: commits made ({sha, branch, paths, subject, body,
+        #: init}); repository False for a folder that is not one; dirty paths; commit_error to make git.commit fail.
+        self.git = {"repository": True, "branch": "main", "head": "a" * 40, "dirty": [], "authorSet": True, "existing": None}
+        self.commits: list[dict] = []
+        self.commit_error: str | None = None
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -146,6 +151,36 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
             t.baseline = dict(t.project)
     if tool == "sandbox.diff":
         return ok({"files": fake_diff(t)})
+    if tool in ("git.preflight", "git.commit"):
+        changed = {d["path"] for d in fake_diff(t)}
+        asked = args.get("paths", sorted(changed))
+        if any(p not in changed for p in asked):
+            return err("denied", "only the run's changes are committed")
+        branch = f"krevu/run-{t_run_suffix(request['runId'])}"
+        g = t.git
+        if tool == "git.preflight":
+            r = {"repository": g["repository"], "dirty": [p for p in g["dirty"] if p in asked], "runBranch": branch, "authorSet": g["authorSet"]}
+            if g["repository"]:
+                r |= {"branch": g["branch"], "head": g["head"]}
+            if g["existing"]:
+                r["existing"] = g["existing"]
+            return ok(r)
+        if request["agent"] != "devops":
+            return err("denied", "only the DevOps agent commits")
+        if not t.review_approved:
+            return err("denied", "nothing is committed before you approve the changes at Gate 2")
+        if t.commit_error:
+            return err("failed", t.commit_error)
+        if g["existing"]:
+            return ok({"sha": g["existing"], "branch": branch, "created": False, "initialized": False, "checkedOut": False, "merge": f"git merge {branch}"})
+        if not g["repository"] and not args.get("init"):
+            return err("not_found", "The project folder is not a git repository.")
+        sha = "%040x" % (len(t.commits) + 0xC0FFEE)
+        t.commits.append({"sha": sha, "branch": branch, "paths": list(asked), "subject": args["subject"], "body": args["body"], "init": bool(args.get("init"))})
+        init = not g["repository"]
+        g["existing"] = sha
+        g["repository"] = True
+        return ok({"sha": sha, "branch": branch, "created": True, "initialized": init, "checkedOut": init, "merge": None if init else f"git merge {branch}"})
     if tool == "sandbox.export":
         if not t.review_approved:
             return err("denied", "nothing goes into the project before you approve the changes at Gate 2")
@@ -238,7 +273,11 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
 
 
 WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export",
-              "deps.add", "security.scan")
+              "deps.add", "security.scan", "git.preflight", "git.commit")
+
+
+def t_run_suffix(run_id: str) -> str:
+    return (run_id[4:] if run_id.startswith("run_") else run_id)[:8]
 
 
 def fake_diff(t: FakeTools) -> list[dict]:
@@ -357,7 +396,7 @@ class Harness:
         return g["payload"]
 
     def answer(self, decision: str, comment: str | None = None, edited_plan: dict | None = None, n: int = 1,
-               approved_paths: list[str] | None = None, acknowledged: list[str] | None = None) -> bool:
+               approved_paths: list[str] | None = None, acknowledged: list[str] | None = None, commit: str | None = None) -> bool:
         gate = self.gate(n)
         if gate["kind"] == "review" and decision == "approve":
             self.tools.review_approved = True      # what the API records when the person answers
@@ -370,6 +409,8 @@ class Harness:
             cmd["approvedPaths"] = approved_paths
         if acknowledged is not None:
             cmd["acknowledged"] = acknowledged
+        if commit is not None:
+            cmd["commit"] = commit
         return self.run.resume(cmd)
 
     def model_calls(self, agent: str) -> list[dict]:

@@ -210,3 +210,19 @@ does not is refused with the exact problem, at most twice; then the run fails. A
 check or a `blocker` comment means changes are requested, whatever the model's verdict. Requested
 changes go to the Developer (`changes-rev-<n>`), at most 2 review rounds; QA, Security and Review
 run again after each. After that, Gate 2 shows the open comments.
+
+## DevOps (`agents/devops.py`, Phase 5)
+
+After Gate 2 is approved, the `export` node copies the approved files into the project
+(`sandbox.export`) and the `commit` node runs DevOps: `git.preflight`, then `git.commit`, both
+the API's tools (the worker never runs git). Its only model call writes the commit subject; the
+subject must be one line of at most 72 characters, hold no secret, and not read like an
+instruction. A subject that breaks a rule is written again once, then Krevu uses a plain one
+(`Krevu: <the request>`). Krevu builds the body (the review's summary, the files, the tests, the
+security states and the review verdict) and the API adds the `Krevu-Run: <run ID>` trailer.
+A folder that is not a repository is committed only if the person chose **Create a repository
+here** at Gate 2; **Skip the commit** ends the run completed without one. If the commit fails
+after Export worked, the run ends `completed_with_errors` and says what to do. The run's commit
+already on its branch (a restart) is reported, not made again. Export and the commit are separate
+nodes, so a restart after Export never copies the files twice.
+

@@ -5,13 +5,15 @@ import { Markdown } from '../../components/Markdown';
 import { ParticleRim, ParticleSurface } from '../../particles/ParticleSurface';
 import { money } from '../../lib/format';
 import type { OpenGate, RunView } from '../runs/runView';
-import { blockingFindings, Counters, ReviewVerdict, SecurityFindings } from './GateReview';
+import { GateGit } from './GateGit';
+import { Counters, ReviewVerdict, SecurityFindings } from './GateReview';
+import { blockingFindings, gitBlock, type GitAnswer } from './gateRules';
 import { InlineDiff } from './RunPanel';
 import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
-export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked }: {
-  runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: string[];
+export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked, git }: {
+  runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: string[]; git?: GitAnswer;
   /** Why Approve is disabled (an open critical finding), or nothing. */
   blocked?: string;
 }) {
@@ -24,7 +26,10 @@ export function GateActions({ runId, gate, compact = false, approvedPaths, ackno
   const approve = () => {
     const edited = gate.kind === 'plan' && ws.editingPlan ? ws.planDraft : undefined;
     if (blocked) return;
-    runs.approve(runId, gate.gateId, edited, gate.kind === 'review' ? approvedPaths : undefined, gate.kind === 'review' ? acknowledged : undefined);
+    const commit = gate.kind === 'review' && git
+      ? { choice: git.choice ?? undefined, author: git.name.trim() && git.email.trim() ? { name: git.name.trim(), email: git.email.trim() } : undefined }
+      : undefined;
+    runs.approve(runId, gate.gateId, edited, gate.kind === 'review' ? approvedPaths : undefined, gate.kind === 'review' ? acknowledged : undefined, commit);
     ws.stopEditPlan();
     ws.setRejecting(false);
   };
@@ -99,12 +104,13 @@ export function GateCard({ view }: { view: RunView }) {
   // Gate 2 with the real diff: every changed file is kept unless the person unticks it.
   const [dropped, setDropped] = useState<string[]>([]);
   const [acked, setAcked] = useState<string[]>([]);
+  const [git, setGit] = useState<GitAnswer>({ choice: null, name: '', email: '' });
   const diff = gate.kind === 'review' ? view.review?.diff : undefined;
   const kept = diff ? diff.map((d) => d.path).filter((p) => !dropped.includes(p)) : undefined;
   const blocking = gate.kind === 'review' ? blockingFindings(view.findings, kept, acked) : [];
   const blocked = blocking.length
     ? `Acknowledge ${blocking.length === 1 ? 'the critical finding' : `the ${blocking.length} critical findings`} first, or leave ${blocking.length === 1 ? 'its file' : 'their files'} out.`
-    : undefined;
+    : gate.kind === 'review' ? gitBlock(view, kept, git) : undefined;
   const excerpt = gate.kind === 'plan' && view.plan
     ? view.plan.markdown.split('\n').filter((l) => l.startsWith('- ')).slice(0, 4).join('\n')
     : '';
@@ -147,6 +153,7 @@ export function GateCard({ view }: { view: RunView }) {
           )}
           <SecurityFindings view={view} acked={acked} onAck={(id, on) => setAcked((x) => (on ? [...x, id] : x.filter((i) => i !== id)))} />
           <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
+          <GateGit view={view} kept={kept} answer={git} onChange={setGit} />
           <p className="m-0 mt-2 text-[12px] font-semibold text-bone" data-testid="export-list">
             Approving copies {kept?.length ?? 0} of {diff.length} file{diff.length === 1 ? '' : 's'} into your project{kept && kept.length ? `: ${kept.join(', ')}` : ''}.
           </p>
@@ -175,7 +182,7 @@ export function GateCard({ view }: { view: RunView }) {
       </p>
       <div className="mt-3">
         {blocked && <p className="m-0 mb-2 text-[12px] text-fail" role="status" data-testid="approve-blocked">{blocked}</p>}
-        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acked} blocked={blocked} />
+        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acked} blocked={blocked} git={git} />
       </div>
       <p className="m-0 mt-2 text-[12px] text-mute">Shortcuts: <Kbd>A</Kbd> approve{gate.kind !== 'write' && <>, <Kbd>E</Kbd> edit</>}, <Kbd>R</Kbd> reject.</p>
     </ParticleRim>

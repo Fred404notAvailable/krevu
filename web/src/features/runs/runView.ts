@@ -109,7 +109,9 @@ export interface RunView {
   /** The Review agent's verdict (acceptance checks with cited lines, comments), before the person's review gate. */
   verdict: PayloadOf<'review.verdict'> | null;
   /** The commit DevOps made after approval. */
-  commit: { sha: string; branch: string } | null;
+  commit: { sha: string; branch: string; message: string; merge?: string; created?: boolean; initialized?: boolean } | null;
+  /** How the run ended after Export: completed_with_errors when the commit failed, and what to do. */
+  outcome: { outcome: 'completed' | 'completed_with_errors'; detail?: string } | null;
   /** Why the run was stopped, if it was. */
   stopped: 'user' | 'cost_cap' | null;
   finished: RunSummaryStats | null;
@@ -129,7 +131,7 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, stopped: null,
+    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, outcome: null, stopped: null,
     finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
@@ -327,8 +329,9 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
     case 'run.finished':
       n.status = 'done';
       n.finished = e.payload.stats;
+      n.outcome = { outcome: e.payload.outcome ?? 'completed', detail: e.payload.detail };
       n.gate = null;
-      n.doing = 'Done';
+      n.doing = e.payload.outcome === 'completed_with_errors' ? 'Done, but the commit failed' : 'Done';
       act({ kind: 'system', text: 'Run finished.' });
       break;
     case 'run.failed':
@@ -370,7 +373,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       act({ kind: 'message', agent: 'review', text: `${e.payload.verdict === 'approve' ? 'Approves' : 'Asks for changes'}: ${e.payload.summary}` });
       break;
     case 'commit.created':
-      n.commit = { sha: e.payload.sha, branch: e.payload.branch };
+      n.commit = { sha: e.payload.sha, branch: e.payload.branch, message: e.payload.message, merge: e.payload.merge, created: e.payload.created, initialized: e.payload.initialized };
       act({ kind: 'tool', agent: 'devops', text: `Committed ${e.payload.sha} to ${e.payload.branch}`, tool: 'git commit' });
       break;
     case 'run.stopped':

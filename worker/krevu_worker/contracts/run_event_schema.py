@@ -301,6 +301,18 @@ class RunFinishedPayload(BaseModel):
         extra='forbid',
     )
     stats: common_schema.RunSummaryStats
+    outcome: Annotated[
+        Literal['completed', 'completed_with_errors'] | None,
+        Field(
+            description='completed_with_errors: the approved files are in the project, but the commit failed (detail says why). Absent means completed.'
+        ),
+    ] = None
+    detail: Annotated[
+        str | None,
+        Field(
+            description='What happened after Export: the commit skipped, or why it failed and what to do.'
+        ),
+    ] = None
 
 
 class RunFailedPayload(BaseModel):
@@ -409,6 +421,24 @@ class CommitCreatedPayload(BaseModel):
     message: str
     branch: str
     files: list[str]
+    created: Annotated[
+        bool | None,
+        Field(
+            description="false: the run's commit already existed (a restart); no second commit was made."
+        ),
+    ] = None
+    initialized: Annotated[
+        bool | None,
+        Field(
+            description='Krevu created the repository (git init -b main) for this commit.'
+        ),
+    ] = None
+    merge: Annotated[
+        str | None,
+        Field(
+            description="How to bring the change into the person's branch, e.g. git merge krevu/run-1a2b3c4d."
+        ),
+    ] = None
 
 
 class RunStoppedPayload(BaseModel):
@@ -499,6 +529,45 @@ class RoundsExhaustedEvent(BaseModel):
     at: common_schema.Timestamp
     payload: RoundsExhaustedPayload
     origin: common_schema.EventOrigin | None = None
+
+
+class GitState(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    repository: Annotated[
+        bool,
+        Field(
+            description='false: not a git repository (Gate 2 asks: create one, or skip the commit).'
+        ),
+    ]
+    branch: Annotated[str | None, Field(description='The branch checked out now.')] = (
+        None
+    )
+    head: str | None = None
+    dirty: Annotated[
+        list[str],
+        Field(
+            description='Files to export that have uncommitted changes: Approve stays disabled until they are committed or stashed, or left out.'
+        ),
+    ]
+    runBranch: Annotated[
+        str,
+        Field(
+            description='The branch the commit goes on: krevu/run-<8 characters of the run ID>.'
+        ),
+    ]
+    existing: Annotated[
+        str | None,
+        Field(description="The run's commit, when its branch already holds it."),
+    ] = None
+    authorSet: Annotated[
+        bool, Field(description="Krevu's settings name the commit's author.")
+    ]
+    error: Annotated[
+        str | None,
+        Field(description='git could not be asked (the commit will fail and say why).'),
+    ] = None
 
 
 class RunStartedEvent(BaseModel):
@@ -709,6 +778,7 @@ class ReviewOpenedPayload(BaseModel):
             description='Critical security findings still open: Approve is disabled until each is acknowledged (or its file is left out).'
         ),
     ] = None
+    git: GitState | None = None
 
 
 class RunPausedEvent(BaseModel):

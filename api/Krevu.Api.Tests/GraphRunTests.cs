@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Krevu.Api.Data;
+using Krevu.Api.Services;
 using Krevu.Api.Worker;
 using Krevu.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -60,7 +61,10 @@ public sealed class GraphRunTests : IDisposable
 
     private static async Task Answer(HttpClient c, string runId, JsonObject gate, string decision = "approve")
     {
-        var res = await c.PostAsync($"/api/runs/{runId}/gates/{gate["payload"]!["gateId"]}", TestApi.Body(new JsonObject { ["decision"] = decision }));
+        var body = new JsonObject { ["decision"] = decision };
+        // Gate 2 in a folder that is not a repository asks what to do with the commit: these tests skip it.
+        if ((string?)gate["payload"]!["kind"] == "review" && decision == "approve") body["commit"] = "skip";
+        var res = await c.PostAsync($"/api/runs/{runId}/gates/{gate["payload"]!["gateId"]}", TestApi.Body(body));
         Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
     }
 
@@ -132,9 +136,15 @@ public sealed class GraphRunTests : IDisposable
             Assert.Contains(writes, a => a.Subagent == "db" && a.ArgumentsJson.Contains("src/db.ts"));
         }
 
-        // Approve two of the five files: only those reach the project.
+        // Gate 2 says the demo folder is not a repository.
+        Assert.False((bool)opened["git"]!["repository"]!);
+        // Approve two of the five files, in a new repository: only those reach the project, and DevOps commits them.
         var keep = await c.PostAsync($"/api/runs/{runId}/gates/{review["payload"]!["gateId"]}",
-            TestApi.Body(new JsonObject { ["decision"] = "approve", ["approvedPaths"] = new JsonArray("src/db.ts", "src/server.ts") }));
+            TestApi.Body(new JsonObject
+            {
+                ["decision"] = "approve", ["approvedPaths"] = new JsonArray("src/db.ts", "src/server.ts"), ["commit"] = "create_repository",
+                ["gitAuthor"] = new JsonObject { ["name"] = "Krevu Test", ["email"] = "test@example.test" },
+            }));
         Assert.True(keep.IsSuccessStatusCode, await keep.Content.ReadAsStringAsync());
         var finished = await WaitFor(f, c, runId, "run.finished");
         Assert.Equal(2, (int)finished["payload"]!["stats"]!["filesChanged"]!);
@@ -143,6 +153,13 @@ public sealed class GraphRunTests : IDisposable
         Assert.Contains("usersRoutes", File.ReadAllText(Path.Combine(project.Folder, "src", "server.ts")));
         Assert.False(File.Exists(Path.Combine(project.Folder, "src", "users.ts")));
         Assert.False(File.Exists(Path.Combine(project.Folder, "tests", "users.test.ts")));
+        var commit = await WaitFor(f, c, runId, "commit.created");
+        Assert.Equal(["src/db.ts", "src/server.ts"], commit["payload"]!["files"]!.AsArray().Select(x => (string)x!).Order());
+        Assert.True((bool)commit["payload"]!["initialized"]!);
+        var (code, files, _) = await f.Service<GitTools>().RunAsync(project.Folder, ["ls-tree", "-r", "--name-only", (string)commit["payload"]!["branch"]!], default);
+        Assert.Equal(0, code);
+        // The new repository's first commit holds exactly the approved files.
+        Assert.Equal(["src/db.ts", "src/server.ts"], files.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order());
         await Wait.Until(async () => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "the sandbox to be removed", f);
     }
 

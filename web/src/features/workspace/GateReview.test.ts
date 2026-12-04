@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { SecurityFinding } from '../../api/generated/contracts';
-import { blockingFindings } from './GateReview';
+import { blockingFindings } from './gateRules';
 
 const f = (id: string, severity: SecurityFinding['severity'], state: SecurityFinding['state'], file?: string): SecurityFinding =>
   ({ id, severity, state, file, title: id, detail: id });

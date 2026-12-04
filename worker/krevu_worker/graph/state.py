@@ -80,9 +80,12 @@ class RunState(BaseModel):
     #: Review: the latest review (verdict, acceptance, comments) and the review rounds so far.
     review: dict[str, Any] | None = None
     review_rounds: int = 0
+    #: Gate 2: the person's choice for a folder that is not a git repository (create_repository, skip), and DevOps' commit.
+    commit_choice: str | None = None
+    commit: dict[str, Any] | None = None
     #: Gate 2: rounds of changes asked for so far (at most MAX_CHANGE_ROUNDS), and the latest request.
     change_rounds: int = 0
     change_comment: str | None = None
     #: The files the person kept at Gate 2 (None: all), and what Export wrote to the project.
     approved_paths: list[str] | None = None
-    exported: list[str] = Field(default_factory=list)
+    exported: list[str] | None = None

@@ -162,6 +162,14 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("acknowledged")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Acknowledged { get; init; }
+    /// <summary>At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.</summary>
+    [JsonPropertyName("commit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ResolveGateRequestCommit? Commit { get; init; }
+    /// <summary>At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings.</summary>
+    [JsonPropertyName("gitAuthor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GitAuthor? GitAuthor { get; init; }
 }
 
 /// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
@@ -234,6 +242,9 @@ public sealed record SettingsPatch
     [JsonPropertyName("approvals")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Approvals? Approvals { get; init; }
+    [JsonPropertyName("gitAuthor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GitAuthor? GitAuthor { get; init; }
 }
 
 /// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
@@ -492,6 +503,10 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("acknowledged")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Acknowledged { get; init; }
+    /// <summary>At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.</summary>
+    [JsonPropertyName("commit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ResumeRunCommit? Commit { get; init; }
 }
 
 public sealed record StopRun : WorkerCommand
@@ -1504,6 +1519,9 @@ public sealed record ReviewOpenedPayload
     [JsonPropertyName("blocking")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Blocking { get; init; }
+    [JsonPropertyName("git")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GitState? Git { get; init; }
 }
 
 public sealed record RunPausedEvent : RunEvent
@@ -1692,6 +1710,14 @@ public sealed record RunFinishedPayload
     [JsonPropertyName("stats")]
     [JsonRequired]
     public required RunSummaryStats Stats { get; init; }
+    /// <summary>completed_with_errors: the approved files are in the project, but the commit failed (detail says why). Absent means completed.</summary>
+    [JsonPropertyName("outcome")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunFinishedPayloadOutcome? Outcome { get; init; }
+    /// <summary>What happened after Export: the commit skipped, or why it failed and what to do.</summary>
+    [JsonPropertyName("detail")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Detail { get; init; }
 }
 
 public sealed record RunFailedEvent : RunEvent
@@ -2098,6 +2124,18 @@ public sealed record CommitCreatedPayload
     [JsonPropertyName("files")]
     [JsonRequired]
     public required IReadOnlyList<string> Files { get; init; }
+    /// <summary>false: the run's commit already existed (a restart); no second commit was made.</summary>
+    [JsonPropertyName("created")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Created { get; init; }
+    /// <summary>Krevu created the repository (git init -b main) for this commit.</summary>
+    [JsonPropertyName("initialized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Initialized { get; init; }
+    /// <summary>How to bring the change into the person's branch, e.g. git merge krevu/run-1a2b3c4d.</summary>
+    [JsonPropertyName("merge")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Merge { get; init; }
 }
 
 public sealed record RunStoppedEvent : RunEvent
@@ -2254,7 +2292,43 @@ public sealed record RoundsExhaustedEvent : RunEvent
     public EventOrigin? Origin { get; init; }
 }
 
-/// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.</summary>
+/// <summary>The project folder's git state at Gate 2 (git.preflight), for the files to export.</summary>
+public sealed record GitState
+{
+    /// <summary>false: not a git repository (Gate 2 asks: create one, or skip the commit).</summary>
+    [JsonPropertyName("repository")]
+    [JsonRequired]
+    public required bool Repository { get; init; }
+    /// <summary>The branch checked out now.</summary>
+    [JsonPropertyName("branch")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Branch { get; init; }
+    [JsonPropertyName("head")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Head { get; init; }
+    /// <summary>Files to export that have uncommitted changes: Approve stays disabled until they are committed or stashed, or left out.</summary>
+    [JsonPropertyName("dirty")]
+    [JsonRequired]
+    public required IReadOnlyList<string> Dirty { get; init; }
+    /// <summary>The branch the commit goes on: krevu/run-&lt;8 characters of the run ID&gt;.</summary>
+    [JsonPropertyName("runBranch")]
+    [JsonRequired]
+    public required string RunBranch { get; init; }
+    /// <summary>The run's commit, when its branch already holds it.</summary>
+    [JsonPropertyName("existing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Existing { get; init; }
+    /// <summary>Krevu's settings name the commit's author.</summary>
+    [JsonPropertyName("authorSet")]
+    [JsonRequired]
+    public required bool AuthorSet { get; init; }
+    /// <summary>git could not be asked (the commit will fail and say why).</summary>
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+}
+
+/// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3. completed_with_errors: the approved files are in the project, but a later step (the commit) failed.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RunPhase>))]
 public enum RunPhase
 {
@@ -2267,6 +2341,7 @@ public enum RunPhase
     [JsonStringEnumMemberName("handback")] Handback,
     [JsonStringEnumMemberName("review-gate")] ReviewGate,
     [JsonStringEnumMemberName("done")] Done,
+    [JsonStringEnumMemberName("completed_with_errors")] CompletedWithErrors,
     [JsonStringEnumMemberName("failed")] Failed,
     [JsonStringEnumMemberName("interrupted")] Interrupted,
 }
@@ -2397,6 +2472,20 @@ public sealed record Settings
     [JsonPropertyName("modelKeys")]
     [JsonRequired]
     public required IReadOnlyList<ModelKeyInfo> ModelKeys { get; init; }
+    [JsonPropertyName("gitAuthor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GitAuthor? GitAuthor { get; init; }
+}
+
+/// <summary>The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.</summary>
+public sealed record GitAuthor
+{
+    [JsonPropertyName("name")]
+    [JsonRequired]
+    public required string Name { get; init; }
+    [JsonPropertyName("email")]
+    [JsonRequired]
+    public required string Email { get; init; }
 }
 
 public sealed record ToolRequest : ToolMessage
@@ -2530,6 +2619,20 @@ public enum HealthReportWorker
     [JsonStringEnumMemberName("error")] Error,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ResolveGateRequestCommit>))]
+public enum ResolveGateRequestCommit
+{
+    [JsonStringEnumMemberName("create_repository")] CreateRepository,
+    [JsonStringEnumMemberName("skip")] Skip,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ResumeRunCommit>))]
+public enum ResumeRunCommit
+{
+    [JsonStringEnumMemberName("create_repository")] CreateRepository,
+    [JsonStringEnumMemberName("skip")] Skip,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<TestResultStatus>))]
 public enum TestResultStatus
 {
@@ -2598,6 +2701,13 @@ public enum RunPausedPayloadReason
     [JsonStringEnumMemberName("user")] User,
     [JsonStringEnumMemberName("user-edit")] UserEdit,
     [JsonStringEnumMemberName("budget")] Budget,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RunFinishedPayloadOutcome>))]
+public enum RunFinishedPayloadOutcome
+{
+    [JsonStringEnumMemberName("completed")] Completed,
+    [JsonStringEnumMemberName("completed_with_errors")] CompletedWithErrors,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ToolDecidedPayloadDecision>))]

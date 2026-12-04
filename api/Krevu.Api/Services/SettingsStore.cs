@@ -62,6 +62,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
             ProjectId = p.ProjectId.HasValue ? p.ProjectId.Value : s.ProjectId,
             CostCap = p.CostCap ?? s.CostCap,
             Approvals = p.Approvals ?? s.Approvals,
+            GitAuthor = p.GitAuthor ?? s.GitAuthor,
             Models = m,
         }, ct);
     }

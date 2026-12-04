@@ -148,13 +148,21 @@ function StateCards({ cur }: { cur: Current }) {
   if (v.status === 'done' && v.finished) {
     const s = v.finished;
     return (
-      <Card tone="pass" title="Done" testId="finished-card" important>
+      <Card tone={v.outcome?.outcome === 'completed_with_errors' ? 'fail' : 'pass'} title={v.outcome?.outcome === 'completed_with_errors' ? 'Done, with errors' : 'Done'} testId="finished-card" important>
         <dl className="m-0 mt-1 grid grid-cols-2 gap-x-4 gap-y-3">
           <Stat label="Files changed" value={String(s.filesChanged)} />
           <Stat label="Tests passing" value={`${s.testsPassing} of ${s.testsTotal}`} />
           <Stat label="Cost" value={money(s.cost)} />
           <Stat label="Time" value={duration(s.durationMs)} />
         </dl>
+        {v.commit && (
+          <p className="m-0 mt-3 text-[13px]" data-testid="commit-result">
+            {v.commit.created === false ? 'Already committed' : 'Committed'} <span className="font-mono">{v.commit.sha.slice(0, 7)}</span> to <span className="font-mono">{v.commit.branch}</span>
+            {v.commit.initialized ? ' in the new repository' : ''}.
+            {v.commit.merge && <> Merge it with <code className="font-mono text-bone">{v.commit.merge}</code>.</>}
+          </p>
+        )}
+        {v.outcome?.detail && <p className="m-0 mt-2 text-[13px] text-mute" data-testid="finished-detail">{v.outcome.detail}</p>}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>
           <Button size="md" variant="ghost" onClick={() => { if (cur.chat) { download(`krevu-${slug(cur.chat.title)}.md`, runReport(cur.chat, v)); toast({ tone: 'pass', text: 'Report exported.', detail: 'Saved as a Markdown file.' }); } }}>Export</Button>

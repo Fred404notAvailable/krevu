@@ -8,48 +8,139 @@
     "ModelKeyInfo": {
       "description": "That a key is stored for a provider. The key itself is never sent back.",
       "type": "object",
-      "required": ["id", "provider", "addedAt"],
+      "required": [
+        "id",
+        "provider",
+        "addedAt"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "common.schema.json#/$defs/Id" },
-        "provider": { "type": "string" },
-        "addedAt": { "$ref": "common.schema.json#/$defs/Timestamp" }
+        "id": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "addedAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
       }
     },
     "AgentModels": {
       "description": "The model each agent uses.",
       "type": "object",
-      "required": ["prompt_optimizer", "architect", "developer", "security", "qa", "review", "devops"],
+      "required": [
+        "prompt_optimizer",
+        "architect",
+        "developer",
+        "security",
+        "qa",
+        "review",
+        "devops"
+      ],
       "additionalProperties": false,
       "properties": {
-        "prompt_optimizer": { "type": "string" },
-        "architect": { "type": "string" },
-        "developer": { "type": "string" },
-        "security": { "type": "string" },
-        "qa": { "type": "string" },
-        "review": { "type": "string" },
-        "devops": { "type": "string" }
+        "prompt_optimizer": {
+          "type": "string"
+        },
+        "architect": {
+          "type": "string"
+        },
+        "developer": {
+          "type": "string"
+        },
+        "security": {
+          "type": "string"
+        },
+        "qa": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "devops": {
+          "type": "string"
+        }
       }
     },
     "Approvals": {
       "type": "object",
-      "required": ["gateBeforeWrite"],
+      "required": [
+        "gateBeforeWrite"
+      ],
       "additionalProperties": false,
       "properties": {
-        "gateBeforeWrite": { "type": "boolean", "description": "Stop before every file write, not only at the plan and the review." }
+        "gateBeforeWrite": {
+          "type": "boolean",
+          "description": "Stop before every file write, not only at the plan and the review."
+        }
       }
     },
     "Settings": {
       "type": "object",
-      "required": ["setupComplete", "projectId", "costCap", "models", "approvals", "modelKeys"],
+      "required": [
+        "setupComplete",
+        "projectId",
+        "costCap",
+        "models",
+        "approvals",
+        "modelKeys"
+      ],
       "additionalProperties": false,
       "properties": {
-        "setupComplete": { "type": "boolean" },
-        "projectId": { "type": ["string", "null"], "description": "The current project, or null." },
-        "costCap": { "type": "number", "minimum": 0, "description": "Cost cap per run, in US dollars." },
-        "models": { "$ref": "#/$defs/AgentModels" },
-        "approvals": { "$ref": "#/$defs/Approvals" },
-        "modelKeys": { "type": "array", "items": { "$ref": "#/$defs/ModelKeyInfo" } }
+        "setupComplete": {
+          "type": "boolean"
+        },
+        "projectId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The current project, or null."
+        },
+        "costCap": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Cost cap per run, in US dollars."
+        },
+        "models": {
+          "$ref": "#/$defs/AgentModels"
+        },
+        "approvals": {
+          "$ref": "#/$defs/Approvals"
+        },
+        "modelKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelKeyInfo"
+          }
+        },
+        "gitAuthor": {
+          "$ref": "#/$defs/GitAuthor"
+        }
+      }
+    },
+    "GitAuthor": {
+      "description": "The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.",
+      "type": "object",
+      "required": [
+        "name",
+        "email"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\r\\n<>]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "pattern": "^[^\\s<>@]+@[^\\s<>@]+$"
+        }
       }
     }
   }

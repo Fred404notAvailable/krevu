@@ -183,6 +183,7 @@ class SettingsPatch(BaseModel):
     costCap: Annotated[float | None, Field(ge=0.0)] = None
     models: AgentModelsPatch | None = None
     approvals: settings_schema.Approvals | None = None
+    gitAuthor: settings_schema.GitAuthor | None = None
 
 
 class ChatList(BaseModel):
@@ -209,6 +210,18 @@ class ResolveGateRequest(BaseModel):
         list[common_schema.Id] | None,
         Field(
             description='With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.'
+        ),
+    ] = None
+    commit: Annotated[
+        Literal['create_repository', 'skip'] | None,
+        Field(
+            description='At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.'
+        ),
+    ] = None
+    gitAuthor: Annotated[
+        settings_schema.GitAuthor | None,
+        Field(
+            description="At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings."
         ),
     ] = None
 

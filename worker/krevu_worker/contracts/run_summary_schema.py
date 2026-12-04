@@ -22,6 +22,7 @@ class RunPhase(
             'handback',
             'review-gate',
             'done',
+            'completed_with_errors',
             'failed',
             'interrupted',
         ]
@@ -38,11 +39,12 @@ class RunPhase(
             'handback',
             'review-gate',
             'done',
+            'completed_with_errors',
             'failed',
             'interrupted',
         ],
         Field(
-            description='interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3.'
+            description='interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3. completed_with_errors: the approved files are in the project, but a later step (the commit) failed.'
         ),
     ]
 

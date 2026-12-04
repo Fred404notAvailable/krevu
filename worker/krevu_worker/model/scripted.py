@@ -37,6 +37,7 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     **demo.DEVELOPER_SCRIPT,
     "security/explain": [{"each_finding_alone": True}],
     "review/review": [{"review_from_diff": True}],
+    "devops/subject": [{"json": {"subject": "Add the change Krevu's crew built and you approved"}}],
 }
 
 

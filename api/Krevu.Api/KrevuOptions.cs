@@ -44,6 +44,9 @@ public sealed class KrevuOptions
     public Services.ModelConfig Model => (_model ??= new ModelConfigCache(Services.ModelConfig.Load(ModelConfigPath))).Value;
     private sealed record ModelConfigCache(Services.ModelConfig Value);
 
+    /// <summary>The host's git, for DevOps' commit (GitTools). Config Krevu:Git:Exe, else "git" on the PATH.</summary>
+    public string GitExe { get; init; } = "git";
+
     public string DatabasePath => Path.Combine(DataDir, "krevu.db");
     public string LogDir => Path.Combine(DataDir, "logs");
 
@@ -74,6 +77,7 @@ public sealed class KrevuOptions
             SecretStore = k["SecretStore"] ?? (OperatingSystem.IsWindows() ? "windows" : "memory"),
             RepoRoot = repo,
             ModelMode = mode,
+            GitExe = k["Git:Exe"] ?? "git",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),
             ModelConfigPath = m["Config"] ?? Path.Combine(repo, "config", "model.json"),

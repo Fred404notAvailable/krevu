@@ -89,4 +89,16 @@ public class Gate2GitTests
         Assert.Equal(ToolDecision.Allowed, ToolPolicy.DecideGit("git.commit", run with { ReviewApproved = true }, "devops").Decision);
         Assert.Equal(ToolDecision.Denied, ToolPolicy.DecideGit("git.preflight", run with { PlanApproved = false }, "devops").Decision);
     }
+
+    [Fact]
+    public async Task ACommitThatFailedAfterExportEndsTheRunCompletedWithErrors()
+    {
+        using var f = new KrevuFactory(record: true);
+        var token = f.ActAsWorker();
+        var (_, _, runId) = await TestApi.StartRun(f);
+        await TestApi.Worker(f, token).PostAsync("/internal/events", TestApi.Body(TestApi.Event("run.finished.with-errors", runId)));
+        var run = await TestApi.Read<RunSummary>(await f.CreateClient().GetAsync($"/api/runs/{runId}"));
+        Assert.Equal(RunPhase.CompletedWithErrors, run.Phase);
+        Assert.NotNull(run.FinishedAt);
+    }
 }

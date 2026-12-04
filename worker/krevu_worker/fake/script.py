@@ -11,6 +11,7 @@ import math
 import re
 
 from . import demo
+from ..text import money, title_from_prompt  # noqa: F401 - the script's own names
 
 # The story's code: contracts/demo-project.json and contracts/demo-story.json (fake/demo.py reads them).
 SERVER_BEFORE = demo.SERVER_BEFORE
@@ -66,17 +67,6 @@ PLAN = {
          "subagent": "test_engineer", "filesAllowed": ["tests/users.test.ts"], "dependsOn": ["routes"], "acceptance": ["All five tests pass"]},
     ],
 }
-
-
-def title_from_prompt(prompt: str) -> str:
-    t = re.sub(r"[.?!]+$", "", re.sub(r"\s+", " ", prompt.strip()))
-    short = re.sub(r"\s+\S*$", "", t[:45]) + "…" if len(t) > 48 else t
-    return short[0].upper() + short[1:] if short else "New chat"
-
-
-def money(x: float) -> str:
-    """JavaScript's toFixed(2) for the amounts the script uses."""
-    return f"{math.floor(x * 100 + 0.5) / 100:.2f}"
 
 
 def plan_markdown(prompt: str, version: int, cap: float, reason: str | None = None) -> str:

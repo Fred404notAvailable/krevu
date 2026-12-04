@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 from .. import contract_io
-from ..fake.script import money, title_from_prompt
+from ..text import money, title_from_prompt
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
 from .context import AgentContext, AgentFailed

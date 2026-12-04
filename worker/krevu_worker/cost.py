@@ -83,18 +83,6 @@ class CostTracker:
             self._updated()
         return spent
 
-    # ---------------- scripted steps (the temporary continuation) ----------------
-
-    def add(self, usd: float, tokens: int) -> None:
-        """A scripted step's fixed cost. Reaching the cap stops the run, as in the fake worker."""
-        with self._lock:
-            self.cost += usd
-            self.tokens += tokens
-            self._updated()
-        if self.cost >= self.cap:
-            self.emit("budget.reached", {"cost": _round(self.cost), "cap": self.cap})
-            raise CapReached(self.cost, self.cap)
-
     def raise_cap(self, cap: float) -> None:
         self.cap = float(cap)
 

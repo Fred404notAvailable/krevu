@@ -6,14 +6,21 @@
                                                               |  ^                                                    |
                                                               v  +-- retry with a hint -- handback <-- limit, stuck, stop
                                                               qa                                                      |
-                                                                                 security <-- passes -----------------+
-                                                                                 -> open_review -> review_gate -> commit
+                                                     secfix <-- critical/high, rounds left -- security <-- passes --+
+                                                     (then qa)                                  |
+                                                     revfix <-- changes requested, rounds left -- review
+                                                     (then qa)                                  |
+                     changes <-- request changes -- review_gate <-- open_review <---------------+
+                     (then qa)                         |
+                                                       +-- approve --> export -> commit (DevOps) -> END
 
-- prompt_optimizer, architect, develop (agents/developer.py), qa (agents/qa.py) and heal
-  (a Developer fix task) are real. develop and heal work in the run's Docker sandbox through
-  the API's tool gate; qa runs the project's tests there. security, open_review, review_gate
-  and commit are the TEMPORARY scripted continuation (continuation.py): Security, Review and
-  DevOps, until Phase 5.
+- Every agent is real: prompt_optimizer, architect, develop and heal (agents/developer.py),
+  qa (agents/qa.py), security (agents/security.py), review (agents/review.py) and commit
+  (agents/devops.py). develop and the fix nodes work in the run's Docker sandbox through the
+  API's tool gate; qa runs the project's tests there; security scans there; export copies the
+  approved files into the project and commit commits them, both through the API's tools.
+- Every route into a Developer round (develop, heal, secfix, revfix, changes) goes to roundcap
+  instead once the run has used maxDeveloperRounds; roundcap hands back with the history.
 - gate1, review_gate and handback are real pauses (LangGraph interrupt): the
   checkpoint is saved and the thread ends. resume_run continues from it, after a
   worker or API restart too.
@@ -48,12 +55,10 @@ from ..agents import security as security_agent
 from ..agents import prompt_optimizer as optimizer_agent
 from ..agents.context import AgentContext, AgentFailed
 from ..cost import CapReached, CostTracker
-from ..fake import script as S
-from ..fake.run import Stopped
 from ..model.base import ModelClient, ModelError
 from ..model.config import ModelConfig
+from ..text import Stopped, money
 from ..tools import ToolGate, as_data, new_nonce
-from .continuation import ScriptedContinuation
 from .state import GateDecision, RunState
 
 #: The plan can be proposed at most this many times (the first plan and two revisions); rejecting the last one stops the run.
@@ -123,7 +128,7 @@ class RebuildFailed(Exception):
 
 class GraphRun:
     def __init__(self, run_id: str, emit_event: EmitEvent, ask_tool: AskTool, client: ModelClient, config: ModelConfig,
-                 checkpoints: Checkpoints, speed: float = 1.0, fails: str | None = None,
+                 checkpoints: Checkpoints, speed: float = 1.0,
                  now: Callable[[], dt.datetime] | None = None):
         self.run_id = run_id
         self._emit_event = emit_event
@@ -131,7 +136,6 @@ class GraphRun:
         self.config = config
         self.checkpoints = checkpoints
         self.speed = speed
-        self.fails = fails
         self.cfg = {"configurable": {"thread_id": run_id}}
         self.nonce = new_nonce()
         self.tools = ToolGate(ask_tool, run_id)
@@ -211,12 +215,6 @@ class GraphRun:
 
     def _spent(self) -> dict[str, Any]:
         return {"cost": self.tracker.cost, "tokens": self.tracker.tokens}
-
-    def _continuation(self, s: RunState) -> ScriptedContinuation:
-        self.tracker.cap = s.cost_cap
-        files = {p: c for p, c in s.files.items() if c is not None}
-        return ScriptedContinuation(self.run_id, s.prompt, s.cost_cap, s.max_heal, files, s.heal_attempt, self.emit,
-                                    self.tracker, self.check, self.speed, self._stop.is_set, fails=self.fails)
 
     def _install(self, ctx: AgentContext, agent: str) -> None:
         """Once per process: the project's packages, through deps.install (the only call with network).
@@ -855,7 +853,7 @@ class GraphRun:
             self.emit("run.failed", {"reason": "interrupted", "message": message})
             self._set(status="failed", reason=message, **self._spent())
         except CapReached:
-            self.emit("run.stopped", {"reason": "cost_cap", "detail": f"Stopped at your cost cap of ${S.money(self.tracker.cap)}."})
+            self.emit("run.stopped", {"reason": "cost_cap", "detail": f"Stopped at your cost cap of ${money(self.tracker.cap)}."})
             self._set(status="capped", reason="cost_cap", **self._spent())
         except AgentFailed as e:
             self._fail(str(e))
@@ -924,7 +922,7 @@ class GraphRun:
             return
         self._set(cost_cap=float(cap))
         if s.status == "capped":
-            self.emit("run.resumed", {"note": f"Cap raised to ${S.money(cap)}. Continuing from where it stopped."})
+            self.emit("run.resumed", {"note": f"Cap raised to ${money(cap)}. Continuing from where it stopped."})
             self._set(status="running", reason=None)
             self._drive(None)
 

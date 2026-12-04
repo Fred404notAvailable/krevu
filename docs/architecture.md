@@ -133,14 +133,17 @@ job object and goes with it. Options: `-ApiPort`, `-WebPort`, `-DataDir`,
 `KREVU_WORKER_ENGINE=graph` (the default) plays each run as a LangGraph graph
 (`worker/krevu_worker/graph/runner.py`):
 
-    prompt_optimizer -> architect -> open_gate1 -> gate1 -approve/edit-> develop -> open_review -> review_gate -> commit
-                            ^-------- reject (at most 3 plans) --+           \-> handback (healing ran out)
+    prompt_optimizer -> architect -> open_gate1 -> gate1 -approve/edit-> develop (waves) -> qa -> security -> review
+                            ^-------- reject (at most 3 plans) --+                     heal, secfix, revfix: back to qa
+                                                                  open_review -> review_gate -> export -> commit
+                                                                  (changes: back to qa; roundcap: hand back)
 
-- **The real nodes.** `prompt_optimizer` and `architect` are real agents on
-  the model (docs/model.md).
-- **The scripted nodes.** `develop`, `open_review`, `review_gate` and `commit`
-  are the **temporary** scripted continuation (`graph/continuation.py`) until
-  Phase 4. So are "Stop healing" and "Retry with a hint", which stay stubs.
+- **Every node is real** (Phase 5): the Prompt Optimizer, the Architect, the Developer (`develop`
+  and the fix nodes `heal`, `secfix`, `revfix`, `changes`), QA, Security, Review and DevOps
+  (`commit`), on the model (docs/model.md) and the API's tools. docs/agents.md says what each
+  does; docs/security-review-devops.md has the loops, their counters and the git rules. The
+  Phase 2 fake engine (`KREVU_WORKER_ENGINE=fake`) is kept only for the Phase 2 scenarios; the
+  graph uses nothing from it.
 - **Real pauses.** `gate1`, `review_gate` and `handback` are LangGraph
   interrupts. The checkpoint is saved and the run's thread ends.
 - **Checkpoints.** SQLite at `<data folder>/worker/checkpoints.db`, with one

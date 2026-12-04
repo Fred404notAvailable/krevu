@@ -79,13 +79,6 @@ def test_raising_the_cap_lets_the_call_through():
     call_model(ScriptedModelClient(), t, CONFIG, "architect", "plan", MSGS)
 
 
-def test_scripted_steps_stop_at_the_cap():
-    t, events = tracker(cap=0.05, cost=0.04)
-    with pytest.raises(CapReached):
-        t.add(0.02, 100)
-    assert [e[0] for e in events] == ["cost.updated", "budget.reached"]
-
-
 def test_the_estimate_against_real_usage_is_logged_in_debug_output(caplog):
     """Phase 4, Step A: the precheck keeps its byte-based estimate; each real usage record logs the ratio."""
     import logging

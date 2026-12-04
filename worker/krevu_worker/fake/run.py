@@ -31,8 +31,7 @@ Tool = Callable[[dict], dict]
 ALWAYS = 10**9
 
 
-class Stopped(Exception):
-    """StopRun arrived."""
+from ..text import Stopped  # noqa: E402 - one Stopped for the fake and the graph
 
 
 class CapReached(Exception):

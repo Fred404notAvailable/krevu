@@ -69,6 +69,8 @@ class FakeTools:
         self.git = {"repository": True, "branch": "main", "head": "a" * 40, "dirty": [], "authorSet": True, "existing": None}
         self.commits: list[dict] = []
         self.commit_error: str | None = None
+        #: tool -> fn(request), called before the tool answers: it may raise (a worker dying mid-node) or stop the run.
+        self.hooks: dict[str, Callable[[dict], None]] = {}
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -96,6 +98,8 @@ class FakeTools:
         contract_io.read("tool", request)
         with self.lock:
             self.requests.append(copy.deepcopy(request) | {"at": time.monotonic()})
+        if (hook := self.hooks.get(request["tool"])) is not None:
+            hook(request)
         base = {"contractVersion": 1, "requestId": request["requestId"], "runId": request["runId"]}
         tool, args = request["tool"], request["arguments"]
 
@@ -318,7 +322,7 @@ def failing_report(name: str = "users.delete", message: str = "expected 404 for 
 
 class Harness:
     def __init__(self, tmp: Path, script: dict | None = None, cap: float = 2.0, tools: FakeTools | None = None,
-                 checkpoints: Checkpoints | None = None, run_id: str = "run_graph", fails: str | None = None,
+                 checkpoints: Checkpoints | None = None, run_id: str = "run_graph",
                  retries: RetryPolicy | None = None):
         self.tmp = tmp
         self.events: list[dict] = []
@@ -331,7 +335,6 @@ class Harness:
         self.client = RetryingClient(self.scripted, retries or self.config.retry, sleep=self.sleeps.append, jitter=lambda: 0.0)
         self.run_id = run_id
         self.cap = cap
-        self.fails = fails
         #: Extra start settings (maxHealAttempts, maxDeveloperRounds).
         self.settings: dict = {}
         #: Set to simulate the worker process dying: its later events are lost.
@@ -347,7 +350,7 @@ class Harness:
 
     def new_run(self) -> GraphRun:
         """A fresh GraphRun over the same checkpoints: what a restarted worker builds."""
-        return GraphRun(self.run_id, self._emit, self.tools, self.client, self.config, self.checkpoints, speed=0, fails=self.fails,
+        return GraphRun(self.run_id, self._emit, self.tools, self.client, self.config, self.checkpoints, speed=0,
                         now=lambda: PEAK)
 
     def _emit(self, event: dict) -> int:

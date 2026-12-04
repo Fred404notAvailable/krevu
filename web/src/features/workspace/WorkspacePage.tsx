@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useApi } from '../../api';
 import type { AgentId } from '../../api';
 import { useMedia } from '../../lib/useMedia';
 import { isMod } from '../../lib/keys';
@@ -103,6 +104,28 @@ export function WorkspacePage() {
   useGateShortcuts(cur.view);
 
   useEffect(() => { document.title = cur.chat ? `${cur.chat.title} – Krevu` : 'Workspace – Krevu'; }, [cur.chat]);
+
+  // A link to one chat (/?chat=<id>, as scripts\first-real-run.ps1 opens it): open it once its chat is known.
+  const [params] = useSearchParams();
+  const linked = params.get('chat');
+  const api = useApi();
+  const setChat = useWorkspace((s) => s.setChat);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!linked) return undefined;
+    let tries = 0;
+    const t = window.setInterval(() => {
+      tries += 1;
+      const c = api.chats.get(linked);
+      if (c) {
+        window.clearInterval(t);
+        if (api.settings.get().projectId !== c.projectId) api.settings.update({ projectId: c.projectId });
+        setChat(c.projectId, c.id);
+        navigate('/', { replace: true });
+      } else if (tries > 100) window.clearInterval(t);
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [linked, api, setChat, navigate]);
 
   // Restore this chat's open files after a reload, and keep them saved as they change.
   const chatId = cur.chat?.id ?? null;

@@ -10,9 +10,13 @@
 #    command-line tool) through the real Prompt Optimizer and Architect, up to
 #    Gate 1; each plan must validate. Prints tokens and cost per run.
 # 2. tests/test_live_e2e.py: one whole run per stack (Node, Python, .NET)
-#    through the real API, the worker's graph and the Docker sandbox, both gates
-#    approved. Prints tokens, cost, heal attempts and the final diff size per
-#    run. Needs Docker Desktop running as well; takes several minutes.
+#    through the real API, the worker's graph and the Docker sandbox: Developer,
+#    QA, Security (the real scanners), Review and DevOps, both gates approved, in
+#    a git repository made for the test; each run must end with one commit on
+#    krevu/run-<id> and main unchanged (Phase 5). Prints tokens, cost, heal
+#    attempts, the diff size, the security findings, the review verdict, the
+#    loop counters and the commit per run. Needs Docker Desktop and git as well;
+#    takes several minutes.
 #
 # -DryRun prints the same preamble and stops: nothing is run, nothing is called.
 # Never part of scripts\test-all.ps1.

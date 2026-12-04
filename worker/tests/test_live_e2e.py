@@ -1,6 +1,10 @@
-r"""The optional live end-to-end test (Phase 4, Step 9): one whole run per stack (Node, Python, .NET)
-against the real model, through the real API, the worker's graph and the Docker sandbox. Each run's
-gates are approved; the test prints its tokens, cost, heal attempts and the final diff size.
+r"""The optional live end-to-end test (Phase 4, Step 9; Phase 5, Step 9): one whole run per stack (Node,
+Python, .NET) against the real model, through the real API, the worker's graph and the Docker sandbox:
+the Developer, QA, Security (the real scanners), Review and DevOps. The project is a git repository on
+main; both gates are approved (critical findings still open at Gate 2 are acknowledged, and printed), and
+the run must end with one commit on krevu/run-<id> while main stays where it was. The test prints its
+tokens, cost, heal attempts, the final diff size, the security findings, the review verdict, the loop
+counters and the commit.
 
 Never part of test-all (pytest.ini leaves out -m live). Skips itself when KREVU_DEEPSEEK_API_KEY is
 not set, or when Docker is not running. Run it with scripts\live-test.ps1. The key goes to the API
@@ -139,6 +143,17 @@ def test_a_whole_real_run(api, stack, capsys):
     for p, content in files.items():
         (folder / p).parent.mkdir(parents=True, exist_ok=True)
         (folder / p).write_text(content, encoding="utf-8")
+    # A repository on main, made with the person's config left out (the test's own commit, not Krevu's).
+    git_env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull, *args], cwd=folder, env=git_env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("-c", "user.name=Live Test", "-c", "user.email=live@example.test", "commit", "-q", "-m", "the starting project")
+    main_before = git("rev-parse", "main")
     project = a.call("POST", "/api/projects", {"folder": str(folder)})
     chat = a.call("POST", "/api/chats", {"projectId": project["id"], "prompt": prompt})
     start = a.call("POST", "/api/runs", {"chatId": chat["id"], "prompt": prompt})
@@ -150,7 +165,7 @@ def test_a_whole_real_run(api, stack, capsys):
     while True:                                       # Gate 2, or a hand-back after healing ran out
         events = a.events(run_id)
         last = events[-1]["type"]
-        if last == "gate.opened" and events[-1]["payload"]["kind"] == "review" or last in ("heal.exhausted", "run.failed", "run.stopped"):
+        if last == "gate.opened" and events[-1]["payload"]["kind"] == "review" or last in ("heal.exhausted", "rounds.exhausted", "run.failed", "run.stopped"):
             break
         time.sleep(3)
     heals = sum(e["type"] == "heal.attempt" for e in events)
@@ -161,5 +176,27 @@ def test_a_whole_real_run(api, stack, capsys):
         print(f"\n[{stack}] {cost['tokens']:,} tokens, ${cost['cost']:.4f}, {heals} heal attempts, "
               f"diff: {len(diff)} files +{sum(d['added'] for d in diff)} -{sum(d['removed'] for d in diff)}, ended at {events[-1]['type']}")
     assert events[-1]["type"] == "gate.opened", events[-1]["payload"]
-    a.call("POST", f"/api/runs/{run_id}/gates/{events[-1]['payload']['gateId']}", {"decision": "approve"})
-    _wait(a, run_id, "run.finished")
+    findings = ([e for e in events if e["type"] == "security.findings"][-1:] or [{"payload": {"findings": []}}])[0]["payload"]
+    verdict = [e for e in events if e["type"] == "review.verdict"][-1]["payload"]
+    opened = review[-1]["payload"]
+    critical = [f["id"] for f in findings["findings"] if f["severity"] == "critical" and f.get("state", "open") == "open"]
+    with capsys.disabled():
+        print(f"[{stack}] security: {len(findings['findings'])} findings "
+              f"({', '.join(f['severity'] + ' ' + f.get('state', 'open') + ' ' + f.get('rule', '') for f in findings['findings']) or 'none'}), "
+              f"not run: {findings.get('notRun') or 'none'}, OSV database {findings.get('osvDbDate', '?')}")
+        print(f"[{stack}] review: {verdict['verdict']}, {sum(c['status'] == 'met' for c in verdict.get('acceptance', []))} of "
+              f"{len(verdict.get('acceptance', []))} checks met, {len(verdict['comments'])} comments; counters {opened.get('counters')}")
+        if critical:
+            print(f"[{stack}] acknowledging {len(critical)} critical finding(s) still open: {critical}")
+    a.call("POST", f"/api/runs/{run_id}/gates/{events[-1]['payload']['gateId']}",
+           {"decision": "approve", "acknowledged": critical, "gitAuthor": {"name": "Live Test", "email": "live@example.test"}})
+    finished = _wait(a, run_id, "run.finished")
+    commit = [e["payload"] for e in a.events(run_id) if e["type"] == "commit.created"]
+    with capsys.disabled():
+        print(f"[{stack}] ended {finished['payload'].get('outcome', 'completed')}; commit: "
+              f"{commit[0]['sha'][:7] + ' on ' + commit[0]['branch'] + ': ' + commit[0]['message'] if commit else 'none'}")
+    assert "outcome" not in finished["payload"], finished["payload"]
+    assert len(commit) == 1 and commit[0]["branch"].startswith("krevu/run-")
+    assert git("rev-list", "--count", f"main..{commit[0]['branch']}") == "1"
+    assert git("rev-parse", "main") == main_before and git("symbolic-ref", "--short", "HEAD") == "main"
+    assert git("remote") == ""

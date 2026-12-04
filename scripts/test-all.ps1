@@ -74,6 +74,8 @@ if ($gitUp) {
 Invoke-Step 'Encoding check'       '.'           $venv    @('scripts/check-encoding.py')
 Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
+# The CI workflow (Phase 6): a schema check, every action pinned by SHA, no secret referenced.
+Invoke-Step 'CI workflow check'    '.'           $venv    @('-m', 'pytest', 'ci/tests', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'C# tests (xUnit)'     'api'         'dotnet' @('test', 'Krevu.slnx', '--nologo', '-v', 'q', '--logger', 'console;verbosity=minimal')
 Invoke-Step 'Python tests (pytest)' 'worker'      $venv    @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 # The evaluation harness (Phase 6): its checks, the batch and the total cap, without a model or Docker.

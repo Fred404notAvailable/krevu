@@ -1,0 +1,349 @@
+# Krevu's continuous integration (Phase 6 Step 3). docs/ci.md says what runs here, what cannot, and why.
+#
+# - Every action is pinned by commit SHA (the tag it was taken from is in the comment).
+# - Read-only permissions; no secret is needed or used anywhere.
+# - KREVU_DEEPSEEK_API_KEY is cleared for every job: no test can reach the real model.
+# - Any failing job fails the workflow, and the last job prints which ones failed.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KREVU_DEEPSEEK_API_KEY: ''
+  KREVU_TEST_ALL: '1'
+  KREVU_MODEL: scripted
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  PYTHON_VERSION: '3.13.13'
+  NODE_VERSION: '24.16.0'
+  DOTNET_SDK: '11.0.100'
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  encoding:
+    name: Encoding check
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python scripts/check-encoding.py
+
+  vault:
+    name: Vault tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: vault-tools/requirements.txt
+      - run: python -m pip install -r vault-tools/requirements.txt
+      - run: python -m pytest -q -p no:cacheprovider --junitxml=../reports/vault.xml
+        working-directory: vault-tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-vault
+          path: reports/
+          if-no-files-found: warn
+
+  contracts:
+    name: Contracts schema and drift
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Worker venv (the generators are pinned in worker/requirements-dev.txt)
+        run: |
+          python -m venv worker/.venv
+          ./worker/.venv/Scripts/python -m pip install -r worker/requirements-dev.txt
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Schema, fixtures and the drift check (the generated code matches the schema)
+        run: ./worker/.venv/Scripts/python -m pytest contracts/tests -q -p no:cacheprovider --junitxml=reports/contracts.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-contracts
+          path: reports/
+          if-no-files-found: warn
+
+  csharp:
+    name: C# tests
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('api/**/*.csproj', 'dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Pin the .NET SDK for this job
+        run: '@{ sdk = @{ version = $env:DOTNET_SDK; rollForward = "disable" } } | ConvertTo-Json | Set-Content -Encoding utf8 global.json'
+      - name: Worker venv (whole-run tests start the Python worker)
+        run: |
+          python -m venv worker/.venv
+          ./worker/.venv/Scripts/python -m pip install -r worker/requirements-dev.txt
+      - name: Stop the runner's Docker engine (Windows containers only; the sandbox needs Linux containers)
+        run: |
+          Stop-Service docker -Force -ErrorAction SilentlyContinue
+          docker version --format '{{.Server.Version}}' 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Docker is still answering: the Docker tests would try Linux images and fail.' }
+          Write-Host 'Docker is stopped: the Docker tests (Category=Docker) skip and say so. See docs/ci.md.'
+          exit 0
+      - name: xUnit (the Docker tests skip; the git tests run)
+        run: dotnet test api/Krevu.slnx --nologo -v q --logger "trx;LogFilePrefix=csharp" --results-directory reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-csharp
+          path: reports/
+          if-no-files-found: warn
+
+  python:
+    name: Python tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+      - run: |
+          python -m venv worker/.venv
+          ./worker/.venv/Scripts/python -m pip install -r worker/requirements-dev.txt
+      - run: ./.venv/Scripts/python -m pytest -q -p no:cacheprovider --junitxml=../reports/worker.xml
+        working-directory: worker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-python
+          path: reports/
+          if-no-files-found: warn
+
+  web-typecheck:
+    name: Web typecheck
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run --silent typecheck
+        working-directory: web
+
+  web-lint:
+    name: Web lint
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run --silent lint
+        working-directory: web
+
+  vitest:
+    name: Vitest
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=../reports/vitest.xml
+        working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-vitest
+          path: reports/
+          if-no-files-found: warn
+
+  playwright:
+    name: Playwright (mock)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+      PLAYWRIGHT_JUNIT_OUTPUT_NAME: ../reports/playwright.xml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+      - name: Chromium (the version web/package-lock.json pins)
+        run: npx playwright install chromium
+        working-directory: web
+      - run: npx playwright test --reporter=line,junit
+        working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-playwright
+          path: |
+            reports/
+            web/test-results/
+          if-no-files-found: warn
+
+  eval:
+    name: Evaluation harness
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: worker/requirements*.txt
+      - run: |
+          python -m venv worker/.venv
+          ./worker/.venv/Scripts/python -m pip install -r worker/requirements-dev.txt
+      - name: The harness's checks, the batch, the total cap and the results format (no model, no Docker)
+        run: ../worker/.venv/Scripts/python -m pytest tests -q -p no:cacheprovider --junitxml=../reports/eval.xml
+        working-directory: eval
+        env:
+          PYTHONPATH: ${{ github.workspace }}/eval;${{ github.workspace }}/worker
+      - name: The scripted batch itself does not run here (it needs Linux containers); say so, never pass it
+        run: |
+          New-Item -ItemType Directory -Force reports | Out-Null
+          $note = "The scripted evaluation batch (scripts\eval.ps1) did NOT run in CI: every task runs its tests in the Docker sandbox, " +
+                  "which needs Linux containers, and the hosted Windows runner has none. Run it with test-all on a machine with Docker Desktop. See docs/ci.md."
+          Set-Content -Encoding utf8 reports/eval-batch-NOT-RUN.txt $note
+          Write-Host "::notice title=Evaluation batch not run::$note"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-eval
+          path: |
+            reports/
+            eval/fixtures/summary.scripted.json
+          if-no-files-found: warn
+
+  result:
+    name: Result
+    if: always()
+    needs: [encoding, vault, contracts, csharp, python, web-typecheck, web-lint, vitest, playwright, eval]
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      KREVU_DEEPSEEK_API_KEY: ''
+      NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - name: Which jobs failed
+        run: |
+          $needs = $env:NEEDS | ConvertFrom-Json
+          $bad = @()
+          foreach ($p in $needs.PSObject.Properties) {
+            Write-Host ("{0,-16} {1}" -f $p.Name, $p.Value.result)
+            if ($p.Value.result -ne 'success') { $bad += $p.Name }
+          }
+          Write-Host 'Not run in CI (docs/ci.md): the Docker tests, the real-API Playwright tests, the scripted evaluation batch.'
+          if ($bad.Count -gt 0) {
+            Write-Host "::error title=CI failed::These jobs did not pass: $($bad -join ', ')"
+            exit 1
+          }
+          Write-Host 'Every job passed.'

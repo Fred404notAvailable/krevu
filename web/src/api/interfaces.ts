@@ -6,6 +6,7 @@
  * real backend can push changes into that cache (local first). Writes that\n * return something new (a chat, a project) are async.
  */
 
+import type { Acknowledgement } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
   Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings, StartRunResult,
@@ -93,7 +94,8 @@ export interface RunsApi {
   /** Any change to any run (lists, badges). */
   subscribeAll(cb: () => void): Unsubscribe;
   /** approvedPaths: at Gate 2, the changed files to keep (all when not given). */
-  approve(runId: string, gateId: string, editedPlan?: string, approvedPaths?: string[], acknowledged?: string[],
+  /** acknowledged: critical findings accepted at Gate 2, each with the person's reason. */
+  approve(runId: string, gateId: string, editedPlan?: string, approvedPaths?: string[], acknowledged?: Acknowledgement[],
     commit?: { choice?: 'create_repository' | 'skip'; author?: { name: string; email: string } }): void;
   reject(runId: string, gateId: string, reason: string): void;
   /** Gate 2: ask the crew for changes (at most 3 rounds). Only the real backend has it. */

@@ -154,9 +154,9 @@ class ResumeRun(BaseModel):
         ),
     ] = None
     acknowledged: Annotated[
-        list[common_schema.Id] | None,
+        list[common_schema.Acknowledgement] | None,
         Field(
-            description='With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.'
+            description='With approve at the review gate: the critical security findings the person acknowledges, each with a reason. Approve is refused while a critical finding in an exported file is open and not acknowledged.'
         ),
     ] = None
     commit: Annotated[

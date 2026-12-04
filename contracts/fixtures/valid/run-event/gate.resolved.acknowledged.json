@@ -9,7 +9,10 @@
     "decision": "approved",
     "edited": false,
     "acknowledged": [
-      "sf_0123456789ab"
+      {
+        "id": "sf_0123456789ab",
+        "reason": "Test fixture only; the command never sees user input."
+      }
     ]
   }
 }

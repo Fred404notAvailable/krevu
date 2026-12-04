@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*.test.ts", "e2e", "e2e-real", "playwright.config.ts", "playwright.real.config.ts"]
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "e2e", "e2e-real", "playwright.config.ts", "playwright.real.config.ts"]
 }

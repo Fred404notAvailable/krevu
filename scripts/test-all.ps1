@@ -51,8 +51,12 @@ $env:KREVU_TEST_ALL = '1'
 
 # Tests that need Docker (the sandbox) carry Category=Docker in C# and skip themselves when Docker is
 # not running; the real-API Playwright tests skip too. Say up front which way this run goes.
-& docker.exe version --format '{{.Server.Version}}' *> $null
-$dockerUp = ($LASTEXITCODE -eq 0)
+# (Started through cmd, so Docker's 'not running' message on stderr never becomes a PowerShell error.)
+$dockerUp = $false
+if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
+    cmd.exe /d /c "docker.exe version --format {{.Server.Version}} >nul 2>nul"
+    $dockerUp = ($LASTEXITCODE -eq 0)
+}
 if ($dockerUp) {
     Write-Host "Docker is running: the Docker tests run (C# Category=Docker, Playwright on the real API)." -ForegroundColor Cyan
 } else {

@@ -398,9 +398,9 @@
         "acknowledged": {
           "type": "array",
           "items": {
-            "$ref": "common.schema.json#/$defs/Id"
+            "$ref": "common.schema.json#/$defs/Acknowledgement"
           },
-          "description": "At the review gate: the critical findings the person acknowledged."
+          "description": "At the review gate: the critical findings the person acknowledged, each with their reason."
         }
       }
     },

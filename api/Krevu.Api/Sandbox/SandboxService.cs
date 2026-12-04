@@ -476,10 +476,16 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     public async Task<string> EnsureImageAsync(string stack, CancellationToken ct = default) =>
         await EnsureBuiltAsync($"krevu-sandbox-{stack}", [Path.Combine("images", stack, "Dockerfile"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs")], ct);
 
+    /// <summary>The scan image's tag for the sandbox folder: scripts\rebuild-scan-image.ps1 computes the same one.</summary>
+    public static string ScanImageTag(string sandboxDir) => ImageTag(sandboxDir, "krevu-sandbox-scan", ScanImageFiles);
+
+    /// <summary>An image's tag: the repository and a hash of its files (each with LF line endings).</summary>
+    public static string ImageTag(string sandboxDir, string repo, string[] files) =>
+        $"{repo}:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", files.Select(f => f + "\n" + Lf(File.ReadAllText(Path.Combine(sandboxDir, f))))))))[..12];
+
     private async Task<string> EnsureBuiltAsync(string repo, string[] files, CancellationToken ct)
     {
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", files.Select(f => f + "\n" + Lf(File.ReadAllText(Path.Combine(options.Dir, f))))))))[..12];
-        var tag = $"{repo}:{hash}";
+        var tag = ImageTag(options.Dir, repo, files);
         await _images.WaitAsync(ct);
         try
         {

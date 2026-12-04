@@ -1,0 +1,9 @@
+{
+  "decision": "approve",
+  "acknowledged": [
+    {
+      "id": "sf_0123456789ab",
+      "reason": "The command is a fixed string; no user input reaches it."
+    }
+  ]
+}

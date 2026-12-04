@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { CommitResult } from './GateReview';
 import { useNavigate } from 'react-router';
 import { agentLabel, useApi, type AgentId, type ChatSummary } from '../../api';
 import { Button } from '../../components/Button';
@@ -155,13 +156,7 @@ function StateCards({ cur }: { cur: Current }) {
           <Stat label="Cost" value={money(s.cost)} />
           <Stat label="Time" value={duration(s.durationMs)} />
         </dl>
-        {v.commit && (
-          <p className="m-0 mt-3 text-[13px]" data-testid="commit-result">
-            {v.commit.created === false ? 'Already committed' : 'Committed'} <span className="font-mono">{v.commit.sha.slice(0, 7)}</span> to <span className="font-mono">{v.commit.branch}</span>
-            {v.commit.initialized ? ' in the new repository' : ''}.
-            {v.commit.merge && <> Merge it with <code className="font-mono text-bone">{v.commit.merge}</code>.</>}
-          </p>
-        )}
+        {v.commit && <CommitResult commit={v.commit} />}
         {v.outcome?.detail && <p className="m-0 mt-2 text-[13px] text-mute" data-testid="finished-detail">{v.outcome.detail}</p>}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>

@@ -158,10 +158,10 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("approvedPaths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ApprovedPaths { get; init; }
-    /// <summary>With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
+    /// <summary>With approve at the review gate: the critical security findings the person acknowledges, each with a reason. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
     [JsonPropertyName("acknowledged")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? Acknowledged { get; init; }
+    public IReadOnlyList<Acknowledgement>? Acknowledged { get; init; }
     /// <summary>At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.</summary>
     [JsonPropertyName("commit")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -499,10 +499,10 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("approvedPaths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ApprovedPaths { get; init; }
-    /// <summary>With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
+    /// <summary>With approve at the review gate: the critical security findings the person acknowledges, each with a reason. Approve is refused while a critical finding in an exported file is open and not acknowledged.</summary>
     [JsonPropertyName("acknowledged")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? Acknowledged { get; init; }
+    public IReadOnlyList<Acknowledgement>? Acknowledged { get; init; }
     /// <summary>At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.</summary>
     [JsonPropertyName("commit")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -604,6 +604,18 @@ public sealed record RetryWithHint : WorkerCommand
 [JsonDerivedType(typeof(StopHealing), "stop_healing")]
 [JsonDerivedType(typeof(RetryWithHint), "retry_with_hint")]
 public abstract record WorkerCommand;
+
+/// <summary>A critical security finding the person accepted at Gate 2, with their reason in one short line.</summary>
+public sealed record Acknowledgement
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    /// <summary>Why the finding is accepted: one line, 3 to 200 characters.</summary>
+    [JsonPropertyName("reason")]
+    [JsonRequired]
+    public required string Reason { get; init; }
+}
 
 /// <summary>A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AgentId>))]
@@ -1082,10 +1094,10 @@ public sealed record GateResolvedPayload
     [JsonPropertyName("edited")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Edited { get; init; }
-    /// <summary>At the review gate: the critical findings the person acknowledged.</summary>
+    /// <summary>At the review gate: the critical findings the person acknowledged, each with their reason.</summary>
     [JsonPropertyName("acknowledged")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? Acknowledged { get; init; }
+    public IReadOnlyList<Acknowledgement>? Acknowledged { get; init; }
 }
 
 public sealed record AgentStartedEvent : RunEvent

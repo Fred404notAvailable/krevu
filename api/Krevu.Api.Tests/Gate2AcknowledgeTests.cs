@@ -37,9 +37,56 @@ public class Gate2AcknowledgeTests
         Assert.DoesNotContain(f.Worker.Commands, cmd => cmd is ResumeRun);
 
         // The gate is still open: acknowledging it lets Approve through, and the worker hears which.
-        Assert.Equal(HttpStatusCode.NoContent, (await Answer(c, runId, new JsonObject { ["decision"] = "approve", ["acknowledged"] = new JsonArray(Critical) })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Answer(c, runId, Ack(Critical, "  The command is a fixed string.  "))).StatusCode);
         var resume = Assert.IsType<ResumeRun>(f.Worker.Commands.Last());
-        Assert.Equal([Critical], resume.Acknowledged);
+        var a = Assert.Single(resume.Acknowledged!);
+        Assert.Equal(Critical, a.Id);
+        Assert.Equal("The command is a fixed string.", a.Reason);
+    }
+
+    private static JsonObject Ack(string id, string? reason)
+    {
+        var item = new JsonObject { ["id"] = id };
+        if (reason is not null) item["reason"] = reason;
+        return new JsonObject { ["decision"] = "approve", ["acknowledged"] = new JsonArray(item) };
+    }
+
+    // Phase 6 Step A: each acknowledgement needs a reason of 3 to 200 characters, on one line. The contract refuses most
+    // bad reasons when the body is read; a reason of only spaces passes the schema and RunService refuses it.
+    [Theory]
+    [InlineData(null, "does not follow the contract")]
+    [InlineData("", "does not follow the contract")]
+    [InlineData("   ", "Say why you accept finding")]
+    [InlineData("ok", "does not follow the contract")]
+    [InlineData("line one\nline two", "does not follow the contract")]
+    public async Task AnAcknowledgementWithoutAGoodReasonIsRefused(string? reason, string says)
+    {
+        var (f, c, runId) = await AtGate2();
+        using var _ = f;
+        var res = await Answer(c, runId, Ack(Critical, reason));
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains(says, await res.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(f.Worker.Commands, cmd => cmd is ResumeRun);
+    }
+
+    [Fact]
+    public async Task AReasonOver200CharactersIsRefusedAnd200IsAccepted()
+    {
+        var (f, c, runId) = await AtGate2();
+        using var _ = f;
+        var res = await Answer(c, runId, Ack(Critical, new string('x', 201)));
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("does not follow the contract", await res.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await Answer(c, runId, Ack(Critical, new string('x', 200)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task ABareIdIsNoLongerAnAcknowledgement()
+    {
+        var (f, c, runId) = await AtGate2();
+        using var _ = f;
+        var res = await Answer(c, runId, new JsonObject { ["decision"] = "approve", ["acknowledged"] = new JsonArray(Critical) });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
     [Fact]

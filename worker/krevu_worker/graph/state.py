@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 #: reopen: the plan gate opens again (an edited plan was refused).
 Status = Literal["running", "waiting", "reopen", "handback", "capped", "done", "failed", "stopped"]
@@ -71,12 +71,18 @@ class RunState(BaseModel):
     security_findings: list[dict[str, Any]] = Field(default_factory=list)
     security_rounds: int = 0
     security_facts: dict[str, Any] = Field(default_factory=dict)
-    #: Gate 2: the critical findings the person acknowledged.
-    acknowledged: list[str] = Field(default_factory=list)
+    #: Gate 2: the critical findings the person acknowledged, each {"id", "reason"} (Phase 6: a reason is required).
+    acknowledged: list[dict[str, str]] = Field(default_factory=list)
     #: Every Developer round (each wave of the plan, each fix of any kind), its history, and the cap.
     dev_rounds: int = 0
     dev_history: list[dict[str, Any]] = Field(default_factory=list)
     max_dev_rounds: int = 12
+
+    @field_validator("acknowledged", mode="before")
+    @classmethod
+    def _old_acknowledgements(cls, v: Any) -> Any:
+        """A Phase 5 checkpoint kept bare finding IDs; read them as acknowledgements without a reason."""
+        return [{"id": i, "reason": ""} if isinstance(i, str) else i for i in v or []]
     #: Review: the latest review (verdict, acceptance, comments) and the review rounds so far.
     review: dict[str, Any] | None = None
     review_rounds: int = 0

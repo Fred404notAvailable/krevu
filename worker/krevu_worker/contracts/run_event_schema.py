@@ -126,9 +126,9 @@ class GateResolvedPayload(BaseModel):
     reason: str | None = None
     edited: bool | None = None
     acknowledged: Annotated[
-        list[common_schema.Id] | None,
+        list[common_schema.Acknowledgement] | None,
         Field(
-            description='At the review gate: the critical findings the person acknowledged.'
+            description='At the review gate: the critical findings the person acknowledged, each with their reason.'
         ),
     ] = None
 

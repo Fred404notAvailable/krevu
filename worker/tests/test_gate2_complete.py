@@ -46,8 +46,23 @@ def test_acknowledging_the_critical_finding_lets_approve_through(tmp_path):
     assert h.answer("approve", n=2, acknowledged=[CRITICAL["id"]])
     finish(h, "run.finished")
     resolved = [e["payload"] for e in h.events if e["type"] == "gate.resolved" and e["payload"]["kind"] == "review"]
-    assert resolved[-1]["decision"] == "approved" and resolved[-1]["acknowledged"] == [CRITICAL["id"]]
+    assert resolved[-1]["decision"] == "approved"
+    assert resolved[-1]["acknowledged"] == [{"id": CRITICAL["id"], "reason": "Accepted in a test."}]
     assert {f["id"]: f["state"] for f in h.run.state().security_findings}[CRITICAL["id"]] == "acknowledged"
+
+
+def test_an_acknowledgement_without_a_reason_does_not_count(tmp_path):
+    """Phase 6: the API refuses a missing or short reason (400); the worker ignores one that got through anyway."""
+    h = stuck_critical(tmp_path)
+    assert h.answer("approve", n=2, acknowledged=[{"id": CRITICAL["id"], "reason": "ok"}])
+    assert "acknowledged first" in h.gate(3)["detail"]
+    assert h.tools.project == h.tools.baseline
+
+
+def test_a_phase_5_checkpoint_with_bare_ids_still_loads():
+    from krevu_worker.graph.state import RunState
+    s = RunState.model_validate({"run_id": "run_x", "prompt": "p", "project_id": "prj_x", "cost_cap": 1.0, "acknowledged": ["sf_1"]})
+    assert s.acknowledged == [{"id": "sf_1", "reason": ""}]
 
 
 def test_leaving_the_file_out_of_the_export_needs_no_acknowledgement(tmp_path):

@@ -399,7 +399,7 @@ class Harness:
         return g["payload"]
 
     def answer(self, decision: str, comment: str | None = None, edited_plan: dict | None = None, n: int = 1,
-               approved_paths: list[str] | None = None, acknowledged: list[str] | None = None, commit: str | None = None) -> bool:
+               approved_paths: list[str] | None = None, acknowledged: list[str] | list[dict] | None = None, commit: str | None = None) -> bool:
         gate = self.gate(n)
         if gate["kind"] == "review" and decision == "approve":
             self.tools.review_approved = True      # what the API records when the person answers
@@ -411,7 +411,7 @@ class Harness:
         if approved_paths is not None:
             cmd["approvedPaths"] = approved_paths
         if acknowledged is not None:
-            cmd["acknowledged"] = acknowledged
+            cmd["acknowledged"] = [{"id": a, "reason": "Accepted in a test."} if isinstance(a, str) else a for a in acknowledged]
         if commit is not None:
             cmd["commit"] = commit
         return self.run.resume(cmd)

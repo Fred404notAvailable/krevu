@@ -189,7 +189,8 @@ def test_a_whole_real_run(api, stack, capsys):
         if critical:
             print(f"[{stack}] acknowledging {len(critical)} critical finding(s) still open: {critical}")
     a.call("POST", f"/api/runs/{run_id}/gates/{events[-1]['payload']['gateId']}",
-           {"decision": "approve", "acknowledged": critical, "gitAuthor": {"name": "Live Test", "email": "live@example.test"}})
+           {"decision": "approve", "acknowledged": [{"id": i, "reason": "Accepted by the live test, which only measures."} for i in critical],
+            "gitAuthor": {"name": "Live Test", "email": "live@example.test"}})
     finished = _wait(a, run_id, "run.finished")
     commit = [e["payload"] for e in a.events(run_id) if e["type"] == "commit.created"]
     with capsys.disabled():

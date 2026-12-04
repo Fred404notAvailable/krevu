@@ -51,8 +51,13 @@ severity**: it only groups duplicates, explains each finding in plain words and 
 - After round 3, the run goes on to Review and Gate 2 with the findings that are still open
   marked **unresolved**.
 - **Approve is disabled while a critical finding is open and not acknowledged.** The person
-  acknowledges each critical finding at Gate 2, one by one. Open high findings are shown as
-  unresolved but do not disable Approve.
+  acknowledges each critical finding at Gate 2, one by one, and says why in one line of 3 to 200
+  characters (Phase 6). The reason is required: the API answers 400 without one. It is recorded
+  in `gate.resolved`, shown in the run's report and in the audit export. Open high findings are
+  shown as unresolved but do not disable Approve.
+- **The vulnerability database's age** is shown at Gate 2. Past 30 days Gate 2 warns, with the
+  command that rebuilds the scan image (`scriptsebuild-scan-image.ps1`); the warning never
+  blocks, and nothing rebuilds the image on a schedule.
 - Medium and low findings are shown; they never block.
 - Every finding has a state: `open`, `fixed` (gone in a later scan) or `acknowledged`.
 
@@ -144,6 +149,22 @@ DevOps commits them. Its only model call writes the commit message's subject.
 - **If Export succeeded but the commit failed,** the run ends `completed_with_errors`: the files
   stay in the project, and the message says what happened and what to do.
 - `commit.created` carries the branch, the short hash and the files.
+
+### Your working tree after the commit
+
+Krevu keeps the run's changes on its own branch and leaves your work alone. After the commit,
+the run's changes live only on `krevu/run-<id>`: your current branch, your index and your
+working tree are exactly as they were before the run, so nothing shows up as uncommitted and
+nothing you were working on is touched. Krevu never merges. When you want the changes, run this
+yourself in the project folder, on the branch you want them in:
+
+```
+git merge krevu/run-<id>
+```
+
+The finished card shows this command with the run's real branch name. (A repository Krevu
+created for the run is the exception: its first commit is on the run's branch, which is checked
+out, so there is nothing to merge.)
 
 ### The commit message
 

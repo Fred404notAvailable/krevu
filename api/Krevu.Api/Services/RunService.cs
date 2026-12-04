@@ -74,9 +74,12 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         // An edited plan passed the schema and the plan rules when it was read; its files must also stay in the project.
         if (req.EditedPlan is { } edited && EditedPlanProblems(edited) is { Count: > 0 } problems)
             return Wire.Error(400, ApiErrorError.InvalidBody, "Your edited plan was refused: " + string.Join(" ", problems), problems);
+        // Each acknowledgement carries a reason: one line, 3 to 200 characters (docs/security-review-devops.md).
+        if (AcknowledgementProblems(req.Acknowledged) is { Count: > 0 } ackProblems)
+            return Wire.Error(400, ApiErrorError.InvalidBody, string.Join(" ", ackProblems), ackProblems);
         // Approve at Gate 2 needs each open critical finding in an exported file acknowledged (docs/security-review-devops.md).
         if (gate.Kind == "review" && req.Decision == GateDecision.Approve
-            && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged, ct) is { Count: > 0 } open)
+            && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged?.Select(a => a.Id).ToList(), ct) is { Count: > 0 } open)
             return Wire.Error(409, ApiErrorError.Conflict,
                 "Acknowledge each critical security finding before you approve, or leave its file out: " + string.Join("; ", open) + ".", open);
         if (gate.Kind == "review" && req.Decision == GateDecision.Approve && await CommitProblemAsync(runId, req, ct) is { } commitProblem)
@@ -94,7 +97,8 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
         if (req.Comment is not null) cmd["comment"] = req.Comment;
         if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
-        if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review") cmd["acknowledged"] = new JsonArray([.. ack.Select(i => (JsonNode)i)]);
+        if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review")
+            cmd["acknowledged"] = new JsonArray([.. ack.Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["reason"] = a.Reason.Trim() })]);
         if (req.Commit is { } commit && gate.Kind == "review") cmd["commit"] = Wire.Enum(commit);
         if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
 
@@ -128,6 +132,24 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if ((pre.Repository || req.Commit == ResolveGateRequestCommit.CreateRepository) && req.GitAuthor is null && (await settings.GetAsync(ct)).GitAuthor is null)
             return "Say who the commit is by (a name and an email) before you approve.";
         return null;
+    }
+
+    /// <summary>The acknowledgement rule: each names a finding once and says why in one line of 3 to 200 characters.</summary>
+    public static List<string> AcknowledgementProblems(IReadOnlyList<Acknowledgement>? acknowledged)
+    {
+        List<string> problems = [];
+        if (acknowledged is null) return problems;
+        foreach (var a in acknowledged)
+        {
+            var reason = (a.Reason ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(a.Id)) problems.Add("Each acknowledgement names a finding.");
+            else if (reason.Length == 0) problems.Add($"Say why you accept finding {a.Id}.");
+            else if (reason.Length < 3) problems.Add($"The reason for finding {a.Id} is too short: use at least 3 characters.");
+            else if (reason.Length > 200) problems.Add($"The reason for finding {a.Id} is too long: use at most 200 characters.");
+            else if (reason.Contains('\n') || reason.Contains('\r')) problems.Add($"The reason for finding {a.Id} must be one line.");
+        }
+        if (acknowledged.GroupBy(a => a.Id).Any(g => g.Count() > 1)) problems.Add("Each finding is acknowledged once.");
+        return problems;
     }
 
     /// <summary>The run's latest scan: critical findings still open, in a file that is exported, and not acknowledged now.</summary>

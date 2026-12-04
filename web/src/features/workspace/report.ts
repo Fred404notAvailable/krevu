@@ -19,6 +19,9 @@ export function runReport(chat: ChatSummary, v: RunView): string {
   for (const [path, f] of Object.entries(v.files)) {
     lines.push('', `### ${path}`, '', '```diff', unifiedDiff(path, f.original, f.current), '```');
   }
+  if (v.acknowledgements.length) {
+    lines.push('', '## Accepted security findings', ...v.acknowledgements.map((a) => `- ${a.id}: ${a.reason}`));
+  }
   lines.push('', '## Tests', ...v.tests.map((t) => `- ${t.status === 'pass' ? 'Passed' : t.status === 'fail' ? 'Failed' : 'Pending'}: ${t.name}`));
   lines.push('', '## Timeline', ...v.activity.map((a) => `- ${new Date(a.at).toISOString().slice(11, 19)} ${a.text}`), '');
   return lines.join('\n');

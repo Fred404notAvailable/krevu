@@ -38,6 +38,22 @@ class Id(RootModel[str]):
     ]
 
 
+class Acknowledgement(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Id
+    reason: Annotated[
+        str,
+        Field(
+            description='Why the finding is accepted: one line, 3 to 200 characters.',
+            max_length=200,
+            min_length=3,
+            pattern='^[^\\r\\n]*$',
+        ),
+    ]
+
+
 class AgentId(
     RootModel[
         Literal[

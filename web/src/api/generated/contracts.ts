@@ -296,9 +296,9 @@ export interface ResolveGateRequest {
    */
   approvedPaths?: string[];
   /**
-   * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
+   * With approve at the review gate: the critical security findings the person acknowledges, each with a reason. Approve is refused while a critical finding in an exported file is open and not acknowledged.
    */
-  acknowledged?: Id[];
+  acknowledged?: Acknowledgement[];
   /**
    * At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.
    */
@@ -362,6 +362,16 @@ export interface PlanPackage {
    * dotnet only: the .csproj to add it to, when the project has more than one.
    */
   project?: string;
+}
+/**
+ * A critical security finding the person accepted at Gate 2, with their reason in one short line.
+ */
+export interface Acknowledgement {
+  id: Id;
+  /**
+   * Why the finding is accepted: one line, 3 to 200 characters.
+   */
+  reason: string;
 }
 /**
  * At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings.
@@ -464,9 +474,9 @@ export interface GateResolvedPayload {
   reason?: string;
   edited?: boolean;
   /**
-   * At the review gate: the critical findings the person acknowledged.
+   * At the review gate: the critical findings the person acknowledged, each with their reason.
    */
-  acknowledged?: Id[];
+  acknowledged?: Acknowledgement[];
 }
 export interface AgentStartedEvent {
   contractVersion: ContractVersion;
@@ -1316,9 +1326,9 @@ export interface ResumeRun {
    */
   approvedPaths?: string[];
   /**
-   * With approve at the review gate: the critical security findings (their IDs) the person acknowledges. Approve is refused while a critical finding in an exported file is open and not acknowledged.
+   * With approve at the review gate: the critical security findings the person acknowledges, each with a reason. Approve is refused while a critical finding in an exported file is open and not acknowledged.
    */
-  acknowledged?: Id[];
+  acknowledged?: Acknowledgement[];
   /**
    * At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.
    */

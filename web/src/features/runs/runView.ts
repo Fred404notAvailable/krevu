@@ -110,6 +110,8 @@ export interface RunView {
   verdict: PayloadOf<'review.verdict'> | null;
   /** The commit DevOps made after approval. */
   commit: { sha: string; branch: string; message: string; merge?: string; created?: boolean; initialized?: boolean } | null;
+  /** Critical findings the person accepted at Gate 2, each with their reason (gate.resolved). */
+  acknowledgements: { id: string; reason: string }[];
   /** How the run ended after Export: completed_with_errors when the commit failed, and what to do. */
   outcome: { outcome: 'completed' | 'completed_with_errors'; detail?: string } | null;
   /** The four loop counters and the Developer rounds, as the run reports them (Gate 2, a hand-back), kept current as rounds happen. */
@@ -133,7 +135,7 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, outcome: null, counters: null, stopped: null,
+    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, acknowledgements: [], outcome: null, counters: null, stopped: null,
     finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
@@ -222,6 +224,10 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       }
       if (e.payload.kind === 'plan') node('architect', 'done');
       if (e.payload.kind === 'review' && e.payload.decision === 'approved') node('review', 'done');
+      if (e.payload.acknowledged?.length) {
+        n.acknowledgements = e.payload.acknowledged.map((a) => ({ id: a.id, reason: a.reason }));
+        for (const a of e.payload.acknowledged) act({ kind: 'user', agent: 'user', text: `You accepted finding ${a.id}: "${a.reason}"` });
+      }
       act({ kind: 'user', agent: 'user', text: e.payload.decision === 'approved' ? (e.payload.edited ? 'You approved your edited plan.' : 'You approved.') : `You rejected: "${e.payload.reason ?? ''}"` });
       if (e.payload.decision === 'approved') n.status = e.payload.kind === 'review' ? n.status : 'building';
       break;

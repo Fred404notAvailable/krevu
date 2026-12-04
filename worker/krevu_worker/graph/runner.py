@@ -635,7 +635,10 @@ class GraphRun:
                         "gate_id": None, "gate_kind": None}
             paths = cmd.get("approvedPaths")
             kept = [str(p) for p in paths] if paths is not None else None
-            acknowledged = [str(i) for i in cmd.get("acknowledged") or []]
+            # Each acknowledgement is {"id", "reason"}; the API checked the reason (3 to 200 characters, one line).
+            reasons = {str(a.get("id")): " ".join(str(a.get("reason") or "").split())[:200]
+                       for a in cmd.get("acknowledged") or [] if isinstance(a, dict) and len(str(a.get("reason") or "").strip()) >= 3}
+            acknowledged = list(reasons)
             # The API refuses this too; the worker checks again (docs/security-review-devops.md, "What blocks").
             still = [f for f in security_agent.unacknowledged(s.security_findings, kept) if f["id"] not in acknowledged]
             if still:
@@ -648,7 +651,7 @@ class GraphRun:
             choice = cmd.get("commit")
             return {**base, "status": "running", "approved_paths": kept, "security_findings": findings,
                     "commit_choice": choice if choice in ("create_repository", "skip") else None,
-                    "acknowledged": [i for i in acknowledged if any(f["id"] == i for f in s.security_findings)]}
+                    "acknowledged": [{"id": i, "reason": reasons[i]} for i in acknowledged if any(f["id"] == i for f in s.security_findings)]}
 
         def after_review_gate(s: RunState) -> str:
             if s.status == "failed":
@@ -694,7 +697,7 @@ class GraphRun:
             self._replay(ctx, s)
             resolved: dict[str, Any] = {"gateId": s.gate_id or "", "kind": "review", "decision": "approved", "edited": False}
             if s.acknowledged:
-                resolved["acknowledged"] = list(s.acknowledged)
+                resolved["acknowledged"] = [{"id": a["id"], "reason": a.get("reason") or "(no reason recorded)"} for a in s.acknowledged]
             self.emit("gate.resolved", resolved)
             ctx.finished("review", "You approved the changes.")
             ctx.started("devops", "Committing the change")

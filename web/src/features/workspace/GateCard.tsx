@@ -7,13 +7,14 @@ import { money } from '../../lib/format';
 import type { OpenGate, RunView } from '../runs/runView';
 import { GateGit } from './GateGit';
 import { Counters, ReviewVerdict, SecurityFindings } from './GateReview';
-import { blockingFindings, gitBlock, type GitAnswer } from './gateRules';
+import { blockingFindings, gitBlock, validAcks, type AckDraft, type GitAnswer } from './gateRules';
+import type { Acknowledgement } from '../../api/generated/contracts';
 import { InlineDiff } from './RunPanel';
 import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
 export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked, git }: {
-  runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: string[]; git?: GitAnswer;
+  runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: Acknowledgement[]; git?: GitAnswer;
   /** Why Approve is disabled (an open critical finding), or nothing. */
   blocked?: string;
 }) {
@@ -103,13 +104,19 @@ export function GateCard({ view }: { view: RunView }) {
   const ws = useWorkspace();
   // Gate 2 with the real diff: every changed file is kept unless the person unticks it.
   const [dropped, setDropped] = useState<string[]>([]);
-  const [acked, setAcked] = useState<string[]>([]);
+  const [acked, setAcked] = useState<AckDraft>({});
+  const acks = validAcks(acked);
+  const onAck = (id: string, reason: string | null) => setAcked((x) => {
+    const next = { ...x };
+    if (reason === null) delete next[id]; else next[id] = reason;
+    return next;
+  });
   const [git, setGit] = useState<GitAnswer>({ choice: null, name: '', email: '' });
   const diff = gate.kind === 'review' ? view.review?.diff : undefined;
   const kept = diff ? diff.map((d) => d.path).filter((p) => !dropped.includes(p)) : undefined;
-  const blocking = gate.kind === 'review' ? blockingFindings(view.findings, kept, acked) : [];
+  const blocking = gate.kind === 'review' ? blockingFindings(view.findings, kept, acks.map((a) => a.id)) : [];
   const blocked = blocking.length
-    ? `Acknowledge ${blocking.length === 1 ? 'the critical finding' : `the ${blocking.length} critical findings`} first, or leave ${blocking.length === 1 ? 'its file' : 'their files'} out.`
+    ? `Acknowledge ${blocking.length === 1 ? 'the critical finding' : `the ${blocking.length} critical findings`}, with a reason, first, or leave ${blocking.length === 1 ? 'its file' : 'their files'} out.`
     : gate.kind === 'review' ? gitBlock(view, kept, git) : undefined;
   const excerpt = gate.kind === 'plan' && view.plan
     ? view.plan.markdown.split('\n').filter((l) => l.startsWith('- ')).slice(0, 4).join('\n')
@@ -136,7 +143,7 @@ export function GateCard({ view }: { view: RunView }) {
       {gate.kind === 'review' && view.review && !diff && (
         <div className="mt-2 rounded-[10px] bg-ink px-3 py-2" data-testid="review-summary">
           <Counters counters={view.review.counters} />
-          <SecurityFindings view={view} acked={acked} onAck={(id, on) => setAcked((x) => (on ? [...x, id] : x.filter((i) => i !== id)))} />
+          <SecurityFindings view={view} acked={acked} onAck={onAck} />
           <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
         </div>
       )}
@@ -158,7 +165,7 @@ export function GateCard({ view }: { view: RunView }) {
               <ul className="m-0 list-disc pl-4">{view.review.flaggedTests.map((t) => <li key={t}>{t}</li>)}</ul>
             </div>
           )}
-          <SecurityFindings view={view} acked={acked} onAck={(id, on) => setAcked((x) => (on ? [...x, id] : x.filter((i) => i !== id)))} />
+          <SecurityFindings view={view} acked={acked} onAck={onAck} />
           <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
           <GateGit view={view} kept={kept} answer={git} onChange={setGit} />
           <p className="m-0 mt-2 text-[12px] font-semibold text-bone" data-testid="export-list">
@@ -189,7 +196,7 @@ export function GateCard({ view }: { view: RunView }) {
       </p>
       <div className="mt-3">
         {blocked && <p className="m-0 mb-2 text-[12px] text-fail" role="status" data-testid="approve-blocked">{blocked}</p>}
-        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acked} blocked={blocked} git={git} />
+        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acks.length ? acks : undefined} blocked={blocked} git={git} />
       </div>
       <p className="m-0 mt-2 text-[12px] text-mute">Shortcuts: <Kbd>A</Kbd> approve{gate.kind !== 'write' && <>, <Kbd>E</Kbd> edit</>}, <Kbd>R</Kbd> reject.</p>
     </ParticleRim>

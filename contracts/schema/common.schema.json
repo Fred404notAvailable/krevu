@@ -18,6 +18,27 @@
       "type": "string",
       "minLength": 1
     },
+    "Acknowledgement": {
+      "description": "A critical security finding the person accepted at Gate 2, with their reason in one short line.",
+      "type": "object",
+      "required": [
+        "id",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n]*$",
+          "description": "Why the finding is accepted: one line, 3 to 200 characters."
+        }
+      }
+    },
     "AgentId": {
       "description": "A crew member. Developer work is split further by DeveloperSubagent. Healing is a loop the QA and Developer agents run, not an agent of its own.",
       "enum": [

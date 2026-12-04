@@ -33,7 +33,8 @@ async function startPrompt(page: Page, prompt: string) {
   await expect(gate(page)).toContainText('Approve the plan?');
 }
 
-test('1. setup goes through the API and a run plays the whole story', async ({ page }) => {
+test('1. setup goes through the API and a run plays the whole story (15: through Security, Review and a commit)', async ({ page }) => {
+  test.setTimeout(180_000);
   await ready(page);
   // What setup saved is on the server: a new tab (no local state but the session) sees it.
   const api = await page.request.get('/api/settings');
@@ -47,8 +48,21 @@ test('1. setup goes through the API and a run plays the whole story', async ({ p
   await approvePlan(page);
   await expect(page.locator('[data-step="developer"]')).toHaveAttribute('data-state', /running|done/);
   await expect(page.getByTestId('heal-card')).toContainText('users.delete expected 404', { timeout: 30_000 });
-  await expect(gate(page)).toContainText('Approve the changes?', { timeout: 30_000 });
+  await expect(gate(page)).toContainText('Approve the changes?', { timeout: 90_000 });
   await expect(page.locator('[data-step="qa"]')).toHaveAttribute('data-state', 'done');
+
+  // 15. The real scan found the shell command in src/auth.ts (critical); one security round fixed it.
+  const findings = gate(page).getByTestId('security-findings');
+  await expect(findings.locator('li[data-state="fixed"]')).toContainText('src/auth.ts');
+  await expect(findings.locator('li[data-state="open"]')).toHaveCount(0);
+  await expect(gate(page).getByTestId('run-counters')).toContainText('security rounds 1');
+  await expect(gate(page).getByTestId('review-verdict')).toContainText('Review approves');
+  await expect(gate(page).getByTestId('review-verdict').locator('li[data-status="met"]')).toHaveCount(5);
+  await expect(gate(page).getByTestId('export-list')).toContainText('Approving copies 5 of 5 files');
+  await page.getByRole('tab', { name: 'Security' }).click();
+  await expect(page.getByTestId('security-panel')).toContainText('fixed');
+  await page.getByRole('tab', { name: 'Review' }).click();
+  await expect(page.getByTestId('review-panel')).toContainText('Met');
 
   // Gate 2 shows the real diff from the sandbox: every file, its lines, the tests and the heal attempt.
   const review = page.getByTestId('review-diff');

@@ -178,6 +178,54 @@ public sealed class GitToolsTests : IDisposable
         Assert.Equal("conflict", e.Code);
     }
 
+    [GitFact]
+    public async Task ASecondRunOnTheSameProjectGetsItsOwnBranchAndLeavesTheFirstAlone()
+    {
+        var head = await Repo();
+        Export();
+        var first = await _git.CommitAsync(_dir, RunId, ["src/users.ts", "src/db.ts"], "Add user removal", "", Author, false, default);
+        Write("src/users.ts", "export const users = ['second run'];\n");
+        var second = await _git.CommitAsync(_dir, "run_9f8e7d6c5b", ["src/users.ts"], "Seed one user", "", Author, false, default);
+        Assert.True(second.Created);
+        Assert.Equal("krevu/run-9f8e7d6c", second.Branch);
+        Assert.Equal(head, await Git("rev-parse", $"{second.Sha}^"));            // on top of main, not of the first run
+        Assert.Equal(first.Sha, await Git("rev-parse", Branch));                  // the first run's branch did not move
+        Assert.Equal(head, await Git("rev-parse", "main"));
+    }
+
+    [GitFact]
+    public async Task GitReadsNoUserConfigAndCannotReachAnything()
+    {
+        await Repo();
+        // The person's global and system config are never read: git sees only Krevu's empty file.
+        var (code, global, _) = await _git.RunAsync(_dir, ["config", "--global", "--list"], default);
+        Assert.True(code != 0 || global.Trim() == "", global);
+        var origins = await Git("config", "--list", "--show-origin");
+        Assert.DoesNotContain(".gitconfig", origins.Replace(Path.Combine("git", "empty.gitconfig"), "").Replace("git/empty.gitconfig", ""));
+        Assert.Contains("protocol.allow=never", origins);
+        // No transport, not even a local one: a fetch from another repository on this disk is refused.
+        var other = Directory.CreateTempSubdirectory("krevu-git-other-").FullName;
+        try
+        {
+            await _git.RunAsync(other, ["init", "-q", "-b", "main"], default);
+            var (fetch, _, err) = await _git.RunAsync(_dir, ["ls-remote", other.Replace('\\', '/')], default);
+            Assert.NotEqual(0, fetch);
+            Assert.Contains("not allowed", err);
+        }
+        finally { Directory.Delete(other, true); }
+    }
+
+    [GitFact]
+    public async Task ASecretInTheBodyIsMaskedInTheCommit()
+    {
+        await Repo();
+        Export();
+        var r = await _git.CommitAsync(_dir, RunId, ["src/users.ts"], "Add user removal", "Uses key AKIAZ7Q4XKCDN3PLMTVB for S3.", Author, false, default);
+        var message = await Git("log", "-1", "--format=%B", r.Sha);
+        Assert.DoesNotContain("AKIAZ7Q4XKCDN3PLMTVB", message);
+        Assert.Contains("[secret hidden: AWS key]", message);
+    }
+
     [Theory]
     [InlineData("This subject is far too long to be a commit subject line because it goes on and on and on", "over 72")]
     [InlineData("Add the key AKIAIOSFODNN7EXAMPLE", "secret")]

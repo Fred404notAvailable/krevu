@@ -244,6 +244,72 @@ public sealed class GraphRunTests : IDisposable
         }
     }
 
+    /// <summary>Phase 5, test 13: the API restarts while the run waits at Gate 2 (after Security and Review); the answer
+    /// then exports and commits once, and no container is left.</summary>
+    [DockerFact]
+    public async Task ARunAtGate2IsApprovedAfterTheApiStartsAgainAndCommitsOnce()
+    {
+        var dataDir = Path.Combine(Path.GetTempPath(), "krevu-graph-restart2-" + Guid.NewGuid().ToString("N")[..8]);
+        string runId;
+        JsonObject review;
+        using (var first = Graph(dataDir))
+        {
+            var c1 = await Ready(first);
+            (_, _, runId) = await TestApi.StartRun(first);
+            await Answer(c1, runId, await WaitFor(first, c1, runId, "gate.opened"));
+            review = await WaitFor(first, c1, runId, "gate.opened", 2);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+        using var second = Graph(dataDir);
+        try
+        {
+            var c = await Ready(second);
+            Assert.Equal(RunPhase.ReviewGate, (await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).Phase);
+            await Wait.Until(() => second.Logs.Lines.Any(l => l.Contains($"run {runId} recover: waiting at a gate")), "the worker to load the run", second);
+            var res = await c.PostAsync($"/api/runs/{runId}/gates/{review["payload"]!["gateId"]}", TestApi.Body(new JsonObject
+            {
+                ["decision"] = "approve", ["commit"] = "create_repository",
+                ["gitAuthor"] = new JsonObject { ["name"] = "Krevu Test", ["email"] = "test@example.test" },
+            }));
+            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+            await WaitFor(second, c, runId, "run.finished");
+            var events = await Events(c, runId);
+            Assert.Single(events, e => Type(e) == "commit.created");
+            Assert.Single(events, e => Type(e) == "security.findings");
+            Assert.Single(events, e => Type(e) == "review.verdict");
+            var project = await TestApi.Read<Project>(await c.GetAsync($"/api/projects/{(await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).ProjectId}"));
+            var (code, count, _) = await second.Service<GitTools>().RunAsync(project.Folder, ["rev-list", "--count", GitTools.BranchFor(runId)], default);
+            Assert.Equal(0, code);
+            Assert.Equal("1", count.Trim());
+            Assert.Equal(RunPhase.Done, (await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).Phase);
+            await Wait.Until(async () => await Containers(second) == 0, "no container left", second);
+        }
+        finally
+        {
+            second.DeleteDataDir();
+        }
+    }
+
+    /// <summary>Phase 5, test 13: Stop at Gate 2 ends the run, exports and commits nothing, and leaves no container.</summary>
+    [DockerFact]
+    public async Task StopAtGate2EndsTheRunWithNothingExportedOrCommitted()
+    {
+        using var f = Graph();
+        var c = await Ready(f);
+        var (_, _, runId) = await TestApi.StartRun(f);
+        var project = await TestApi.Read<Project>(await c.GetAsync($"/api/projects/{(await TestApi.Read<RunSummary>(await c.GetAsync($"/api/runs/{runId}"))).ProjectId}"));
+        var before = SandboxFixture.Hash(project.Folder);
+        await Answer(c, runId, await WaitFor(f, c, runId, "gate.opened"));
+        await WaitFor(f, c, runId, "gate.opened", 2);
+        Assert.True((await c.PostAsync($"/api/runs/{runId}/stop", null)).IsSuccessStatusCode);
+        await WaitFor(f, c, runId, "run.stopped");
+        var events = await Events(c, runId);
+        Assert.DoesNotContain(events, e => Type(e) == "commit.created");
+        Assert.Equal(before, SandboxFixture.Hash(project.Folder));
+        Assert.False(Directory.Exists(Path.Combine(project.Folder, ".git")));
+        await Wait.Until(async () => await Containers(f) == 0, "no container left", f);
+    }
+
     private static async Task<int> Containers(KrevuFactory f) => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count;
 
     [DockerFact]

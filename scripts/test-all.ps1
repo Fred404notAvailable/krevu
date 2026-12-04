@@ -59,6 +59,14 @@ if ($dockerUp) {
     Write-Host "Docker is NOT running: the Docker tests skip (C# Category=Docker, Playwright on the real API)." -ForegroundColor Yellow
 }
 
+# Tests that need git (DevOps' commit: C# Category=Git) skip themselves when git is not on the PATH.
+$gitUp = [bool](Get-Command git.exe -ErrorAction SilentlyContinue)
+if ($gitUp) {
+    Write-Host "git is on the PATH: the git tests run (C# Category=Git, the commits in the stack and graph runs)." -ForegroundColor Cyan
+} else {
+    Write-Host "git is NOT on the PATH: the git tests skip (C# Category=Git)." -ForegroundColor Yellow
+}
+
 Invoke-Step 'Encoding check'       '.'           $venv    @('scripts/check-encoding.py')
 Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
@@ -75,5 +83,6 @@ $total = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 Write-Host ""
 Write-Host "ALL PASSED in $total s" -ForegroundColor Green
 if ($dockerUp) { Write-Host "  Docker tests: ran" } else { Write-Host "  Docker tests: SKIPPED (Docker was not running)" -ForegroundColor Yellow }
+if ($gitUp) { Write-Host "  git tests: ran" } else { Write-Host "  git tests: SKIPPED (git was not on the PATH)" -ForegroundColor Yellow }
 foreach ($r in $results) { Write-Host "  passed: $r" }
 exit 0

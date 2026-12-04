@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Krevu.Api.Services;
 using Krevu.Contracts;
 
 namespace Krevu.Api.Tests;
@@ -127,18 +128,31 @@ public sealed class StackRunTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, p))!);
             File.WriteAllText(Path.Combine(folder, p), content);
         }
+        // The project is a git repository on main, with another branch: neither may change.
+        var git = f.Service<GitTools>();
+        async Task<string> Git(params string[] args)
+        {
+            var (code, stdout, stderr) = await git.RunAsync(folder, args, CancellationToken.None);
+            Assert.True(code == 0, $"git {string.Join(' ', args)}: {stderr}");
+            return stdout.Trim();
+        }
+        await Git("init", "-q", "-b", "main");
+        await Git("add", "-A");
+        await Git("-c", "user.name=Person", "-c", "user.email=person@example.test", "commit", "-q", "-m", "the to-do project");
+        await Git("branch", "other");
+        var refsBefore = await Git("for-each-ref", "--format=%(refname) %(objectname)");
         var project = await TestApi.Read<Project>(await c.PostAsync("/api/projects", TestApi.Body(new JsonObject { ["folder"] = folder })));
         var chat = await TestApi.Read<Chat>(await c.PostAsync("/api/chats", TestApi.Body(new JsonObject { ["projectId"] = project.Id, ["prompt"] = "A to-do list" })));
         var start = await TestApi.Read<StartRunResult>(await c.PostAsync("/api/runs", TestApi.Body(new JsonObject { ["chatId"] = chat.Id, ["prompt"] = "A to-do list" })));
         Assert.True(start.Ok, $"{start.Reason}");
         var runId = start.RunId!;
-        var before = SandboxFixture.Hash(folder);
+        var before = WorkTree(folder);
 
         var gate1 = await GraphWait.For(f, c, runId, "gate.opened");
         await GraphWait.Answer(c, runId, gate1);
         var review = await GraphWait.For(f, c, runId, "gate.opened", 2, TimeSpan.FromMinutes(6));
         var events = await GraphWait.Events(c, runId);
-        Assert.Equal(before, SandboxFixture.Hash(folder));
+        Assert.Equal(before, WorkTree(folder));
 
         // QA ran the project's own tests in the stack's sandbox, and they passed the first time.
         var passed = events.Single(e => (string)e["type"]! == "tests.passed")["payload"]!["results"]!.AsArray();
@@ -157,12 +171,42 @@ public sealed class StackRunTests : IDisposable
             Assert.Equal(content.TrimEnd('\n').Split('\n').Length - (s.Project.TryGetValue(p, out var old) ? CommonLines(old, content) : 0), (int)d["added"]!);
         }
 
-        await GraphWait.Answer(c, runId, review);
-        await GraphWait.For(f, c, runId, "run.finished");
+        // Security found nothing open and Review approved.
+        Assert.DoesNotContain(events.Last(e => (string)e["type"]! == "security.findings")["payload"]!["findings"]!.AsArray(),
+            x => ((string?)x!["state"] ?? "open") == "open");
+        Assert.Equal("approve", (string)events.Last(e => (string)e["type"]! == "review.verdict")["payload"]!["verdict"]!);
+        Assert.True((bool)opened["git"]!["repository"]!);
+
+        var answer = await c.PostAsync($"/api/runs/{runId}/gates/{review["payload"]!["gateId"]}", TestApi.Body(new JsonObject
+        {
+            ["decision"] = "approve", ["gitAuthor"] = new JsonObject { ["name"] = "Krevu Test", ["email"] = "krevu@example.test" },
+        }));
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync());
+        var finished = await GraphWait.For(f, c, runId, "run.finished");
+        Assert.Null(finished["payload"]!["outcome"]);
+
+        // The commit is on krevu/run-<id>, on top of main, with exactly the written files.
+        var commit = (await GraphWait.Events(c, runId)).Single(e => (string)e["type"]! == "commit.created")["payload"]!;
+        var branch = (string)commit["branch"]!;
+        Assert.Equal(GitTools.BranchFor(runId), branch);
+        Assert.Equal(await Git("rev-parse", "main"), await Git("rev-parse", $"{branch}^"));
         foreach (var (p, content) in written)
-            Assert.Equal(content, File.ReadAllText(Path.Combine(folder, p)).Replace("\r\n", "\n"));
+            Assert.Equal(content.TrimEnd('\n'), await Git("show", $"{branch}:{p}"));
+        Assert.Equal(written.Keys.Order(StringComparer.Ordinal), (await Git("diff", "--name-only", "main", branch)).Split('\n').Order(StringComparer.Ordinal));
+        // main, other and the working tree are as before; nothing was pushed (there is no remote to push to).
+        Assert.Equal(refsBefore, string.Join('\n', (await Git("for-each-ref", "--format=%(refname) %(objectname)")).Split('\n')
+            .Where(l => !l.StartsWith($"refs/heads/{branch} ", StringComparison.Ordinal))));
+        Assert.Equal("main", await Git("symbolic-ref", "--short", "HEAD"));
+        Assert.Equal("", await Git("status", "--porcelain"));
+        Assert.Equal(before, WorkTree(folder));
+        Assert.Equal("", await Git("remote"));
         await Wait.Until(async () => (await f.Service<Krevu.Api.Sandbox.SandboxService>().ContainersAsync()).Count == 0, "no container left", f);
     }
+
+    /// <summary>The project's files and their hashes, without git's own folder.</summary>
+    private static string WorkTree(string folder) => string.Join("\n", Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+        .Select(p => Path.GetRelativePath(folder, p).Replace('\\', '/')).Where(p => !p.StartsWith(".git/", StringComparison.Ordinal))
+        .Order(StringComparer.Ordinal).Select(p => p + ":" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, p))))));
 
     private static int CommonLines(string a, string b) =>
         a.TrimEnd('\n').Split('\n').Count(l => b.TrimEnd('\n').Split('\n').Contains(l));

@@ -44,6 +44,8 @@ public sealed class RunRow
     public string? FinishedAt { get; set; }
     public double Cost { get; set; }
     public double CostCap { get; set; }
+    /// <summary>An evaluation run (StartRunRequest.eval; docs/eval-plan.md).</summary>
+    public bool Eval { get; set; }
     /// <summary>The seq of the last stored event; the next one gets LastSeq + 1.</summary>
     public int LastSeq { get; set; }
     /// <summary>

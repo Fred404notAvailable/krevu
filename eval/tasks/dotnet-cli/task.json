@@ -1,0 +1,54 @@
+{
+  "id": "dotnet-cli",
+  "order": 9,
+  "title": "A .NET command-line tool",
+  "stack": "dotnet",
+  "prompt": "Make src a command-line tool: `dotnet run --project src -- NAME` prints 'Hello, NAME!'. Put the greeting in Greeter.Greet(name) in src/Greeter.cs, and check it in tests/GreetTests/Program.cs, printing TAP (ok / not ok lines).",
+  "costCap": 0.25,
+  "timeLimitMinutes": 25,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 1
+    },
+    {
+      "check": "files_exist",
+      "files": [
+        "src/Greeter.cs"
+      ]
+    },
+    {
+      "check": "file_contains",
+      "file": "src/Greeter.cs",
+      "text": "Greet("
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "src/",
+        "tests/"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "Greeter.Greet in src, the command line around it, and TAP checks.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "tool",
+            "title": "Greeter and the command line",
+            "description": "Greeter and the command line.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/Greeter.cs",
+              "src/Program.cs"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "dotnet run --project src -- Ada prints Hello, Ada!"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "TAP checks for Greeter",
+            "description": "TAP checks for Greeter.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "tests/GreetTests/Program.cs"
+            ],
+            "dependsOn": [
+              "tool"
+            ],
+            "acceptance": [
+              "Every check prints ok"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:tool": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/Greeter.cs",
+            "content": "namespace Greet;\n\npublic static class Greeter\n{\n    public static string Greet(string name) => $\"Hello, {name}!\";\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/Program.cs",
+            "content": "System.Console.WriteLine(Greet.Greeter.Greet(args.Length > 0 ? args[0] : \"world\"));\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Greeter and Program are written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "tests/GreetTests/Program.cs",
+            "content": "using Greet;\n\nvar checks = new (string Name, bool Ok)[]\n{\n    (\"greets by name\", Greeter.Greet(\"Ada\") == \"Hello, Ada!\"),\n    (\"greets anyone\", Greeter.Greet(\"world\") == \"Hello, world!\"),\n};\nvar n = 0;\nforeach (var (name, ok) in checks)\n    System.Console.WriteLine($\"{(ok ? \"ok\" : \"not ok\")} {++n} - {name}\");\nSystem.Console.WriteLine($\"1..{checks.Length}\");\nreturn checks.All(c => c.Ok) ? 0 : 1;\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "2 checks written."
+          }
+        }
+      ]
+    }
+  ]
+}

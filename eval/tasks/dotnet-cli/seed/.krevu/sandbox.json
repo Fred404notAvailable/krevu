@@ -1,0 +1,1 @@
+{ "stack": "dotnet", "check": "dotnet build tests/GreetTests -nologo -v q -clp:ErrorsOnly", "test": "dotnet run --project tests/GreetTests -v q" }

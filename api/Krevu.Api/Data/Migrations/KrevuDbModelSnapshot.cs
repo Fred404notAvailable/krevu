@@ -200,6 +200,9 @@ namespace Krevu.Api.Data.Migrations
                     b.Property<double>("CostCap")
                         .HasColumnType("REAL");
 
+                    b.Property<bool>("Eval")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("FailingFilesJson")
                         .HasColumnType("TEXT");
 

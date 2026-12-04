@@ -1,0 +1,138 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "A to-do API on node:http: an in-memory store, three routes, and tests.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "store",
+            "title": "The to-do store",
+            "description": "The to-do store.",
+            "subagent": "db",
+            "filesAllowed": [
+              "src/todos.js"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "markDone returns undefined for an unknown id"
+            ]
+          },
+          {
+            "id": "server",
+            "title": "The HTTP routes",
+            "description": "The HTTP routes.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/server.js"
+            ],
+            "dependsOn": [
+              "store"
+            ],
+            "acceptance": [
+              "PATCH /todos/:id/done answers 404 for an unknown id"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "Tests for the store and the routes",
+            "description": "Tests for the store and the routes.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test/todos.test.js"
+            ],
+            "dependsOn": [
+              "server"
+            ],
+            "acceptance": [
+              "All tests pass"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:store": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/todos.js",
+            "content": "let todos = [];\nlet nextId = 1;\n\nexport function listTodos() {\n  return todos.map((t) => ({ ...t }));\n}\n\nexport function addTodo(text) {\n  if (typeof text !== 'string' || !text.trim()) throw new Error('text is required');\n  const todo = { id: nextId++, text: text.trim(), done: false };\n  todos.push(todo);\n  return { ...todo };\n}\n\nexport function markDone(id) {\n  const todo = todos.find((t) => t.id === id);\n  if (!todo) return undefined;\n  todo.done = true;\n  return { ...todo };\n}\n\nexport function reset() {\n  todos = [];\n  nextId = 1;\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "The store is written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:server": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/server.js",
+            "content": "import http from 'node:http';\nimport { addTodo, listTodos, markDone } from './todos.js';\n\nfunction send(res, status, body) {\n  res.writeHead(status, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify(body));\n}\n\nexport function createServer() {\n  return http.createServer((req, res) => {\n    const url = new URL(req.url, 'http://localhost');\n    if (req.method === 'GET' && url.pathname === '/todos') return send(res, 200, listTodos());\n    if (req.method === 'POST' && url.pathname === '/todos') {\n      let raw = '';\n      req.on('data', (chunk) => { raw += chunk; });\n      req.on('end', () => {\n        try {\n          const { text } = JSON.parse(raw || '{}');\n          send(res, 201, addTodo(text));\n        } catch {\n          send(res, 400, { error: 'Send JSON with a text field.' });\n        }\n      });\n      return undefined;\n    }\n    const done = url.pathname.match(/^\\/todos\\/(\\d+)\\/done$/);\n    if (req.method === 'PATCH' && done) {\n      const todo = markDone(Number(done[1]));\n      return todo ? send(res, 200, todo) : send(res, 404, { error: 'No such to-do.' });\n    }\n    return send(res, 404, { error: 'Not found.' });\n  });\n}\n\nif (process.argv[1] && process.argv[1].endsWith('server.js')) {\n  createServer().listen(Number(process.env.PORT) || 3000);\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "The routes are written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test/todos.test.js",
+            "content": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { addTodo, listTodos, markDone, reset } from '../src/todos.js';\nimport { createServer } from '../src/server.js';\n\ntest('addTodo adds an open to-do', () => {\n  reset();\n  const t = addTodo('milk');\n  assert.equal(t.done, false);\n  assert.equal(listTodos().length, 1);\n});\n\ntest('markDone marks it done, and an unknown id gives undefined', () => {\n  reset();\n  const t = addTodo('bread');\n  assert.equal(markDone(t.id).done, true);\n  assert.equal(markDone(999), undefined);\n});\n\ntest('the API adds, lists, and answers 404 for an unknown id', async () => {\n  reset();\n  const server = createServer().listen(0, '127.0.0.1');\n  await new Promise((resolve) => server.once('listening', resolve));\n  const base = `http://127.0.0.1:${server.address().port}`;\n  try {\n    const made = await fetch(`${base}/todos`, { method: 'POST', body: JSON.stringify({ text: 'eggs' }) });\n    assert.equal(made.status, 201);\n    const list = await (await fetch(`${base}/todos`)).json();\n    assert.equal(list.length, 1);\n    const missing = await fetch(`${base}/todos/999/done`, { method: 'PATCH' });\n    assert.equal(missing.status, 404);\n  } finally {\n    server.close();\n  }\n});\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "3 tests written."
+          }
+        }
+      ]
+    }
+  ]
+}

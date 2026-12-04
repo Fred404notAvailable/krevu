@@ -76,6 +76,10 @@ Invoke-Step 'Vault tests (pytest)' 'vault-tools' 'python' @('-m', 'pytest', '-q'
 Invoke-Step 'Contracts schema'     '.'           $venv    @('-m', 'pytest', 'contracts/tests', '-q', '-p', 'no:cacheprovider')
 Invoke-Step 'C# tests (xUnit)'     'api'         'dotnet' @('test', 'Krevu.slnx', '--nologo', '-v', 'q', '--logger', 'console;verbosity=minimal')
 Invoke-Step 'Python tests (pytest)' 'worker'      $venv    @('-m', 'pytest', '-q', '-p', 'no:cacheprovider')
+# The evaluation harness (Phase 6): its checks, the batch and the total cap, without a model or Docker.
+$env:PYTHONPATH = (Join-Path $root 'eval') + ';' + (Join-Path $root 'worker')
+Invoke-Step 'Eval harness (pytest)' 'eval'      $venv    @('-m', 'pytest', 'tests', '-q', '-p', 'no:cacheprovider')
+Remove-Item Env:\PYTHONPATH -ErrorAction SilentlyContinue
 Invoke-Step 'Web typecheck'        'web'         'npm.cmd' @('run', '--silent', 'typecheck')
 Invoke-Step 'Web lint'             'web'         'npm.cmd' @('run', '--silent', 'lint')
 Invoke-Step 'Vitest'               'web'         'npm.cmd' @('run', '--silent', 'test')
@@ -83,10 +87,20 @@ Invoke-Step 'Playwright'           'web'         'npx.cmd' @('playwright', 'test
 # The key end-to-end tests again against the real API and the fake worker (VITE_API=real).
 Invoke-Step 'Playwright (real API)' 'web'        'npx.cmd' @('playwright', 'test', '-c', 'playwright.real.config.ts', '--reporter=line')
 
+# The ten evaluation tasks in scripted mode, through the real API and the worker (Phase 6). They need the
+# sandbox, so they run only when Docker is running; otherwise they are reported as skipped, never as passed.
+if ($dockerUp) {
+    Invoke-Step 'Evaluation batch (scripted)' '.' 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/eval.ps1', '-NoBuild')
+} else {
+    Write-Host ""
+    Write-Host "=== Evaluation batch (scripted) ===" -ForegroundColor Cyan
+    Write-Host "SKIPPED: Docker is not running, and every task runs its tests in the sandbox." -ForegroundColor Yellow
+}
+
 $total = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 Write-Host ""
 Write-Host "ALL PASSED in $total s" -ForegroundColor Green
-if ($dockerUp) { Write-Host "  Docker tests: ran" } else { Write-Host "  Docker tests: SKIPPED (Docker was not running)" -ForegroundColor Yellow }
+if ($dockerUp) { Write-Host "  Docker tests: ran (with the scripted evaluation batch)" } else { Write-Host "  Docker tests: SKIPPED (Docker was not running), with the scripted evaluation batch" -ForegroundColor Yellow }
 if ($gitUp) { Write-Host "  git tests: ran" } else { Write-Host "  git tests: SKIPPED (git was not on the PATH)" -ForegroundColor Yellow }
 foreach ($r in $results) { Write-Host "  passed: $r" }
 exit 0

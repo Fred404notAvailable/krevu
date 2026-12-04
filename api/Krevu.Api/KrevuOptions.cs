@@ -44,6 +44,22 @@ public sealed class KrevuOptions
     public Services.ModelConfig Model => (_model ??= new ModelConfigCache(Services.ModelConfig.Load(ModelConfigPath))).Value;
     private sealed record ModelConfigCache(Services.ModelConfig Value);
 
+    /// <summary>
+    /// KREVU_EVAL=1 (or Krevu:Eval=true): the API accepts evaluation runs (StartRunRequest.eval), but only
+    /// when its data folder is an evaluation folder too (<see cref="EvalDataDir"/>). docs/eval-plan.md.
+    /// </summary>
+    public bool Eval { get; init; }
+
+    /// <summary>The data folder lies under a folder named "eval" (&lt;data&gt;\eval\...): never the person's own.</summary>
+    public bool EvalDataDir => IsEvalFolder(DataDir);
+
+    /// <summary>Evaluation runs are allowed: KREVU_EVAL=1 and an evaluation data folder.</summary>
+    public bool EvalAllowed => Eval && EvalDataDir;
+
+    public static bool IsEvalFolder(string dir) =>
+        Path.GetFullPath(dir).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+            .Any(p => string.Equals(p, "eval", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The host's git, for DevOps' commit (GitTools). Config Krevu:Git:Exe, else "git" on the PATH.</summary>
     public string GitExe { get; init; } = "git";
 
@@ -78,6 +94,7 @@ public sealed class KrevuOptions
             RepoRoot = repo,
             ModelMode = mode,
             GitExe = k["Git:Exe"] ?? "git",
+            Eval = bool.TryParse(k["Eval"], out var ev) ? ev : Env("KREVU_EVAL") == "1",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),
             ModelConfigPath = m["Config"] ?? Path.Combine(repo, "config", "model.json"),

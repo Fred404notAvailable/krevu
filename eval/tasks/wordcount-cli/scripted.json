@@ -1,0 +1,100 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "A word-count tool with its tests.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "tool",
+            "title": "The wc.py tool",
+            "description": "The wc.py tool.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "wc.py"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "python wc.py FILE prints lines, words and chars"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "Tests for count",
+            "description": "Tests for count.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test_wc.py"
+            ],
+            "dependsOn": [
+              "tool"
+            ],
+            "acceptance": [
+              "All tests pass"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:tool": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "wc.py",
+            "content": "\"\"\"wc.py FILE: prints the lines, words and characters of a text file.\"\"\"\nimport sys\n\n\ndef count(text):\n    return {\"lines\": len(text.splitlines()), \"words\": len(text.split()), \"chars\": len(text)}\n\n\ndef main(argv):\n    if len(argv) != 2:\n        print(\"usage: python wc.py FILE\", file=sys.stderr)\n        return 2\n    with open(argv[1], encoding=\"utf-8\") as f:\n        c = count(f.read())\n    for key in (\"lines\", \"words\", \"chars\"):\n        print(f\"{key}: {c[key]}\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main(sys.argv))\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "wc.py is written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test_wc.py",
+            "content": "import unittest\n\nfrom wc import count\n\n\nclass CountTests(unittest.TestCase):\n    def test_counts_lines_words_and_chars(self):\n        self.assertEqual(count(\"a b\\nc\\n\"), {\"lines\": 2, \"words\": 3, \"chars\": 6})\n\n    def test_empty_text(self):\n        self.assertEqual(count(\"\"), {\"lines\": 0, \"words\": 0, \"chars\": 0})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "2 tests written."
+          }
+        }
+      ]
+    }
+  ]
+}

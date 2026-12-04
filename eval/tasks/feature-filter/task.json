@@ -1,0 +1,48 @@
+{
+  "id": "feature-filter",
+  "order": 5,
+  "title": "Add a feature to a seeded project",
+  "stack": "node",
+  "prompt": "Add filterDone(list) to src/todo.js: it returns only the done items. Add tests for it to test/todo.test.js and keep the existing ones.",
+  "costCap": 0.25,
+  "timeLimitMinutes": 15,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 3
+    },
+    {
+      "check": "file_contains",
+      "file": "src/todo.js",
+      "text": "export function filterDone"
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "src/",
+        "test/"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

@@ -60,3 +60,8 @@ Thumbs.db
 
 # Local launch profiles written by IDE and dotnet tooling
 **/Properties/launchSettings.json
+
+# --- Evaluation results (Phase 6): live results never go in git; scripted ones are made by every batch.
+# The scripted summary's format is committed as eval/fixtures/summary.scripted.json.
+/eval/results/*
+!/eval/results/README.md

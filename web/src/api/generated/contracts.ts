@@ -260,6 +260,10 @@ export interface AppendMessageRequest {
 export interface StartRunRequest {
   chatId: Id;
   prompt: string;
+  /**
+   * An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.
+   */
+  eval?: boolean;
 }
 /**
  * POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.
@@ -283,6 +287,10 @@ export interface RunSummary {
    * US dollars so far.
    */
   cost: number;
+  /**
+   * An evaluation run started by the harness (docs/eval-plan.md). Absent means a normal run.
+   */
+  eval?: boolean;
 }
 /**
  * Answer a gate. approve: go on. edit: go on with an edited plan or a comment. reject: do not go on; the comment says why. At the review gate, edit means request changes (the comment says what), and approve may name the files to keep.

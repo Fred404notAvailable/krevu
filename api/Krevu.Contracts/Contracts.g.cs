@@ -125,6 +125,10 @@ public sealed record StartRunRequest
     [JsonPropertyName("prompt")]
     [JsonRequired]
     public required string Prompt { get; init; }
+    /// <summary>An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.</summary>
+    [JsonPropertyName("eval")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Eval { get; init; }
 }
 
 /// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
@@ -2388,6 +2392,10 @@ public sealed record RunSummary
     [JsonPropertyName("cost")]
     [JsonRequired]
     public required double Cost { get; init; }
+    /// <summary>An evaluation run started by the harness (docs/eval-plan.md). Absent means a normal run.</summary>
+    [JsonPropertyName("eval")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Eval { get; init; }
 }
 
 /// <summary>Why a run could not start.</summary>

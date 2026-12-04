@@ -1,0 +1,50 @@
+{
+  "id": "needs-package",
+  "order": 6,
+  "title": "A task that needs a package from the plan",
+  "stack": "node",
+  "prompt": "Write src/check.js with isPositiveNumber(x), using the is-number package (version 7.0.0) for the number test, and test it with node:test in test/check.test.js.",
+  "costCap": 0.25,
+  "timeLimitMinutes": 20,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 2
+    },
+    {
+      "check": "file_contains",
+      "file": "package.json",
+      "text": "\"is-number\": \"7.0.0\""
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "src/",
+        "test/",
+        "package.json",
+        "package-lock.json"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

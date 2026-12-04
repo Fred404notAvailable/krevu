@@ -1,0 +1,148 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "A landing page with a signup form, the email check, and its tests.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "page",
+            "title": "The landing page and its notes",
+            "description": "The landing page and its notes.",
+            "subagent": "frontend",
+            "filesAllowed": [
+              "public/index.html",
+              "NOTES.md"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "The page has a signup form"
+            ]
+          },
+          {
+            "id": "validate",
+            "title": "The email check",
+            "description": "The email check.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/validate.js"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "isValidEmail refuses an address without a domain"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "Tests for the email check",
+            "description": "Tests for the email check.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test/validate.test.js"
+            ],
+            "dependsOn": [
+              "validate"
+            ],
+            "acceptance": [
+              "All tests pass"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:page": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "public/index.html",
+            "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>The Weekly Note</title>\n</head>\n<body>\n  <main>\n    <h1>The Weekly Note</h1>\n    <p>One short letter a week about building small things well.</p>\n    <form id=\"signup\" novalidate>\n      <label for=\"email\">Email</label>\n      <input id=\"email\" name=\"email\" type=\"email\" required>\n      <button type=\"submit\">Subscribe</button>\n      <p id=\"message\" role=\"status\"></p>\n    </form>\n  </main>\n  <script type=\"module\">\n    import { isValidEmail } from '../src/validate.js';\n    const form = document.getElementById('signup');\n    form.addEventListener('submit', (e) => {\n      e.preventDefault();\n      const ok = isValidEmail(form.email.value);\n      document.getElementById('message').textContent = ok ? 'Thanks: check your inbox.' : 'Please enter a valid email.';\n    });\n  </script>\n</body>\n</html>\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "NOTES.md",
+            "content": "# Notes\n\nThe form posts nowhere yet.\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "The page is written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:validate": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/validate.js",
+            "content": "export function isValidEmail(value) {\n  if (typeof value !== 'string') return false;\n  const v = value.trim();\n  return v.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v);\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "The check is written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test/validate.test.js",
+            "content": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { isValidEmail } from '../src/validate.js';\n\ntest('a normal address is valid', () => {\n  assert.equal(isValidEmail('ada@example.com'), true);\n});\n\ntest('missing parts are refused', () => {\n  assert.equal(isValidEmail('ada@'), false);\n  assert.equal(isValidEmail('example.com'), false);\n  assert.equal(isValidEmail(''), false);\n});\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "2 tests written."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -13,8 +13,23 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
     public static RunSummary ToContract(RunRow r) => new()
     {
         Id = r.Id, ChatId = r.ChatId, ProjectId = r.ProjectId, Prompt = r.Prompt, Phase = Wire.ParseEnum<RunPhase>(r.Phase),
-        Paused = r.Paused, StartedAt = r.StartedAt, FinishedAt = r.FinishedAt, Cost = r.Cost,
+        Paused = r.Paused, StartedAt = r.StartedAt, FinishedAt = r.FinishedAt, Cost = r.Cost, Eval = r.Eval ? true : null,
     };
+
+    /// <summary>
+    /// Why an evaluation run may not start here (docs/eval-plan.md, "The eval flag"), or null. Only an API started
+    /// with KREVU_EVAL=1 on an evaluation data folder takes one, and only for a project inside that folder.
+    /// </summary>
+    public string? EvalRefusal(string projectFolder)
+    {
+        if (!options.Eval) return "Evaluation runs need an API started with KREVU_EVAL=1.";
+        if (!options.EvalDataDir) return "Evaluation runs need an evaluation data folder (under <data>\\eval\\); this is a normal data folder.";
+        var data = Path.GetFullPath(options.DataDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var folder = Path.GetFullPath(projectFolder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!folder.StartsWith(data, StringComparison.OrdinalIgnoreCase))
+            return "An evaluation run works only on a temporary project inside the evaluation data folder.";
+        return null;
+    }
 
     public async Task<List<RunSummary>> ListAsync(CancellationToken ct = default) =>
         (await db.Runs.AsNoTracking().OrderBy(r => r.StartedAt).ToListAsync(ct)).Select(ToContract).ToList();
@@ -26,6 +41,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
     {
         if (await chats.FindAsync(req.ChatId, ct) is not { } chat) return (null, Wire.NotFound($"chat {req.ChatId}"));
         if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
+        if (req.Eval == true && EvalRefusal(project.Folder) is { } refusal) return (null, Wire.Error(403, ApiErrorError.Forbidden, refusal));
         if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
         if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
         // The graph engine's Developer and QA work in Docker (docs/sandbox.md); the Phase 2 script does not.
@@ -38,7 +54,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         var run = new RunRow
         {
             Id = Wire.NewId("run"), ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
-            StartedAt = Clock.Now(time), CostCap = s.CostCap,
+            StartedAt = Clock.Now(time), CostCap = s.CostCap, Eval = req.Eval == true,
         };
         db.Runs.Add(run);
         await db.SaveChangesAsync(ct);

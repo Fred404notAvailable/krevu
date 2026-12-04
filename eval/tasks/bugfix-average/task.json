@@ -1,0 +1,42 @@
+{
+  "id": "bugfix-average",
+  "order": 4,
+  "title": "Fix a bug in a seeded project",
+  "stack": "python",
+  "prompt": "average([]) crashes with ZeroDivisionError; it should return 0. Fix it without changing the tests.",
+  "costCap": 0.2,
+  "timeLimitMinutes": 15,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 3
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "stats.py"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

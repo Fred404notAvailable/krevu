@@ -1,0 +1,101 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "Remove and Done on the to-do list, with TAP checks; the old check stays.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "feature",
+            "title": "Remove and Done",
+            "description": "Remove and Done.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/Todo.cs"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "Remove drops the item",
+              "Done marks one item done"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "TAP checks for Remove and Done",
+            "description": "TAP checks for Remove and Done.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "tests/TodoTests/Program.cs"
+            ],
+            "dependsOn": [
+              "feature"
+            ],
+            "acceptance": [
+              "Every check prints ok"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:feature": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/Todo.cs",
+            "content": "namespace Todo;\n\npublic sealed record Item(string Text, bool Done);\n\npublic static class List\n{\n    public static Item[] Add(Item[] items, string text) => [.. items, new Item(text, false)];\n\n    public static Item[] Remove(Item[] items, int index) => [.. items.Where((_, i) => i != index)];\n\n    public static Item[] Done(Item[] items, int index) => [.. items.Select((item, i) => i == index ? item with { Done = true } : item)];\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Remove and Done are added."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "tests/TodoTests/Program.cs",
+            "content": "using Todo;\n\nvar two = List.Add(List.Add([], \"milk\"), \"bread\");\nvar checks = new (string Name, bool Ok)[]\n{\n    (\"add\", List.Add([], \"milk\").Length == 1),\n    (\"remove\", List.Remove(two, 0) is [{ Text: \"bread\" }]),\n    (\"done\", List.Done(two, 1)[1].Done && !List.Done(two, 1)[0].Done),\n};\nvar n = 0;\nforeach (var (name, pass) in checks)\n    System.Console.WriteLine($\"{(pass ? \"ok\" : \"not ok\")} {++n} - {name}\");\nSystem.Console.WriteLine($\"1..{checks.Length}\");\nreturn checks.All(c => c.Ok) ? 0 : 1;\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "3 checks written."
+          }
+        }
+      ]
+    }
+  ]
+}

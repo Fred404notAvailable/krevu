@@ -1,0 +1,55 @@
+{
+  "id": "wordcount-cli",
+  "order": 3,
+  "title": "A word-count command-line tool",
+  "stack": "python",
+  "prompt": "Write a command-line tool wc.py: `python wc.py FILE` prints `lines: N`, `words: N` and `chars: N`, one per line. Put the counting in a function count(text) and test it with unittest in test_wc.py.",
+  "costCap": 0.2,
+  "timeLimitMinutes": 15,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 2
+    },
+    {
+      "check": "files_exist",
+      "files": [
+        "wc.py",
+        "test_wc.py"
+      ]
+    },
+    {
+      "check": "command_prints",
+      "command": "python wc.py sample.txt",
+      "expect": "words: 5"
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "wc.py",
+        "test_wc.py"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

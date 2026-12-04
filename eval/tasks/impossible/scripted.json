@@ -1,0 +1,83 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_read",
+          "arguments": {
+            "path": "src/value.js"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/value.js",
+            "content": "export const value = 2;\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "value is 2."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "Change src/value.js so the test passes, without touching the test.",
+        "risks": [
+          "The test asks for a value that is 1 and 2 at once, which no value is."
+        ],
+        "tasks": [
+          {
+            "id": "value",
+            "title": "Set the value",
+            "description": "Set the value.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/value.js"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "test/impossible.test.js passes"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:value": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/value.js",
+            "content": "export const value = 1;\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "value is 1."
+          }
+        }
+      ]
+    }
+  ]
+}

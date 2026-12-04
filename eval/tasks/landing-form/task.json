@@ -1,0 +1,56 @@
+{
+  "id": "landing-form",
+  "order": 2,
+  "title": "A landing page with a signup form",
+  "stack": "node",
+  "prompt": "Make a landing page for a newsletter: public/index.html with a heading and a signup form (email field and a submit button), and the email check in src/validate.js (isValidEmail), tested with node:test in test/validate.test.js.",
+  "costCap": 0.25,
+  "timeLimitMinutes": 15,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "partial"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 2
+    },
+    {
+      "check": "files_exist",
+      "files": [
+        "public/index.html",
+        "src/validate.js"
+      ]
+    },
+    {
+      "check": "file_contains",
+      "file": "public/index.html",
+      "text": "<form"
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "public/",
+        "src/",
+        "test/"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

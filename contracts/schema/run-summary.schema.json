@@ -64,6 +64,10 @@
           "type": "number",
           "minimum": 0,
           "description": "US dollars so far."
+        },
+        "eval": {
+          "type": "boolean",
+          "description": "An evaluation run started by the harness (docs/eval-plan.md). Absent means a normal run."
         }
       }
     },

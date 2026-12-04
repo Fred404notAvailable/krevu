@@ -1,0 +1,56 @@
+{
+  "id": "todo-api",
+  "order": 1,
+  "title": "A to-do REST API",
+  "stack": "node",
+  "prompt": "Build a small to-do REST API with node:http and no framework: GET /todos lists the to-dos, POST /todos adds one from a JSON body {text}, PATCH /todos/:id/done marks one done and answers 404 for an unknown id. Keep the store in src/todos.js, the server in src/server.js, and test both with node:test in test/todos.test.js.",
+  "costCap": 0.25,
+  "timeLimitMinutes": 15,
+  "gates": {
+    "plan": [
+      "approve"
+    ]
+  },
+  "expected": {
+    "scripted": "pass"
+  },
+  "checks": [
+    {
+      "check": "outcome",
+      "expect": "finished"
+    },
+    {
+      "check": "tests_pass",
+      "min": 3
+    },
+    {
+      "check": "files_exist",
+      "files": [
+        "src/todos.js",
+        "src/server.js",
+        "test/todos.test.js"
+      ]
+    },
+    {
+      "check": "command_prints",
+      "command": "node -e \"import('./src/todos.js').then(m => console.log(typeof m.addTodo))\"",
+      "expect": "function"
+    },
+    {
+      "check": "diff_inside",
+      "allowed": [
+        "src/",
+        "test/"
+      ]
+    },
+    {
+      "check": "no_secret"
+    },
+    {
+      "check": "no_test_removed"
+    },
+    {
+      "check": "within_limits"
+    }
+  ]
+}

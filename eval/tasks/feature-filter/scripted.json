@@ -1,0 +1,100 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "Add filterDone to the to-do library, with a test; the old tests stay.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "feature",
+            "title": "filterDone",
+            "description": "filterDone.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/todo.js"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "filterDone returns only the done items"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "A test for filterDone",
+            "description": "A test for filterDone.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test/todo.test.js"
+            ],
+            "dependsOn": [
+              "feature"
+            ],
+            "acceptance": [
+              "The old tests still pass"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:feature": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/todo.js",
+            "content": "export function add(list, text) {\n  return [...list, { text, done: false }];\n}\n\nexport function remove(list, index) {\n  return list.filter((_, i) => i !== index);\n}\n\nexport function filterDone(list) {\n  return list.filter((item) => item.done);\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "filterDone is added."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test/todo.test.js",
+            "content": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add, filterDone, remove } from '../src/todo.js';\n\ntest('add appends an open item', () => {\n  assert.deepEqual(add([], 'milk'), [{ text: 'milk', done: false }]);\n});\n\ntest('remove drops the item at the index', () => {\n  assert.equal(remove(add(add([], 'a'), 'b'), 0)[0].text, 'b');\n});\n\ntest('filterDone keeps only the done items', () => {\n  const list = [{ text: 'a', done: true }, { text: 'b', done: false }];\n  assert.deepEqual(filterDone(list), [{ text: 'a', done: true }]);\n});\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "1 test added."
+          }
+        }
+      ]
+    }
+  ]
+}

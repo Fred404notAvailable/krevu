@@ -165,6 +165,12 @@ class StartRunRequest(BaseModel):
     )
     chatId: common_schema.Id
     prompt: Annotated[str, Field(min_length=1)]
+    eval: Annotated[
+        bool | None,
+        Field(
+            description='An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.'
+        ),
+    ] = None
 
 
 class RunList(BaseModel):

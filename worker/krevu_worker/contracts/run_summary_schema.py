@@ -62,6 +62,12 @@ class RunSummary(BaseModel):
     startedAt: common_schema.Timestamp
     finishedAt: common_schema.Timestamp | None = None
     cost: Annotated[float, Field(description='US dollars so far.', ge=0.0)]
+    eval: Annotated[
+        bool | None,
+        Field(
+            description='An evaluation run started by the harness (docs/eval-plan.md). Absent means a normal run.'
+        ),
+    ] = None
 
 
 class StartBlock(RootModel[Literal['docker', 'no-key', 'offline', 'folder-missing']]):

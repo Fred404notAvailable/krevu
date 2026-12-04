@@ -1,0 +1,123 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "isPositiveNumber on top of is-number 7.0.0, with tests.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "check",
+            "title": "isPositiveNumber with is-number",
+            "description": "isPositiveNumber with is-number.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "src/check.js",
+              "package.json",
+              "package-lock.json"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "is-number 7.0.0 is installed",
+              "isPositiveNumber refuses zero"
+            ],
+            "packages": [
+              {
+                "name": "is-number",
+                "version": "7.0.0",
+                "manager": "npm",
+                "reason": "The prompt asks for is-number to test numbers."
+              }
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "Tests for isPositiveNumber",
+            "description": "Tests for isPositiveNumber.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test/check.test.js"
+            ],
+            "dependsOn": [
+              "check"
+            ],
+            "acceptance": [
+              "All tests pass"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:check": [
+    {
+      "tool_calls": [
+        {
+          "name": "deps_add",
+          "arguments": {
+            "name": "is-number",
+            "version": "7.0.0",
+            "manager": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "src/check.js",
+            "content": "import isNumber from 'is-number';\n\nexport function isPositiveNumber(x) {\n  return isNumber(x) && Number(x) > 0;\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "is-number is installed and check.js written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test/check.test.js",
+            "content": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { isPositiveNumber } from '../src/check.js';\n\ntest('positive numbers and numeric strings pass', () => {\n  assert.equal(isPositiveNumber(3), true);\n  assert.equal(isPositiveNumber('4.5'), true);\n});\n\ntest('zero, negatives and words do not', () => {\n  assert.equal(isPositiveNumber(0), false);\n  assert.equal(isPositiveNumber(-1), false);\n  assert.equal(isPositiveNumber('abc'), false);\n});\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "2 tests written."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "developer/fix": [
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "Nothing more to change."
+          }
+        }
+      ]
+    }
+  ],
+  "architect/plan": [
+    {
+      "json": {
+        "summary": "A greeting function and a command line that reads sys.argv.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "greet",
+            "title": "greet and its command line",
+            "description": "greet and its command line.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "greet.py"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "greet('Ada') is 'Hello, Ada!'"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "A test for greet",
+            "description": "A test for greet.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test_greet.py"
+            ],
+            "dependsOn": [
+              "greet"
+            ],
+            "acceptance": [
+              "The test passes"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "architect/revise": [
+    {
+      "json": {
+        "summary": "A greeting function, and a command line built with argparse.",
+        "risks": [
+          "The tests must pass in the sandbox without the network."
+        ],
+        "tasks": [
+          {
+            "id": "greet",
+            "title": "greet, with an argparse command line",
+            "description": "greet, with an argparse command line.",
+            "subagent": "api_backend",
+            "filesAllowed": [
+              "greet.py"
+            ],
+            "dependsOn": [],
+            "acceptance": [
+              "greet('Ada') is 'Hello, Ada!'",
+              "The command line uses argparse"
+            ]
+          },
+          {
+            "id": "tests",
+            "title": "A test for greet",
+            "description": "A test for greet.",
+            "subagent": "test_engineer",
+            "filesAllowed": [
+              "test_greet.py"
+            ],
+            "dependsOn": [
+              "greet"
+            ],
+            "acceptance": [
+              "The test passes"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "developer/task:greet": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "greet.py",
+            "content": "\"\"\"greet.py NAME: prints a greeting.\"\"\"\nimport argparse\n\n\ndef greet(name):\n    return f\"Hello, {name}!\"\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(description=\"Print a greeting.\")\n    parser.add_argument(\"name\")\n    args = parser.parse_args(argv)\n    print(greet(args.name))\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "greet.py is written."
+          }
+        }
+      ]
+    }
+  ],
+  "developer/task:tests": [
+    {
+      "tool_calls": [
+        {
+          "name": "fs_write",
+          "arguments": {
+            "path": "test_greet.py",
+            "content": "import unittest\n\nfrom greet import greet\n\n\nclass GreetTests(unittest.TestCase):\n    def test_greets_by_name(self):\n        self.assertEqual(greet(\"Ada\"), \"Hello, Ada!\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "finish",
+          "arguments": {
+            "summary": "1 test written."
+          }
+        }
+      ]
+    }
+  ]
+}

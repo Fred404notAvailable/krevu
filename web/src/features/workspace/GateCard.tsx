@@ -133,6 +133,13 @@ export function GateCard({ view }: { view: RunView }) {
           ))}
         </ul>
       )}
+      {gate.kind === 'review' && view.review && !diff && (
+        <div className="mt-2 rounded-[10px] bg-ink px-3 py-2" data-testid="review-summary">
+          <Counters counters={view.review.counters} />
+          <SecurityFindings view={view} acked={acked} onAck={(id, on) => setAcked((x) => (on ? [...x, id] : x.filter((i) => i !== id)))} />
+          <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
+        </div>
+      )}
       {gate.kind === 'review' && view.review && diff && (
         <div className="mt-2 rounded-[10px] bg-ink px-3 py-2" data-testid="review-diff">
           <p className="m-0 text-[13px] text-bone">{view.review.summary}</p>

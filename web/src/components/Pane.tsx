@@ -31,7 +31,7 @@ export function Pane({ title, actions, children, className = '', labelledBy, bod
 /** Tabs in a pane header (role="tablist"). Text only, no rim; the selected tab is bone on graphite. */
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: ReadonlyArray<{ id: T; label: ReactNode }>; label: string }) {
   return (
-    <div role="tablist" aria-label={label} className="flex items-center gap-1">
+    <div role="tablist" aria-label={label} className="flex min-w-0 items-center gap-1 overflow-x-auto">
       {items.map((it) => (
         <button
           key={it.id}
@@ -40,7 +40,7 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
           id={`tab-${it.id}`}
           aria-selected={value === it.id}
           onClick={() => onChange(it.id)}
-          className={`h-7 rounded-[7px] px-2.5 text-[13px] ${value === it.id ? 'bg-graphite text-bone' : 'text-mute hover:text-bone'}`}
+          className={`h-7 shrink-0 whitespace-nowrap rounded-[7px] px-2.5 text-[13px] ${value === it.id ? 'bg-graphite text-bone' : 'text-mute hover:text-bone'}`}
         >
           {it.label}
         </button>

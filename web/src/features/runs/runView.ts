@@ -5,7 +5,7 @@
  */
 
 import { AGENTS, agentLabel } from '../../api';
-import type { ScannerNotRun, SecurityFinding } from '../../api/generated/contracts';
+import type { RunCounters, ScannerNotRun, SecurityFinding } from '../../api/generated/contracts';
 import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
@@ -112,6 +112,8 @@ export interface RunView {
   commit: { sha: string; branch: string; message: string; merge?: string; created?: boolean; initialized?: boolean } | null;
   /** How the run ended after Export: completed_with_errors when the commit failed, and what to do. */
   outcome: { outcome: 'completed' | 'completed_with_errors'; detail?: string } | null;
+  /** The four loop counters and the Developer rounds, as the run reports them (Gate 2, a hand-back), kept current as rounds happen. */
+  counters: RunCounters | null;
   /** Why the run was stopped, if it was. */
   stopped: 'user' | 'cost_cap' | null;
   finished: RunSummaryStats | null;
@@ -131,7 +133,7 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, outcome: null, stopped: null,
+    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, outcome: null, counters: null, stopped: null,
     finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
@@ -282,6 +284,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       act({ kind: 'user', agent: 'user', text: 'You stopped healing.' });
       break;
     case 'rounds.exhausted':
+      n.counters = { ...e.payload.counters };
       n.status = 'handback';
       n.handback = { attempts: e.payload.counters.developer, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'rounds',
         detail: e.payload.detail, history: e.payload.history };
@@ -299,6 +302,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'review.opened':
       n.review = { ...e.payload };
+      if (e.payload.counters) n.counters = { ...e.payload.counters };
       break;
     case 'run.paused':
       n.status = e.payload.reason === 'budget' ? 'budget' : 'paused';
@@ -363,6 +367,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'security.findings':
       n.findings = e.payload.findings;
+      if (n.counters && e.payload.round !== undefined) n.counters = { ...n.counters, security: Math.max(n.counters.security, e.payload.round) };
       n.scan = { notRun: e.payload.notRun ?? [], osvDbDate: e.payload.osvDbDate, round: e.payload.round ?? 0, scanned: e.payload.scanned };
       if (e.payload.findings.length) {
         act({ kind: 'message', agent: 'security', text: `${e.payload.findings.length} finding${e.payload.findings.length === 1 ? '' : 's'}: ${e.payload.findings.map((f) => `${f.title} (${f.severity})`).join('; ')}` });
@@ -370,6 +375,7 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       break;
     case 'review.verdict':
       n.verdict = { ...e.payload };
+      if (n.counters && e.payload.round !== undefined) n.counters = { ...n.counters, review: Math.max(n.counters.review, e.payload.round) };
       act({ kind: 'message', agent: 'review', text: `${e.payload.verdict === 'approve' ? 'Approves' : 'Asks for changes'}: ${e.payload.summary}` });
       break;
     case 'commit.created':

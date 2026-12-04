@@ -127,14 +127,20 @@ public class KeyHandoffTests
             foreach (var line in f.Logs.Lines) Assert.DoesNotContain(key, line);
             foreach (var file in Directory.EnumerateFiles(f.DataDir, "*", SearchOption.AllDirectories))
             {
-                string text;
-                try
+                string? text = null;
+                // SQLite may be deleting its -wal file right now (Windows reports access denied while a delete is
+                // pending): try again for a moment; a file that is then gone holds nothing.
+                for (var attempt = 0; text is null && File.Exists(file); attempt++)
                 {
-                    using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    text = new StreamReader(s).ReadToEnd();
+                    try
+                    {
+                        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        text = new StreamReader(s).ReadToEnd();
+                    }
+                    catch (FileNotFoundException) { break; }
+                    catch (UnauthorizedAccessException) when (attempt < 20) { Thread.Sleep(50); }
                 }
-                catch (FileNotFoundException) { continue; }
-                Assert.DoesNotContain(key, text);
+                if (text is not null) Assert.DoesNotContain(key, text);
             }
         }
     }

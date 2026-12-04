@@ -1,0 +1,36 @@
+{
+  "runId": "run_7f3a",
+  "phase": "done",
+  "startedAt": "2026-12-04T10:00:00.000Z",
+  "durationMs": 1,
+  "totals": {
+    "modelCalls": 0,
+    "tokens": 0,
+    "cost": 0,
+    "toolCalls": 0,
+    "denied": 0
+  },
+  "agents": [],
+  "spans": [
+    {
+      "node": "develop",
+      "step": 0,
+      "attempt": 1,
+      "attempts": 1,
+      "agents": [],
+      "startedAt": "2026-12-04T10:00:00.000Z",
+      "endedAt": "2026-12-04T10:00:00.000Z",
+      "durationMs": 0,
+      "modelCalls": 0,
+      "tokens": 0,
+      "cost": 0,
+      "tools": [
+        {
+          "tool": "fs.write",
+          "decision": "allowed",
+          "count": 0
+        }
+      ]
+    }
+  ]
+}

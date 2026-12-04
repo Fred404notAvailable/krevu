@@ -1,0 +1,27 @@
+{
+  "node": "develop",
+  "step": 2,
+  "attempt": 2,
+  "attempts": 2,
+  "agents": [
+    "developer"
+  ],
+  "startedAt": "2026-12-04T10:01:00.000Z",
+  "endedAt": "2026-12-04T10:01:11.000Z",
+  "durationMs": 11000,
+  "modelCalls": 2,
+  "tokens": 3000,
+  "cost": 0.005,
+  "tools": [
+    {
+      "tool": "fs.write",
+      "decision": "allowed",
+      "count": 1
+    },
+    {
+      "tool": "fs.write",
+      "decision": "denied",
+      "count": 1
+    }
+  ]
+}

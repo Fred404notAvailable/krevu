@@ -1,0 +1,5 @@
+{
+  "tool": "fs.write",
+  "decision": "denied",
+  "count": 1
+}

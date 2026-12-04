@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-04T10:00:40.000Z",
+  "requestId": "req_2",
+  "agent": "developer",
+  "subagent": "api_backend",
+  "tool": "deps.add",
+  "decision": "denied",
+  "reason": "is-numbr is one character away from is-number, which the plan lists: refused as a look-alike.",
+  "arguments": {
+    "name": "is-numbr",
+    "version": "7.0.0",
+    "manager": "npm"
+  }
+}

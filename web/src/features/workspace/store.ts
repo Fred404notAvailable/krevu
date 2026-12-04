@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { AgentId, StartBlock } from '../../api';
 
-export type EditorTab = 'plan' | 'editor' | 'diff' | 'security' | 'review';
+export type EditorTab = 'plan' | 'editor' | 'diff' | 'security' | 'review' | 'trace';
 export type TermTab = 'terminal' | 'tests' | 'problems';
 export type NarrowPane = 'run' | 'code' | 'terminal';
 

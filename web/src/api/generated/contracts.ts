@@ -1268,6 +1268,135 @@ export interface TestModelKeyResult {
 export interface RetryWithHintRequest {
   hint: string;
 }
+/**
+ * GET /api/runs/{id}/trace: where a run's time, calls and money went, built from what is already stored (events, ToolAudit, cost records). It holds names, sizes, counts, durations and costs only: never a prompt, a model answer, file contents, command output or a secret (docs/tracing.md).
+ */
+export interface RunTrace {
+  runId: Id;
+  phase: RunPhase;
+  startedAt: Timestamp;
+  endedAt?: Timestamp;
+  durationMs: number;
+  totals: TraceTotals;
+  counters?: RunCounters;
+  agents: TraceAgent[];
+  /**
+   * One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts).
+   */
+  spans: TraceSpan[];
+}
+export interface TraceTotals {
+  /**
+   * One per cost record (each model call records its cost).
+   */
+  modelCalls: number;
+  /**
+   * Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.
+   */
+  tokens: number;
+  /**
+   * US dollars: the sum of the cost records, which is the run's cost.
+   */
+  cost: number;
+  toolCalls: number;
+  /**
+   * Tool calls the tool gate refused.
+   */
+  denied: number;
+}
+export interface TraceAgent {
+  agent: AgentId;
+  startedAt?: Timestamp;
+  endedAt?: Timestamp;
+  /**
+   * The time of the agent's steps, added up.
+   */
+  durationMs: number;
+  modelCalls: number;
+  tokens: number;
+  cost: number;
+  toolCalls: number;
+  subagents: TraceSubagent[];
+}
+/**
+ * A Developer sub-agent. Its model calls are counted with the Developer's: sub-agents of one wave call the model at the same time, and a cost record does not say which one it was.
+ */
+export interface TraceSubagent {
+  subagent: DeveloperSubagent;
+  startedAt?: Timestamp;
+  endedAt?: Timestamp;
+  durationMs: number;
+  toolCalls: number;
+  /**
+   * Plan tasks this sub-agent worked on.
+   */
+  tasks?: number;
+}
+export interface TraceSpan {
+  /**
+   * The graph node (architect, develop, qa, heal, security, review, export, commit...).
+   */
+  node: string;
+  step: number;
+  /**
+   * The latest attempt of this step.
+   */
+  attempt: number;
+  /**
+   * How many times the step ran (more than 1 after a restart).
+   */
+  attempts: number;
+  agents: AgentId[];
+  startedAt: Timestamp;
+  endedAt: Timestamp;
+  durationMs: number;
+  modelCalls: number;
+  tokens: number;
+  cost: number;
+  /**
+   * Heal attempts in this step.
+   */
+  heal?: number;
+  tools: TraceTool[];
+}
+export interface TraceTool {
+  tool: string;
+  decision: 'allowed' | 'denied' | 'needs_approval' | 'unknown';
+  count: number;
+}
+/**
+ * GET /api/runs/{id}/audit: the run's ToolAudit as JSON, with the trace's redaction rules: every argument that could hold content (file text, a patch, a command, a query) is replaced by its size, the rest is checked for secrets. Also the critical findings accepted at Gate 2, with their reasons.
+ */
+export interface AuditExport {
+  runId: Id;
+  exportedAt: Timestamp;
+  entries: AuditEntry[];
+  acknowledged: Acknowledgement[];
+}
+export interface AuditEntry {
+  at: Timestamp;
+  requestId: string;
+  agent: string;
+  subagent?: string;
+  tool: string;
+  decision: 'allowed' | 'denied' | 'needs_approval';
+  reason: string;
+  arguments: JsonObject1;
+  /**
+   * Whether the tool call worked, when its result was recorded.
+   */
+  ok?: boolean;
+  /**
+   * The error's code, when it failed.
+   */
+  error?: string;
+}
+/**
+ * Any JSON object.
+ */
+export interface JsonObject1 {
+  [k: string]: unknown | undefined;
+}
 export interface ChatMessage {
   id: Id;
   role: ChatRole;

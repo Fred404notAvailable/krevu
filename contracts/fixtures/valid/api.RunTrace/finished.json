@@ -1,0 +1,100 @@
+{
+  "runId": "run_7f3a",
+  "phase": "done",
+  "startedAt": "2026-12-04T10:00:00.000Z",
+  "endedAt": "2026-12-04T10:04:10.000Z",
+  "durationMs": 250000,
+  "totals": {
+    "modelCalls": 5,
+    "tokens": 7200,
+    "cost": 0.011,
+    "toolCalls": 2,
+    "denied": 1
+  },
+  "counters": {
+    "heal": 1,
+    "security": 0,
+    "review": 0,
+    "changes": 0,
+    "developer": 3,
+    "developerCap": 12
+  },
+  "agents": [
+    {
+      "agent": "architect",
+      "startedAt": "2026-12-04T10:00:05.000Z",
+      "durationMs": 10000,
+      "modelCalls": 1,
+      "tokens": 2500,
+      "cost": 0.003,
+      "toolCalls": 0,
+      "subagents": []
+    },
+    {
+      "agent": "developer",
+      "startedAt": "2026-12-04T10:00:20.000Z",
+      "endedAt": "2026-12-04T10:01:11.000Z",
+      "durationMs": 16000,
+      "modelCalls": 3,
+      "tokens": 3700,
+      "cost": 0.007,
+      "toolCalls": 2,
+      "subagents": [
+        {
+          "subagent": "api_backend",
+          "startedAt": "2026-12-04T10:00:20.000Z",
+          "endedAt": "2026-12-04T10:01:11.000Z",
+          "durationMs": 51000,
+          "toolCalls": 2,
+          "tasks": 2
+        }
+      ]
+    }
+  ],
+  "spans": [
+    {
+      "node": "develop",
+      "step": 2,
+      "attempt": 2,
+      "attempts": 2,
+      "agents": [
+        "developer"
+      ],
+      "startedAt": "2026-12-04T10:01:00.000Z",
+      "endedAt": "2026-12-04T10:01:11.000Z",
+      "durationMs": 11000,
+      "modelCalls": 2,
+      "tokens": 3000,
+      "cost": 0.005,
+      "tools": [
+        {
+          "tool": "fs.write",
+          "decision": "allowed",
+          "count": 1
+        },
+        {
+          "tool": "fs.write",
+          "decision": "denied",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "node": "heal",
+      "step": 4,
+      "attempt": 1,
+      "attempts": 1,
+      "agents": [
+        "developer"
+      ],
+      "startedAt": "2026-12-04T10:01:30.000Z",
+      "endedAt": "2026-12-04T10:01:35.000Z",
+      "durationMs": 5000,
+      "modelCalls": 1,
+      "tokens": 700,
+      "cost": 0.002,
+      "heal": 1,
+      "tools": []
+    }
+  ]
+}

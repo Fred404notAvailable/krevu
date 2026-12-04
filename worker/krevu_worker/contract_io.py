@@ -43,7 +43,8 @@ ROOTS: dict[str, type[BaseModel]] = {
 ROOTS.update({f"api.{name}": getattr(api_schema, name) for name in (
     "ApiError", "HealthReport", "ProjectList", "OpenProjectRequest", "ProjectFileList", "ChatList", "CreateChatRequest",
     "AppendMessageRequest", "StartRunRequest", "RunList", "ResolveGateRequest", "SequencedEvent", "EventList", "EventAck",
-    "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest", "ChatPatch", "TestModelKeyRequest", "TestModelKeyResult", "RaiseCapRequest", "RetryWithHintRequest")})
+    "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest", "ChatPatch", "TestModelKeyRequest", "TestModelKeyResult", "RaiseCapRequest", "RetryWithHintRequest",
+    "RunTrace", "TraceTotals", "TraceAgent", "TraceSubagent", "TraceSpan", "TraceTool", "AuditExport", "AuditEntry")})
 
 
 def _plans(node: Any) -> list[Plan]:

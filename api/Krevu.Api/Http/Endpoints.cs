@@ -95,6 +95,11 @@ public static class Endpoints
         app.MapGet("/api/runs", async (RunService runs, CancellationToken ct) => Wire.Json(new RunList { Runs = await runs.ListAsync(ct) }));
         app.MapGet("/api/runs/{id}", async (string id, RunService runs, CancellationToken ct) =>
             await runs.FindAsync(id, ct) is { } row ? Wire.Json(RunService.ToContract(row)) : Wire.NotFound($"run {id}"));
+        // Phase 6: where a run's time, calls and money went, and its ToolAudit, redacted (docs/tracing.md).
+        app.MapGet("/api/runs/{id}/trace", async (string id, TraceService traces, CancellationToken ct) =>
+            await traces.TraceAsync(id, ct) is { } trace ? Wire.Json(trace) : Wire.NotFound($"run {id}"));
+        app.MapGet("/api/runs/{id}/audit", async (string id, TraceService traces, CancellationToken ct) =>
+            await traces.AuditAsync(id, ct) is { } audit ? Wire.Json(audit) : Wire.NotFound($"run {id}"));
         app.MapGet("/api/runs/{id}/events", async (string id, int? afterSeq, KrevuDb db, RunService runs, CancellationToken ct) =>
             await runs.FindAsync(id, ct) is null
                 ? Wire.NotFound($"run {id}")

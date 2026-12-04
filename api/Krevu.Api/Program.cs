@@ -41,6 +41,7 @@ builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();
+builder.Services.AddScoped<TraceService>();
 builder.Services.AddSingleton<EventHub>();
 builder.Services.AddSingleton(sp =>
 {

@@ -1,0 +1,8 @@
+{
+  "subagent": "api_backend",
+  "startedAt": "2026-12-04T10:00:20.000Z",
+  "endedAt": "2026-12-04T10:01:11.000Z",
+  "durationMs": 51000,
+  "toolCalls": 2,
+  "tasks": 2
+}

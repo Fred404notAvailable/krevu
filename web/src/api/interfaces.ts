@@ -6,7 +6,7 @@
  * real backend can push changes into that cache (local first). Writes that\n * return something new (a chat, a project) are async.
  */
 
-import type { Acknowledgement } from './generated/contracts';
+import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
   Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings, StartRunResult,
@@ -117,6 +117,10 @@ export interface RunsApi {
   planEditFormat?: 'markdown' | 'json';
   /** Resume an interrupted run from its checkpoint. Only the real backend has it. */
   recover?: (runId: string) => void;
+  /** Where a run's time, calls and money went (docs/tracing.md): names, counts, durations and costs only. */
+  trace(runId: string): Promise<RunTrace>;
+  /** The run's ToolAudit, redacted: names and sizes, never contents or secrets. */
+  audit(runId: string): Promise<AuditExport>;
 }
 
 export interface Api {

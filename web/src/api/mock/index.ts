@@ -3,6 +3,7 @@
  * screens use the interfaces through useApi().
  */
 
+import { buildTrace } from '../../features/runs/trace';
 import type { Api, RunsApi } from '../interfaces.ts';
 import { createMockAuth } from './mockAuth.ts';
 import { createMockChats } from './mockChats.ts';
@@ -85,6 +86,20 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     userEdit: (id, path, content) => eng.userEdit(id, path, content),
     steer: (id, text) => eng.steer(id, text),
     raiseCap: (id, by) => eng.raiseCap(id, by),
+    // The mock's trace is built from its events by the same rules as the API's (features/runs/trace.ts).
+    trace: async (id) => buildTrace(id, eng.summary(id)?.phase ?? 'planning', eng.events(id)),
+    audit: async (id) => ({
+      runId: id, exportedAt: new Date(now()).toISOString(),
+      entries: eng.events(id).filter((e) => e.type === 'tool.requested').map((e) => {
+        const p = e.payload as { requestId: string; agent: string; subagent?: string; tool: string; arguments?: Record<string, unknown> };
+        return {
+          at: e.at, requestId: p.requestId, agent: p.agent, ...(p.subagent ? { subagent: p.subagent } : {}), tool: p.tool,
+          decision: 'allowed' as const, reason: 'A file the plan lists for this task.',
+          arguments: typeof p.arguments?.path === 'string' ? { path: p.arguments.path } : {},
+        };
+      }),
+      acknowledged: eng.events(id).filter((e) => e.type === 'gate.resolved').flatMap((e) => (e.payload as { acknowledged?: { id: string; reason: string }[] }).acknowledged ?? []),
+    }),
   };
 
   return {

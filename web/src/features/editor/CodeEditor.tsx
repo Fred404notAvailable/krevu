@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import Editor, { DiffEditor, type OnMount } from '@monaco-editor/react';
+import Editor, { DiffEditor, type DiffOnMount, type OnMount } from '@monaco-editor/react';
 import { languageFor, monaco } from './monacoSetup';
 import { Loading } from '../../components/Loading';
 
@@ -66,9 +66,22 @@ export function CodeEditor({ path, value, readOnly = false, marks = [], onChange
 }
 
 export function DiffView({ path, original, modified }: { path: string; original: string; modified: string }) {
+  // The library disposes the text models before the diff widget lets go of them when the view unmounts
+  // (switching to another tab), and Monaco logs an error. Keep them, then release them in that order here.
+  const diff = useRef<Parameters<DiffOnMount>[0] | null>(null);
+  useEffect(() => () => {
+    const ed = diff.current;
+    const models = ed?.getModel();
+    ed?.setModel(null);
+    models?.original.dispose();
+    models?.modified.dispose();
+  }, []);
   return (
     <div className="h-full min-h-0 bg-ink" data-testid="diff-view">
       <DiffEditor
+        keepCurrentOriginalModel
+        keepCurrentModifiedModel
+        onMount={(e) => { diff.current = e; }}
         original={original}
         modified={modified}
         language={languageFor(path)}

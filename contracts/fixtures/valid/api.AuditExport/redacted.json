@@ -1,0 +1,42 @@
+{
+  "runId": "run_7f3a",
+  "exportedAt": "2026-12-04T10:05:00.000Z",
+  "entries": [
+    {
+      "at": "2026-12-04T10:00:21.000Z",
+      "requestId": "req_1",
+      "agent": "developer",
+      "subagent": "api_backend",
+      "tool": "fs.write",
+      "decision": "allowed",
+      "reason": "A file the plan lists for this task.",
+      "arguments": {
+        "path": "src/users.ts",
+        "content": {
+          "size": 812
+        }
+      },
+      "ok": true
+    },
+    {
+      "at": "2026-12-04T10:00:40.000Z",
+      "requestId": "req_2",
+      "agent": "developer",
+      "subagent": "api_backend",
+      "tool": "deps.add",
+      "decision": "denied",
+      "reason": "is-numbr is one character away from is-number, which the plan lists: refused as a look-alike.",
+      "arguments": {
+        "name": "is-numbr",
+        "version": "7.0.0",
+        "manager": "npm"
+      }
+    }
+  ],
+  "acknowledged": [
+    {
+      "id": "sf_0123456789ab",
+      "reason": "The command is a fixed string; no user input reaches it."
+    }
+  ]
+}

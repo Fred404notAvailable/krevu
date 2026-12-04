@@ -393,6 +393,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
         };
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, body));
     },
+    trace: (id) => call('GET', `/api/runs/${id}/trace`),
+    audit: (id) => call('GET', `/api/runs/${id}/audit`),
     requestChanges(id, gateId, comment) {
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'edit', comment }));
     },

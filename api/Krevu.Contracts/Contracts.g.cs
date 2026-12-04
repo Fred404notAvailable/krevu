@@ -292,6 +292,232 @@ public sealed record RetryWithHintRequest
     public required string Hint { get; init; }
 }
 
+/// <summary>GET /api/runs/{id}/trace: where a run's time, calls and money went, built from what is already stored (events, ToolAudit, cost records). It holds names, sizes, counts, durations and costs only: never a prompt, a model answer, file contents, command output or a secret (docs/tracing.md).</summary>
+public sealed record RunTrace
+{
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("phase")]
+    [JsonRequired]
+    public required RunPhase Phase { get; init; }
+    [JsonPropertyName("startedAt")]
+    [JsonRequired]
+    public required string StartedAt { get; init; }
+    [JsonPropertyName("endedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EndedAt { get; init; }
+    [JsonPropertyName("durationMs")]
+    [JsonRequired]
+    public required double DurationMs { get; init; }
+    [JsonPropertyName("totals")]
+    [JsonRequired]
+    public required TraceTotals Totals { get; init; }
+    [JsonPropertyName("counters")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RunCounters? Counters { get; init; }
+    [JsonPropertyName("agents")]
+    [JsonRequired]
+    public required IReadOnlyList<TraceAgent> Agents { get; init; }
+    /// <summary>One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts).</summary>
+    [JsonPropertyName("spans")]
+    [JsonRequired]
+    public required IReadOnlyList<TraceSpan> Spans { get; init; }
+}
+
+public sealed record TraceTotals
+{
+    /// <summary>One per cost record (each model call records its cost).</summary>
+    [JsonPropertyName("modelCalls")]
+    [JsonRequired]
+    public required int ModelCalls { get; init; }
+    /// <summary>Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.</summary>
+    [JsonPropertyName("tokens")]
+    [JsonRequired]
+    public required int Tokens { get; init; }
+    /// <summary>US dollars: the sum of the cost records, which is the run's cost.</summary>
+    [JsonPropertyName("cost")]
+    [JsonRequired]
+    public required double Cost { get; init; }
+    [JsonPropertyName("toolCalls")]
+    [JsonRequired]
+    public required int ToolCalls { get; init; }
+    /// <summary>Tool calls the tool gate refused.</summary>
+    [JsonPropertyName("denied")]
+    [JsonRequired]
+    public required int Denied { get; init; }
+}
+
+public sealed record TraceAgent
+{
+    [JsonPropertyName("agent")]
+    [JsonRequired]
+    public required AgentId Agent { get; init; }
+    [JsonPropertyName("startedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StartedAt { get; init; }
+    [JsonPropertyName("endedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EndedAt { get; init; }
+    /// <summary>The time of the agent's steps, added up.</summary>
+    [JsonPropertyName("durationMs")]
+    [JsonRequired]
+    public required double DurationMs { get; init; }
+    [JsonPropertyName("modelCalls")]
+    [JsonRequired]
+    public required int ModelCalls { get; init; }
+    [JsonPropertyName("tokens")]
+    [JsonRequired]
+    public required int Tokens { get; init; }
+    [JsonPropertyName("cost")]
+    [JsonRequired]
+    public required double Cost { get; init; }
+    [JsonPropertyName("toolCalls")]
+    [JsonRequired]
+    public required int ToolCalls { get; init; }
+    [JsonPropertyName("subagents")]
+    [JsonRequired]
+    public required IReadOnlyList<TraceSubagent> Subagents { get; init; }
+}
+
+/// <summary>A Developer sub-agent. Its model calls are counted with the Developer's: sub-agents of one wave call the model at the same time, and a cost record does not say which one it was.</summary>
+public sealed record TraceSubagent
+{
+    [JsonPropertyName("subagent")]
+    [JsonRequired]
+    public required DeveloperSubagent Subagent { get; init; }
+    [JsonPropertyName("startedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StartedAt { get; init; }
+    [JsonPropertyName("endedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EndedAt { get; init; }
+    [JsonPropertyName("durationMs")]
+    [JsonRequired]
+    public required double DurationMs { get; init; }
+    [JsonPropertyName("toolCalls")]
+    [JsonRequired]
+    public required int ToolCalls { get; init; }
+    /// <summary>Plan tasks this sub-agent worked on.</summary>
+    [JsonPropertyName("tasks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Tasks { get; init; }
+}
+
+public sealed record TraceSpan
+{
+    /// <summary>The graph node (architect, develop, qa, heal, security, review, export, commit...).</summary>
+    [JsonPropertyName("node")]
+    [JsonRequired]
+    public required string Node { get; init; }
+    [JsonPropertyName("step")]
+    [JsonRequired]
+    public required int Step { get; init; }
+    /// <summary>The latest attempt of this step.</summary>
+    [JsonPropertyName("attempt")]
+    [JsonRequired]
+    public required int Attempt { get; init; }
+    /// <summary>How many times the step ran (more than 1 after a restart).</summary>
+    [JsonPropertyName("attempts")]
+    [JsonRequired]
+    public required int Attempts { get; init; }
+    [JsonPropertyName("agents")]
+    [JsonRequired]
+    public required IReadOnlyList<AgentId> Agents { get; init; }
+    [JsonPropertyName("startedAt")]
+    [JsonRequired]
+    public required string StartedAt { get; init; }
+    [JsonPropertyName("endedAt")]
+    [JsonRequired]
+    public required string EndedAt { get; init; }
+    [JsonPropertyName("durationMs")]
+    [JsonRequired]
+    public required double DurationMs { get; init; }
+    [JsonPropertyName("modelCalls")]
+    [JsonRequired]
+    public required int ModelCalls { get; init; }
+    [JsonPropertyName("tokens")]
+    [JsonRequired]
+    public required int Tokens { get; init; }
+    [JsonPropertyName("cost")]
+    [JsonRequired]
+    public required double Cost { get; init; }
+    /// <summary>Heal attempts in this step.</summary>
+    [JsonPropertyName("heal")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Heal { get; init; }
+    [JsonPropertyName("tools")]
+    [JsonRequired]
+    public required IReadOnlyList<TraceTool> Tools { get; init; }
+}
+
+public sealed record TraceTool
+{
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("decision")]
+    [JsonRequired]
+    public required TraceToolDecision Decision { get; init; }
+    [JsonPropertyName("count")]
+    [JsonRequired]
+    public required int Count { get; init; }
+}
+
+/// <summary>GET /api/runs/{id}/audit: the run's ToolAudit as JSON, with the trace's redaction rules: every argument that could hold content (file text, a patch, a command, a query) is replaced by its size, the rest is checked for secrets. Also the critical findings accepted at Gate 2, with their reasons.</summary>
+public sealed record AuditExport
+{
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("exportedAt")]
+    [JsonRequired]
+    public required string ExportedAt { get; init; }
+    [JsonPropertyName("entries")]
+    [JsonRequired]
+    public required IReadOnlyList<AuditEntry> Entries { get; init; }
+    [JsonPropertyName("acknowledged")]
+    [JsonRequired]
+    public required IReadOnlyList<Acknowledgement> Acknowledged { get; init; }
+}
+
+public sealed record AuditEntry
+{
+    [JsonPropertyName("at")]
+    [JsonRequired]
+    public required string At { get; init; }
+    [JsonPropertyName("requestId")]
+    [JsonRequired]
+    public required string RequestId { get; init; }
+    [JsonPropertyName("agent")]
+    [JsonRequired]
+    public required string Agent { get; init; }
+    [JsonPropertyName("subagent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subagent { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("decision")]
+    [JsonRequired]
+    public required AuditEntryDecision Decision { get; init; }
+    [JsonPropertyName("reason")]
+    [JsonRequired]
+    public required string Reason { get; init; }
+    /// <summary>Names and short values (paths, package names, versions); anything that could hold content is {"size": n}.</summary>
+    [JsonPropertyName("arguments")]
+    [JsonRequired]
+    public required JsonObject Arguments { get; init; }
+    /// <summary>Whether the tool call worked, when its result was recorded.</summary>
+    [JsonPropertyName("ok")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Ok { get; init; }
+    /// <summary>The error's code, when it failed.</summary>
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]
@@ -2644,6 +2870,23 @@ public enum ResolveGateRequestCommit
 {
     [JsonStringEnumMemberName("create_repository")] CreateRepository,
     [JsonStringEnumMemberName("skip")] Skip,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<TraceToolDecision>))]
+public enum TraceToolDecision
+{
+    [JsonStringEnumMemberName("allowed")] Allowed,
+    [JsonStringEnumMemberName("denied")] Denied,
+    [JsonStringEnumMemberName("needs_approval")] NeedsApproval,
+    [JsonStringEnumMemberName("unknown")] Unknown,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AuditEntryDecision>))]
+public enum AuditEntryDecision
+{
+    [JsonStringEnumMemberName("allowed")] Allowed,
+    [JsonStringEnumMemberName("denied")] Denied,
+    [JsonStringEnumMemberName("needs_approval")] NeedsApproval,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ResumeRunCommit>))]

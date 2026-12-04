@@ -94,6 +94,14 @@ test('1. setup goes through the API and a run plays the whole story (15: through
   await expect(page.getByTestId('commit-result')).toContainText(/Committed [0-9a-f]{7} to krevu\/run-[0-9a-z]{8} in the new repository/);
   await expect(page.getByTestId('status-chip')).toContainText('Done');
   expect(await files()).toEqual(expect.arrayContaining(['src/db.ts', 'src/auth.ts', 'src/users.ts', 'src/server.ts', 'tests/users.test.ts']));
+
+  // Phase 6, test 12: the Trace tab (GET /api/runs/{id}/trace) shows the same total as the cost display.
+  const cost = (await done.locator('dt', { hasText: 'Cost' }).locator('xpath=following-sibling::dd').innerText()).trim();
+  await page.getByRole('tab', { name: 'Trace' }).click();
+  const trace = page.getByTestId('trace-panel');
+  await expect(trace.getByTestId('trace-cost')).toHaveText(cost);
+  for (const agent of ['architect', 'developer', 'review']) await expect(trace.locator(`[data-agent="${agent}"]`)).toBeVisible();
+  for (const node of ['develop', 'qa', 'security', 'commit']) await expect(trace.locator(`[data-node="${node}"]`).first()).toBeVisible();
 });
 
 test('2. reject with a reason: the plan is revised once and the gate re-opens', async ({ page }) => {

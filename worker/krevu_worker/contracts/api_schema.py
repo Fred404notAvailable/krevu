@@ -16,6 +16,7 @@ from . import (
     run_event_schema,
     run_summary_schema,
     settings_schema,
+    tool_schema,
 )
 
 
@@ -129,6 +130,43 @@ class RetryWithHintRequest(BaseModel):
     hint: Annotated[str, Field(max_length=4000, min_length=1)]
 
 
+class TraceTotals(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    modelCalls: Annotated[
+        int,
+        Field(
+            description='One per cost record (each model call records its cost).', ge=0
+        ),
+    ]
+    tokens: Annotated[
+        int,
+        Field(
+            description='Input plus output tokens, as the cost records store them. The records do not keep input, cached and output apart, so the trace cannot split them.',
+            ge=0,
+        ),
+    ]
+    cost: Annotated[
+        float,
+        Field(
+            description="US dollars: the sum of the cost records, which is the run's cost.",
+            ge=0.0,
+        ),
+    ]
+    toolCalls: Annotated[int, Field(ge=0)]
+    denied: Annotated[int, Field(description='Tool calls the tool gate refused.', ge=0)]
+
+
+class TraceTool(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    tool: str
+    decision: Literal['allowed', 'denied', 'needs_approval', 'unknown']
+    count: Annotated[int, Field(ge=1)]
+
+
 class ProjectList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -192,11 +230,112 @@ class SettingsPatch(BaseModel):
     gitAuthor: settings_schema.GitAuthor | None = None
 
 
+class TraceSubagent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    subagent: common_schema.DeveloperSubagent
+    startedAt: common_schema.Timestamp | None = None
+    endedAt: common_schema.Timestamp | None = None
+    durationMs: Annotated[float, Field(ge=0.0)]
+    toolCalls: Annotated[int, Field(ge=0)]
+    tasks: Annotated[
+        int | None, Field(description='Plan tasks this sub-agent worked on.', ge=0)
+    ] = None
+
+
+class TraceSpan(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    node: Annotated[
+        str,
+        Field(
+            description='The graph node (architect, develop, qa, heal, security, review, export, commit...).'
+        ),
+    ]
+    step: Annotated[int, Field(ge=0)]
+    attempt: Annotated[int, Field(description='The latest attempt of this step.', ge=1)]
+    attempts: Annotated[
+        int,
+        Field(
+            description='How many times the step ran (more than 1 after a restart).',
+            ge=1,
+        ),
+    ]
+    agents: list[common_schema.AgentId]
+    startedAt: common_schema.Timestamp
+    endedAt: common_schema.Timestamp
+    durationMs: Annotated[float, Field(ge=0.0)]
+    modelCalls: Annotated[int, Field(ge=0)]
+    tokens: Annotated[int, Field(ge=0)]
+    cost: Annotated[float, Field(ge=0.0)]
+    heal: Annotated[
+        int | None, Field(description='Heal attempts in this step.', ge=0)
+    ] = None
+    tools: list[TraceTool]
+
+
+class AuditEntry(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    at: common_schema.Timestamp
+    requestId: str
+    agent: str
+    subagent: str | None = None
+    tool: str
+    decision: Literal['allowed', 'denied', 'needs_approval']
+    reason: str
+    arguments: Annotated[
+        tool_schema.JsonObject,
+        Field(
+            description='Names and short values (paths, package names, versions); anything that could hold content is {"size": n}.'
+        ),
+    ]
+    ok: Annotated[
+        bool | None,
+        Field(
+            description='Whether the tool call worked, when its result was recorded.'
+        ),
+    ] = None
+    error: Annotated[
+        str | None, Field(description="The error's code, when it failed.")
+    ] = None
+
+
 class ChatList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
     chats: list[chat_schema.ChatSummary]
+
+
+class TraceAgent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    agent: common_schema.AgentId
+    startedAt: common_schema.Timestamp | None = None
+    endedAt: common_schema.Timestamp | None = None
+    durationMs: Annotated[
+        float, Field(description="The time of the agent's steps, added up.", ge=0.0)
+    ]
+    modelCalls: Annotated[int, Field(ge=0)]
+    tokens: Annotated[int, Field(ge=0)]
+    cost: Annotated[float, Field(ge=0.0)]
+    toolCalls: Annotated[int, Field(ge=0)]
+    subagents: list[TraceSubagent]
+
+
+class AuditExport(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    runId: common_schema.Id
+    exportedAt: common_schema.Timestamp
+    entries: list[AuditEntry]
+    acknowledged: list[common_schema.Acknowledgement]
 
 
 class ResolveGateRequest(BaseModel):
@@ -230,6 +369,26 @@ class ResolveGateRequest(BaseModel):
             description="At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings."
         ),
     ] = None
+
+
+class RunTrace(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    runId: common_schema.Id
+    phase: run_summary_schema.RunPhase
+    startedAt: common_schema.Timestamp
+    endedAt: common_schema.Timestamp | None = None
+    durationMs: Annotated[float, Field(ge=0.0)]
+    totals: TraceTotals
+    counters: common_schema.RunCounters | None = None
+    agents: list[TraceAgent]
+    spans: Annotated[
+        list[TraceSpan],
+        Field(
+            description="One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts)."
+        ),
+    ]
 
 
 class SequencedEvent(BaseModel):

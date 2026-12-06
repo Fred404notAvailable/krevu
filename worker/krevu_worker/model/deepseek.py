@@ -19,6 +19,10 @@ from .base import (ClientError, Completion, Message, ModelError, ModelTimeout, N
                    ToolCall, Usage)
 from .config import ModelConfig
 
+#: Sent with every call. Python's default ("Python-urllib/3.x") is blocked outright by some gateways' bot
+#: protection (AICredits answers 403, Cloudflare error 1010), so the worker names itself.
+USER_AGENT = "Krevu-worker/1"
+
 #: transport(url, headers, body, timeout) -> (status, headers, body). Replaced in tests.
 Transport = Callable[[str, dict[str, str], bytes, float], tuple[int, dict[str, str], bytes]]
 
@@ -68,7 +72,7 @@ class DeepSeekClient:
                  max_tokens: int, thinking: bool = False, reasoning_effort: str | None = None,
                  agent: str = "", step: str = "") -> Completion:
         body = self.body(messages, tools, response_format, max_tokens, thinking, reasoning_effort)
-        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"}
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}", "User-Agent": USER_AGENT}
         status, res_headers, raw = self.transport(f"{self.config.base_url}/chat/completions", headers,
                                                   json.dumps(body, ensure_ascii=False).encode("utf-8"), self.config.timeout)
         if status == 429:

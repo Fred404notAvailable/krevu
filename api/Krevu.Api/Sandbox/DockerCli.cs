@@ -22,21 +22,32 @@ public class DockerCli(string exe = "docker")
     public const int MaxStdout = 32 * 1024 * 1024;
 
     private bool? _available;
+    private DateTime _checkedAt;
 
-    /// <summary>Docker answers (the engine is running). Checked once, then cached.</summary>
+    /// <summary>How long a "not running" answer is kept before Docker is asked again (it may have been started since).</summary>
+    public static readonly TimeSpan RecheckDown = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Docker answers (the engine is running). A yes is cached; a no is asked again after <see cref="RecheckDown"/>,
+    /// so starting Docker Desktop after the API needs no restart of the API.
+    /// </summary>
     public virtual async Task<bool> AvailableAsync(CancellationToken ct = default)
     {
-        if (_available is { } a) return a;
+        if (_available is true) return true;
+        if (_available is false && DateTime.UtcNow - _checkedAt < RecheckDown) return false;
+        bool up;
         try
         {
             var r = await RunAsync(["version", "--format", "{{.Server.Version}}"], timeout: TimeSpan.FromSeconds(20), ct: ct);
-            _available = r.Ok && r.Text.Trim().Length > 0;
+            up = r.Ok && r.Text.Trim().Length > 0;
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
-            _available = false;
+            up = false;
         }
-        return _available.Value;
+        _available = up;
+        _checkedAt = DateTime.UtcNow;
+        return up;
     }
 
     /// <summary>Forget the cached answer (Docker was started or stopped).</summary>

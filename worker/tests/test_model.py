@@ -70,6 +70,8 @@ def test_deepseek_request_shape_and_answer():
     req = t.requests[0]
     assert req["url"] == "https://api.deepseek.com/chat/completions"
     assert req["headers"]["Authorization"] == f"Bearer {KEY}"
+    # A named User-Agent: some gateways block Python's default outright (AICredits: 403, Cloudflare 1010).
+    assert req["headers"]["User-Agent"] == "Krevu-worker/1"
     assert req["timeout"] == CONFIG.timeout
     b = req["body"]
     assert b["model"] == "deepseek-flash" and b["max_tokens"] == 300 and b["stream"] is False

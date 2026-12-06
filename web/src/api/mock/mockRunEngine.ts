@@ -16,7 +16,7 @@
 
 import { CONTRACT_VERSION, type GateKind, type RunEvent } from '../events.ts';
 import { agentLabel } from '../types.ts';
-import type { AgentId, DeveloperSubagent, MentionRef, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
+import type { AgentId, Attachment, DeveloperSubagent, MentionRef, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
   BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt, planWaves,
@@ -168,7 +168,7 @@ export class MockRunEngine {
   /* ---------------- lifecycle ---------------- */
 
   /** `at` back-dates the run (demo data). */
-  start(p: { chatId: string; projectId: string; prompt: string; mentions?: MentionRef[] }, at?: number): string {
+  start(p: { chatId: string; projectId: string; prompt: string; mentions?: MentionRef[]; attachments?: Attachment[] }, at?: number): string {
     const runId = uid('run');
     if (at !== undefined) this.virtualNow = at;
     const s: EngineState = {
@@ -188,6 +188,9 @@ export class MockRunEngine {
       ...(notes?.exists ? { projectNotes: { sizeBytes: notes.sizeBytes, preview: notes.preview, truncated: notes.truncated } } : {}),
       ...(p.mentions?.length ? { mentions: p.mentions } : {}),
     });
+    for (const att of p.attachments ?? []) {
+      this.emit(s, 'attachment.added', { attachment: att });
+    }
     if (at !== undefined) { this.virtualNow = null; return runId; }
     this.next(runId, 200);
     return runId;

@@ -38,7 +38,7 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// </summary>
 public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image", "files.text" };
 
     /// <summary>Where the dev server's process and log are kept in the sandbox (Phase 7's visual check).</summary>
     private const string ServePid = "/tmp/krevu-serve.pid";
@@ -121,6 +121,15 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 return (ToolDecision.Denied, $"{path} is not in this task's filesAllowed ({string.Join(", ", files.Order(StringComparer.Ordinal))}). Write only those files; if the plan needs another file, say so in your summary.");
             return (ToolDecision.Allowed, $"{tool} on {path}, a file the task may write, in the sandbox.");
         }
+        // Run-scoped attachment/screenshot reads are safe before Gate 1 (no project writes or sandbox commands).
+        if (tool == "files.text")
+            return Str("fileId") is { } tid && Mcp.RunFiles.IsId(tid) && tid.EndsWith(".txt", StringComparison.Ordinal)
+                ? (ToolDecision.Allowed, "Extracted attachment text from this run's file store.")
+                : (ToolDecision.Denied, "files.text needs a .txt run file ID (f_....txt).");
+        if (tool == "files.image")
+            return Str("fileId") is { } fid && Mcp.RunFiles.IsId(fid) && !fid.EndsWith(".txt", StringComparison.Ordinal)
+                ? (ToolDecision.Allowed, "One of the run's image files, when the model config allows images.")
+                : (ToolDecision.Denied, "files.image needs an image file ID of the run's own (f_...).");
         if (!work.PlanApproved) return (ToolDecision.Denied, "nothing runs before you approve the plan at Gate 1");
         switch (tool)
         {
@@ -279,10 +288,17 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 case "files.image":
                 {
                     // Only when the active model takes images (config "images": true); the bytes go to the model's optional look.
-                    if (options?.Model.Images != true) return ToolOutcome.Error("denied", "The active model config says images: false, so no screenshot is sent to a model.");
+                    if (options?.Model.Images != true) return ToolOutcome.Error("denied", "The active model config says images: false, so no image is sent to a model.");
                     if (files?.PathOf(work.RunId, Str("fileId")!) is not { } full) return ToolOutcome.Error("not_found", "No such file in this run.");
                     var bytes = await File.ReadAllBytesAsync(full, ct);
                     return ToolOutcome.Ok(new JsonObject { ["mimeType"] = Mcp.RunFiles.MimeOf(full), ["base64"] = Convert.ToBase64String(bytes), ["bytes"] = bytes.Length });
+                }
+                case "files.text":
+                {
+                    if (files?.PathOf(work.RunId, Str("fileId")!) is not { } full || !full.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                        return ToolOutcome.Error("not_found", "No such text file in this run.");
+                    var text = SecretMask.Text(Logging.Redactor.Text(await File.ReadAllTextAsync(full, ct)));
+                    return ToolOutcome.Ok(new JsonObject { ["text"] = text, ["bytes"] = Encoding.UTF8.GetByteCount(text) });
                 }
                 case "deps.install":
                 {

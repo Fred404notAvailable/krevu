@@ -1,4 +1,4 @@
-import type { AgentId, RunCounters, RunTrace, TraceAgent, TraceSpan, TraceTool } from '../../api/generated/contracts';
+import type { AgentId, RunCounters, RunTrace, TraceAgent, TraceAttachment, TraceSpan, TraceTool } from '../../api/generated/contracts';
 import type { RunEvent } from '../../api';
 import type { RunView } from './runView';
 
@@ -30,6 +30,8 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
   // The split shows only when every cost record carries it (runs from Phase 6 on).
   let split = true;
   const all = { inp: 0, cached: 0, out: 0 };
+  const traceAttachments: TraceAttachment[] = [];
+  const seenAttachments = new Set<string>();
   let counters: RunCounters | undefined;
   let current: Span | undefined;
   let auto = 0;
@@ -58,6 +60,14 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
     }
     const span = current;
     switch (e.type) {
+      case 'attachment.added': {
+        const a = e.payload.attachment;
+        if (!seenAttachments.has(a.id)) {
+          seenAttachments.add(a.id);
+          traceAttachments.push({ name: a.name, sizeBytes: a.sizeBytes });
+        }
+        break;
+      }
       case 'agent.started': {
         const a = p.agent as AgentId;
         if (span && !span.agents.includes(a)) span.agents.push(a);
@@ -176,7 +186,9 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       modelCalls: calls, tokens: lastTokens, cost: round(lastCost), toolCalls, denied,
       ...(split && calls > 0 ? { inputTokens: all.inp, cachedTokens: all.cached, outputTokens: all.out } : {}),
     },
-    ...(counters ? { counters } : {}), agents: outAgents, spans: outSpans,
+    ...(counters ? { counters } : {}),
+    ...(traceAttachments.length > 0 ? { attachments: traceAttachments } : {}),
+    agents: outAgents, spans: outSpans,
   };
 }
 

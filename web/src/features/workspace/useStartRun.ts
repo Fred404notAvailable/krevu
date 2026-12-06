@@ -3,6 +3,7 @@ import { useWorkspace } from './store';
 
 export interface StartPromptExtras {
   mentions?: string[];
+  attachments?: string[];
 }
 
 /** Start a run in a new chat, or a follow-up run in an existing one. Blocked starts say why. */
@@ -18,7 +19,12 @@ export function useStartRun() {
     if (!projectId || !prompt.trim()) return false;
     const chat = await api.chats.create({ projectId, prompt });
     try {
-      const r = await api.runs.start({ chatId: chat.id, prompt, ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}) });
+      const r = await api.runs.start({
+        chatId: chat.id,
+        prompt,
+        ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}),
+        ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}),
+      });
       if (!r.ok) {
         // Nothing ran: drop the empty chat and keep the prompt as a draft.
         api.chats.remove(chat.id);
@@ -37,7 +43,12 @@ export function useStartRun() {
   };
 
   const followUp = async (chatId: string, prompt: string, extras?: StartPromptExtras): Promise<boolean> => {
-    const r = await api.runs.start({ chatId, prompt, ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}) });
+    const r = await api.runs.start({
+      chatId,
+      prompt,
+      ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}),
+      ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}),
+    });
     if (!r.ok) { setBlocked(r.reason); return false; }
     api.chats.append(chatId, { role: 'user', text: prompt });
     setBlocked(null);

@@ -320,6 +320,11 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         var started = DateTimeOffset.TryParse(run.StartedAt, out var rs) ? rs : events.FirstOrDefault()?.At ?? DateTimeOffset.MinValue;
         DateTimeOffset? ended = DateTimeOffset.TryParse(run.FinishedAt, out var rf) ? rf : null;
         var last = ended ?? (events.Count > 0 ? events[^1].At : started);
+        var traceAttachments = await db.Attachments.AsNoTracking()
+            .Where(a => a.RunId == runId)
+            .OrderBy(a => a.Id)
+            .Select(a => new TraceAttachment { Name = SecretMask.Text(Redactor.Text(a.Name)), SizeBytes = (int)a.SizeBytes })
+            .ToListAsync(ct);
         return new RunTrace
         {
             RunId = run.Id, Phase = Wire.ParseEnum<RunPhase>(run.Phase), StartedAt = Stamp(started), EndedAt = ended is { } en ? Stamp(en) : null,
@@ -330,6 +335,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 InputTokens = split && calls > 0 ? totalIn : null, CachedTokens = split && calls > 0 ? totalCached : null, OutputTokens = split && calls > 0 ? totalOut : null,
             },
             Counters = counters, Agents = agentList, Spans = spanList,
+            Attachments = traceAttachments.Count > 0 ? traceAttachments : null,
         };
     }
 

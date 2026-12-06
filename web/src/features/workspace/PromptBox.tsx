@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useApi, useSettings, type ProjectMentionEntry, type StartBlock } from '../../api';
+import { useApi, useSettings, type Attachment, type ProjectMentionEntry, type StartBlock } from '../../api';
 import { mentionPathProblem } from '../../api/mock/mockProjects';
 import { Button } from '../../components/Button';
 import { ParticleRim, StatusDot } from '../../particles/ParticleSurface';
 import { useWorkspace } from './store';
+import { ALLOWED_ATTACHMENT_ACCEPT, attachmentValidationProblem, formatAttachmentSize } from './attachments';
 import { activeMentionQuery, extractMentions } from './mentions';
 import type { StartPromptExtras } from './useStartRun';
 
@@ -14,6 +15,7 @@ interface PromptBoxProps {
   submitLabel: string;
   onSubmit: (text: string, extras?: StartPromptExtras) => Promise<boolean> | boolean;
   disabled?: boolean;
+  allowAttachments?: boolean;
   id?: string;
   /** Use the shared draft (the empty Workspace's prompt survives a blocked start). */
   shared?: boolean;
@@ -24,7 +26,7 @@ interface PromptBoxProps {
  * The prompt box. One line until focused, then up to 6 lines. Enter sends,
  * Shift+Enter adds a line. Typing `@` opens project file/folder mentions.
  */
-export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled, id = 'prompt', shared = false, autoFocus }: PromptBoxProps) {
+export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled, allowAttachments = true, id = 'prompt', shared = false, autoFocus }: PromptBoxProps) {
   const api = useApi();
   const settings = useSettings();
   const sharedDraft = useWorkspace((s) => s.draft);
@@ -39,7 +41,10 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   const [mentionEnd, setMentionEnd] = useState(0);
   const [candidates, setCandidates] = useState<ProjectMentionEntry[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [staged, setStaged] = useState<Attachment[]>([]);
+  const [uploading, setUploading] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const open = focused || text.includes('\n');
   const lines = text.split('\n').length;
@@ -75,22 +80,55 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
     });
   };
 
+  const addFiles = async (files: FileList | File[]) => {
+    if (!allowAttachments || disabled) return;
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setError(null);
+    setUploading(true);
+    let count = staged.length;
+    try {
+      for (const f of list) {
+        const problem = attachmentValidationProblem(f, count);
+        if (problem) {
+          setError(problem);
+          return;
+        }
+        const uploaded = await api.runs.uploadAttachment(f);
+        setStaged((prev) => [...prev, uploaded]);
+        count += 1;
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const send = async () => {
     const t = text.trim();
-    if (!t || busy || disabled) return;
+    if (!t || busy || uploading || disabled) return;
     const mentions = extractMentions(t);
     for (const m of mentions) {
       const bad = mentionPathProblem(m);
       if (bad) { setError(bad); return; }
     }
+    const extras: StartPromptExtras | undefined =
+      mentions.length || staged.length
+        ? {
+            ...(mentions.length ? { mentions } : {}),
+            ...(staged.length ? { attachments: staged.map((a) => a.id) } : {}),
+          }
+        : undefined;
     setError(null);
     setBusy(true);
     try {
-      const ok = await onSubmit(t, mentions.length ? { mentions } : undefined);
+      const ok = await onSubmit(t, extras);
       if (ok) {
         setText('');
         setMentionAt(null);
         setCandidates([]);
+        setStaged([]);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -107,6 +145,14 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setFocused(false);
           setMentionAt(null);
+        }
+      }}
+      onDragOver={(e) => { if (allowAttachments && !disabled) e.preventDefault(); }}
+      onDrop={(e) => {
+        if (!allowAttachments || disabled) return;
+        if (e.dataTransfer?.files?.length) {
+          e.preventDefault();
+          void addFiles(e.dataTransfer.files);
         }
       }}
     >
@@ -132,8 +178,52 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
           ))}
         </ul>
       )}
+      {staged.length > 0 && (
+        <ul className="relative m-0 flex list-none flex-wrap gap-1.5 px-3 pt-2.5 pb-0" data-testid="attachment-chips">
+          {staged.map((a) => (
+            <li key={a.id} className="inline-flex items-center gap-1.5 rounded bg-ink px-2 py-0.5 text-[11px] text-bone">
+              <span className="font-mono">{a.name}</span>
+              <span className="text-mute">{formatAttachmentSize(a.sizeBytes)}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${a.name}`}
+                onClick={() => setStaged((prev) => prev.filter((x) => x.id !== a.id))}
+                className="border-0 bg-transparent p-0 text-[12px] leading-none text-mute hover:text-bone cursor-pointer"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <label htmlFor={id} className="sr-only">{label}</label>
       <div className="relative flex items-end gap-2 p-2">
+        {allowAttachments && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept={ALLOWED_ATTACHMENT_ACCEPT}
+              data-testid="attachment-input"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.length) void addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              rim={false}
+              disabled={disabled || uploading}
+              data-testid="attach-button"
+              onClick={() => fileRef.current?.click()}
+            >
+              {uploading ? 'Uploading…' : 'Attach'}
+            </Button>
+          </>
+        )}
         <textarea
           ref={areaRef}
           id={id}
@@ -164,7 +254,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
           }}
           className="block min-h-7 min-w-0 flex-1 resize-none rounded-[8px] bg-transparent px-2 py-1 text-[14px] leading-5 text-bone placeholder:text-mute disabled:text-mute"
         />
-        <Button size="sm" variant={text.trim() ? 'primary' : 'secondary'} rim={false} disabled={disabled || busy || !text.trim()} onClick={() => void send()}>
+        <Button size="sm" variant={text.trim() ? 'primary' : 'secondary'} rim={false} disabled={disabled || busy || uploading || !text.trim()} onClick={() => void send()}>
           {submitLabel}
         </Button>
       </div>

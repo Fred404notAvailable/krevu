@@ -1,0 +1,16 @@
+{
+  "contractVersion": 1,
+  "type": "attachment.added",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T09:30:00.000Z",
+  "payload": {
+    "attachment": {
+      "id": "att_1",
+      "name": "spec.pdf",
+      "mediaType": "application/pdf",
+      "sizeBytes": 48213,
+      "extractionStatus": "extracted",
+      "extractedFileId": "f_0123456789abcdef0123.txt"
+    }
+  }
+}

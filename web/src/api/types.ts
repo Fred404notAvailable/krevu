@@ -11,7 +11,7 @@ import type { AgentId, DeveloperSubagent } from './generated/contracts.ts';
 export type {
   AgentId, Attachment, DeveloperSubagent, DraftProjectNotesResponse, MentionRef, Plan, PlanTask, Project, ProjectFile,
   ProjectMentionEntry, ProjectMentionList, ProjectNotes, ProjectNotesSummary, RunPhase, RunSummary, StartBlock,
-  StartRunResult, TestResult,
+  StartRunResult, TestResult, TraceAttachment,
 } from './generated/contracts.ts';
 
 /** The crew, in the order a run reaches them. Healing is a loop QA and the Developer run, not an agent. */
@@ -74,6 +74,8 @@ export interface Settings {
   approvals: { gateBeforeWrite: boolean };
   /** The gateway the real model's prompts pass through (from the API's model config), or none. Read-only. */
   modelGateway?: string;
+  /** Whether the active model config supports image inputs (images: true). Read-only. */
+  modelImages?: boolean;
   dev: DevSwitches;
 }
 

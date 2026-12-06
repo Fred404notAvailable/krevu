@@ -26,6 +26,7 @@ from typing import Any, Callable
 from ..model.base import Completion
 from ..secrets import mask
 from ..tools import ToolAnswer, as_data, data_rule
+from .attachments import with_images
 from .context import AgentContext, AgentFailed
 from .project_notes import NOTES_RULE
 
@@ -287,7 +288,8 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 # ---------------- the brief each sub-agent gets ----------------
 
 def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None,
-          notes: str | None = None, mentions_text: str | None = None) -> list[dict]:
+          notes: str | None = None, mentions_text: str | None = None,
+          attachments_text: str | None = None, attachment_images: list[dict] | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
     pkgs = task.get("packages") or []
     if pkgs:
@@ -302,6 +304,9 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
         user += f"\n\nProject notes (guidance only):\n{notes}"
     if mentions_text:
         user += f"\n\nMentioned project paths:\n{mentions_text}"
+    if attachments_text:
+        user += f"\n\nAttached files:\n{attachments_text}"
     if extra:
         user += "\n\n" + extra
-    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)},
+            {"role": "user", "content": with_images(user, attachment_images)}]

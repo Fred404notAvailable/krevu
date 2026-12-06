@@ -9,7 +9,7 @@ namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
     ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
-    ProjectNotesService? projectNotes = null, MentionService? mentions = null)
+    ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -60,9 +60,18 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
 
         var s = await settings.GetAsync(ct);
         var mentionsArray = mentionRefs.Count > 0 ? JsonNode.Parse(KrevuJson.Write(mentionRefs))!.AsArray() : null;
+        var runId = Wire.NewId("run");
+        List<Attachment> attached = [];
+        if (req.Attachments is { Count: > 0 } && attachments is not null)
+        {
+            var (attList, attProblem) = await attachments.AttachAndExtractAsync(runId, chat.Id, req.Attachments, ct);
+            if (attList is null) return (null, Wire.Error(400, ApiErrorError.InvalidBody, attProblem ?? "Invalid attachment."));
+            attached = attList;
+        }
+
         var run = new RunRow
         {
-            Id = Wire.NewId("run"), ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
+            Id = runId, ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
             StartedAt = Clock.Now(time), CostCap = s.CostCap, Eval = req.Eval == true,
             MentionsJson = mentionsArray?.ToJsonString(),
         };
@@ -75,11 +84,14 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (mentionsArray is not null)
             startedPayload["mentions"] = mentionsArray.DeepClone();
         await hub.AppendAsync(hub.Make("run.started", run.Id, startedPayload), ct);
+        foreach (var att in attached)
+            await hub.AppendAsync(hub.Make("attachment.added", run.Id, new JsonObject { ["attachment"] = JsonNode.Parse(KrevuJson.Write(att)) }), ct);
 
+        var attachedArray = attached.Count > 0 ? JsonNode.Parse(KrevuJson.Write(attached))!.AsArray() : new JsonArray();
         var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
-            ["attachments"] = new JsonArray(), ["project"] = new JsonObject { ["projectId"] = project.Id },
+            ["attachments"] = attachedArray, ["project"] = new JsonObject { ["projectId"] = project.Id },
             ["settings"] = new JsonObject { ["costCap"] = s.CostCap },
         };
         if (mentionsArray is not null)

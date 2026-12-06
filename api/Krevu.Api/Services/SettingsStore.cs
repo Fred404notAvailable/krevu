@@ -32,19 +32,22 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     public async Task<Settings> GetAsync(CancellationToken ct = default)
     {
         var row = await db.Settings.FindAsync([RowKey], ct);
-        return (row is null ? Defaults : KrevuJson.Read<Settings>(row.Json)) with { ModelGateway = null };
+        return (row is null ? Defaults : KrevuJson.Read<Settings>(row.Json)) with { ModelGateway = null, ModelImages = null };
     }
 
     /// <summary>
     /// The settings as the screens see them: with the gateway the real model's prompts pass through (Phase 7, from the
     /// active model config), when the real model is on and the config names one. Computed on every read, never stored.
     /// </summary>
-    public Settings View(Settings s) =>
-        s with { ModelGateway = options.ModelMode == "deepseek" && options.Model.Gateway is { Length: > 0 } g ? g : null };
+    public Settings View(Settings s) => s with
+    {
+        ModelGateway = options.ModelMode == "deepseek" && options.Model.Gateway is { Length: > 0 } g ? g : null,
+        ModelImages = options.Model.Images,
+    };
 
     private async Task<Settings> SaveAsync(Settings s, CancellationToken ct)
     {
-        var json = KrevuJson.Write(s with { ModelGateway = null });
+        var json = KrevuJson.Write(s with { ModelGateway = null, ModelImages = null });
         var row = await db.Settings.FindAsync([RowKey], ct);
         if (row is null) db.Settings.Add(new SettingRow { Key = RowKey, Json = json });
         else row.Json = json;

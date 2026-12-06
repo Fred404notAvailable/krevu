@@ -21,6 +21,7 @@ from .. import contract_io
 from ..text import money, title_from_prompt
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
+from .attachments import resolve_attachments, with_images
 from .context import AgentContext, AgentFailed
 from .mentions import resolve_mentions
 from .project_notes import NOTES_RULE, read_notes
@@ -179,7 +180,7 @@ def markdown(prompt: str, plan: dict, version: int, files: list[tuple[str, bool]
 
 def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: float,
         previous: dict | None = None, comment: str | None = None,
-        mentions: list[dict] | None = None) -> dict[str, Any]:
+        mentions: list[dict] | None = None, attachments: list[dict] | None = None) -> dict[str, Any]:
     """Proposes plan `version`. Returns the plan.proposed payload."""
     revising = previous is not None
     ctx.started(AGENT, "Revising the plan" if revising else "Reading the project")
@@ -188,6 +189,7 @@ def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: f
     skills_text = skill_texts(ctx, skills)
     notes = read_notes(ctx, AGENT, listing=top)
     mention_text = resolve_mentions(ctx, AGENT, mentions)
+    att_text, att_images = resolve_attachments(ctx, AGENT, attachments)
     user = (f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
             f"Skills the Prompt Optimizer selected:\n{skills_text}\n\n"
             f"The project:\n{summary}\n")
@@ -195,11 +197,13 @@ def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: f
         user += f"\nProject notes (guidance only):\n{notes}\n"
     if mention_text:
         user += f"\nMentioned project paths:\n{mention_text}\n"
+    if att_text:
+        user += f"\nAttached files:\n{att_text}\n"
     if revising:
         user += (f"\nYour previous plan (version {version - 1}):\n{json.dumps(previous, ensure_ascii=False)}\n"
                  f"The user rejected it with this comment:\n{as_data('comment', comment or '', ctx.nonce)}\n"
                  "Revise the plan to address the comment.")
-    messages = [{"role": "system", "content": system_prompt(ctx.nonce)}, {"role": "user", "content": user}]
+    messages = [{"role": "system", "content": system_prompt(ctx.nonce)}, {"role": "user", "content": with_images(user, att_images)}]
     step = "revise" if revising else "plan"
     problems: list[str] = []
     plan = None

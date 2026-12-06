@@ -6,7 +6,7 @@
 
 import { AGENTS, agentLabel } from '../../api';
 import type { RunCounters, ScannerNotRun, SecurityFinding, VisualFinishedPayload } from '../../api/generated/contracts';
-import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, MentionRef, PayloadOf, ProjectNotesSummary, RunEvent, RunSummaryStats, TestResult } from '../../api';
+import type { AgentId, Attachment, RunFailReason, DeveloperSubagent, FailedTest, GateKind, MentionRef, PayloadOf, ProjectNotesSummary, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
 
@@ -124,6 +124,8 @@ export interface RunView {
   projectNotes: ProjectNotesSummary | null;
   /** @-mentioned file/folder references stored with this run. */
   mentions: MentionRef[];
+  /** File attachments included with this run. */
+  attachments: Attachment[];
   finished: RunSummaryStats | null;
   failure: { reason: RunFailReason; message: string } | null;
   startedAt: number;
@@ -142,7 +144,7 @@ export function emptyRun(runId: string): RunView {
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
     userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, visual: null, acknowledgements: [], outcome: null, counters: null, stopped: null,
-    projectNotes: null, mentions: [], finished: null, failure: null, startedAt: 0, lastAt: 0,
+    projectNotes: null, mentions: [], attachments: [], finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
 
@@ -388,9 +390,15 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
     case 'tool.result':
       if (!e.payload.ok) act({ kind: 'system', text: `A tool call failed${e.payload.error ? `: ${e.payload.error}` : '.'}` });
       break;
-    case 'attachment.added':
-      act({ kind: 'user', agent: 'user', text: `Attached ${e.payload.attachment.name}` });
+    case 'attachment.added': {
+      const att = { ...e.payload.attachment };
+      const idx = n.attachments.findIndex((a) => a.id === att.id);
+      n.attachments = idx >= 0
+        ? n.attachments.map((a, i) => (i === idx ? att : a))
+        : [...n.attachments, att];
+      if (idx < 0) act({ kind: 'user', agent: 'user', text: `Attached ${att.name}` });
       break;
+    }
     case 'security.findings':
       n.findings = e.payload.findings;
       if (n.counters && e.payload.round !== undefined) n.counters = { ...n.counters, security: Math.max(n.counters.security, e.payload.round) };

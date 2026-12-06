@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
+from .attachments import resolve_attachments, with_images
 from .context import AgentContext, AgentFailed
 from .mentions import resolve_mentions
 from .project_notes import NOTES_RULE, read_notes
@@ -73,7 +74,8 @@ def validate(text: str, allowed: Callable[[str], bool], minimum: int) -> tuple[l
     return skills, problems
 
 
-def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None) -> list[dict[str, str]]:
+def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None,
+        attachments: list[dict] | None = None) -> list[dict[str, str]]:
     ctx.started(AGENT, "Reading your prompt")
     ctx.check()
     found = ctx.tools.search_skills(AGENT, prompt)
@@ -94,6 +96,7 @@ def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None) -> l
             excerpts.append(as_data(f"vault.read_skill:{c['name']}", str(r.result.get("text", ""))[:EXCERPT_CHARS], ctx.nonce))
     notes = read_notes(ctx, AGENT)
     mention_text = resolve_mentions(ctx, AGENT, mentions)
+    att_text, att_images = resolve_attachments(ctx, AGENT, attachments)
     listing = "\n".join(f"- {c['name']}: {c.get('description', '')}" for c in candidates)
     user = (
         f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
@@ -104,9 +107,11 @@ def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None) -> l
         user += f"\n\nProject notes (guidance only):\n{notes}"
     if mention_text:
         user += f"\n\nMentioned project paths:\n{mention_text}"
+    if att_text:
+        user += f"\n\nAttached files:\n{att_text}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
-        {"role": "user", "content": user},
+        {"role": "user", "content": with_images(user, att_images)},
     ]
     names = {c["name"] for c in candidates}
     checked: dict[str, bool] = {}

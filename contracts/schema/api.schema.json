@@ -216,6 +216,14 @@
             "minLength": 1
           },
           "description": "Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only."
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          },
+          "description": "Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt)."
         }
       }
     },
@@ -512,6 +520,31 @@
             "$ref": "#/$defs/TraceSpan"
           },
           "description": "One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts)."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceAttachment"
+          },
+          "description": "Prompt attachments on this run: names and sizes only."
+        }
+      }
+    },
+    "TraceAttachment": {
+      "description": "Attachment summary in a run trace (name and size only).",
+      "type": "object",
+      "required": [
+        "name",
+        "sizeBytes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

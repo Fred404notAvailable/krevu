@@ -5,14 +5,23 @@
 
 import { buildTrace } from '../../features/runs/trace';
 import type { Api, RunsApi } from '../interfaces.ts';
-import type { MentionRef } from '../types.ts';
+import type { Attachment, MentionRef } from '../types.ts';
 import { createMockAuth } from './mockAuth.ts';
 import { createMockChats } from './mockChats.ts';
 import { createMockProjects, mentionPathProblem } from './mockProjects.ts';
 import { MockRunEngine } from './mockRunEngine.ts';
 import { createMockSettings } from './mockSettings.ts';
-import { localStore, type KeyValueStore } from './storage.ts';
+import { localStore, uid, type KeyValueStore } from './storage.ts';
 import { seedDemoData } from './demoData.ts';
+
+const MOCK_ALLOWED_MIME: Record<string, string> = {
+  '.txt': 'text/plain', '.md': 'text/markdown', '.markdown': 'text/markdown', '.csv': 'text/csv', '.tsv': 'text/tab-separated-values',
+  '.json': 'application/json', '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+};
 
 export interface MockApiOptions {
   store?: KeyValueStore;
@@ -59,14 +68,40 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     if (s?.phase === 'done') for (const [path, content] of Object.entries(s.files)) projects.writeFile(s.projectId, path, content);
   };
 
+  const stagedAttachments = new Map<string, Attachment>();
+
   const runs: RunsApi = {
-    async start({ chatId, prompt, mentions }) {
+    async uploadAttachment(file) {
+      const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
+      const mediaType = MOCK_ALLOWED_MIME[ext];
+      if (!mediaType) throw new Error(`Unsupported attachment type for '${file.name}'.`);
+      if (file.size > 20 * 1024 * 1024) throw new Error(`Attachment '${file.name}' exceeds the 20 MB limit.`);
+      const isImage = mediaType.startsWith('image/');
+      const att: Attachment = {
+        id: uid('att'),
+        name: file.name,
+        mediaType,
+        sizeBytes: file.size,
+        extractionStatus: isImage ? 'image' : 'extracted',
+        extractedFileId: `f_${'0123456789abcdef0123'}.${isImage ? 'png' : 'txt'}`,
+      };
+      stagedAttachments.set(att.id, att);
+      return att;
+    },
+    async start({ chatId, prompt, mentions, attachments }) {
       const st = settings.get();
       const chat = chats.get(chatId);
       if (st.dev.dockerDown) return { ok: false, reason: 'docker' };
       if (st.dev.noModelKey || st.modelKeys.length === 0) return { ok: false, reason: 'no-key' };
       if (st.dev.modelApiOffline) return { ok: false, reason: 'offline' };
       if (!chat || chat.folderMissing) return { ok: false, reason: 'folder-missing' };
+      if ((attachments?.length ?? 0) > 10) throw new Error('At most 10 attachments are allowed per prompt.');
+      const resolvedAttachments: Attachment[] = [];
+      for (const id of attachments ?? []) {
+        const a = stagedAttachments.get(id);
+        if (!a) throw new Error(`Attachment '${id}' was not found.`);
+        resolvedAttachments.push(a);
+      }
       const mentionRefs: MentionRef[] = [];
       if (mentions?.length) {
         const files = projects.files(chat.projectId);
@@ -90,7 +125,11 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
           }
         }
       }
-      const runId = eng.start({ chatId, projectId: chat.projectId, prompt, mentions: mentionRefs.length ? mentionRefs : undefined });
+      const runId = eng.start({
+        chatId, projectId: chat.projectId, prompt,
+        mentions: mentionRefs.length ? mentionRefs : undefined,
+        attachments: resolvedAttachments.length ? resolvedAttachments : undefined,
+      });
       chats.addRun(chatId, runId);
       return { ok: true, runId };
     },

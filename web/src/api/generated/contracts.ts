@@ -272,6 +272,23 @@ export interface StartRunRequest {
    * Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.
    */
   mentions?: string[];
+  /**
+   * Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt).
+   *
+   * @maxItems 10
+   */
+  attachments?:
+    | []
+    | [Id]
+    | [Id, Id]
+    | [Id, Id, Id]
+    | [Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id, Id]
+    | [Id, Id, Id, Id, Id, Id, Id, Id, Id, Id];
 }
 /**
  * POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.
@@ -1063,6 +1080,15 @@ export interface Attachment {
    */
   mediaType: string;
   sizeBytes: number;
+  extractionStatus?: 'pending' | 'extracted' | 'image' | 'failed';
+  /**
+   * Run file ID holding extracted plain text or stored image bytes.
+   */
+  extractedFileId?: string;
+  /**
+   * Clear non-secret error message if extraction failed for this file.
+   */
+  error?: string;
 }
 export interface SecurityFindingsEvent {
   contractVersion: ContractVersion;
@@ -1420,6 +1446,10 @@ export interface RunTrace {
    * One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts).
    */
   spans: TraceSpan[];
+  /**
+   * Prompt attachments on this run: names and sizes only.
+   */
+  attachments?: TraceAttachment[];
 }
 export interface TraceTotals {
   /**
@@ -1527,6 +1557,13 @@ export interface TraceTool {
   tool: string;
   decision: 'allowed' | 'denied' | 'needs_approval' | 'unknown';
   count: number;
+}
+/**
+ * Attachment summary in a run trace (name and size only).
+ */
+export interface TraceAttachment {
+  name: string;
+  sizeBytes: number;
 }
 /**
  * GET /api/runs/{id}/audit: the run's ToolAudit as JSON, with the trace's redaction rules: every argument that could hold content (file text, a patch, a command, a query) is replaced by its size, the rest is checked for secrets. Also the critical findings accepted at Gate 2, with their reasons.
@@ -1781,6 +1818,10 @@ export interface Settings {
    * Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored.
    */
   modelGateway?: string;
+  /**
+   * Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.
+   */
+  modelImages?: boolean;
   setupComplete: boolean;
   /**
    * The current project, or null.

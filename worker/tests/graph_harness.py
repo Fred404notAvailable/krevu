@@ -79,6 +79,9 @@ class FakeTools:
         self.mcp_calls: list[dict] = []
         self.serves = {"start": 0, "stop": 0}
         self.screenshots = 0
+        #: Phase 8 Step 3: run-scoped attachment files served before Gate 1 via files.text / files.image.
+        self.run_files: dict[str, str] = {}
+        self.run_images: dict[str, dict] = {}
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -123,6 +126,17 @@ class FakeTools:
         work = sandbox_tool(self, request, ok, err)
         if work is not None:
             return work
+        if tool == "files.text":
+            fid = str(args.get("fileId", ""))
+            if fid not in self.run_files:
+                return err("not_found", f"no extracted text file {fid}")
+            txt = self.run_files[fid]
+            return ok({"fileId": fid, "text": txt, "textBytes": len(txt.encode("utf-8")), "textCut": False})
+        if tool == "files.image":
+            fid = str(args.get("fileId", ""))
+            if fid in self.run_images:
+                return ok(self.run_images[fid])
+            return ok({"mimeType": "image/png", "base64": PNG_1PX, "bytes": 68})
         if tool == "fs.list":
             prefix = "" if args["path"] in (".", "") else args["path"].rstrip("/") + "/"
             names = {}
@@ -164,7 +178,7 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
         if t.sandbox is None:
             t.sandbox = dict(t.project)
             t.baseline = dict(t.project)
-    if tool in ("serve.start", "serve.stop", "files.image", "mcp.call"):
+    if tool in ("serve.start", "serve.stop", "mcp.call"):
         return visual_tool(t, tool, args, ok, err)
     if tool == "sandbox.diff":
         return ok({"files": fake_diff(t)})
@@ -290,7 +304,7 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
 
 
 WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export",
-              "deps.add", "security.scan", "git.preflight", "git.commit", "serve.start", "serve.stop", "files.image", "mcp.call")
+              "deps.add", "security.scan", "git.preflight", "git.commit", "serve.start", "serve.stop", "mcp.call")
 
 PNG_1PX = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
 

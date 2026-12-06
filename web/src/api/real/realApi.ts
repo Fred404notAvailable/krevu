@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
-import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, Settings } from '../types.ts';
+import type { Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, Settings } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -375,8 +375,22 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   const notSupported = (what: string) => () => console.warn(`[krevu api] ${what} is not available with the real backend yet.`);
   const runsApi: RunsApi = {
-    async start({ chatId, prompt, mentions }) {
-      const r = await call<C.StartRunResult>('POST', '/api/runs', { chatId, prompt, ...(mentions?.length ? { mentions } : {}) });
+    async uploadAttachment(file) {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await doFetch(`${base}/api/attachments`, { method: 'POST', body: form });
+      const text = await res.text();
+      const parsed = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new ApiRequestError(res.status, parsed);
+      return parsed as Attachment;
+    },
+    async start({ chatId, prompt, mentions, attachments }) {
+      const r = await call<C.StartRunResult>('POST', '/api/runs', {
+        chatId,
+        prompt,
+        ...(mentions?.length ? { mentions } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+      });
       if (r.ok) {
         const c = chats.get(chatId);
         if (c) local(chatId, { runIds: [...c.runIds, r.runId] });

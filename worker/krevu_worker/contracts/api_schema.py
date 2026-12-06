@@ -134,6 +134,14 @@ class RetryWithHintRequest(BaseModel):
     hint: Annotated[str, Field(max_length=4000, min_length=1)]
 
 
+class TraceAttachment(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: str
+    sizeBytes: Annotated[int, Field(ge=0)]
+
+
 class TraceTotals(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -282,6 +290,13 @@ class StartRunRequest(BaseModel):
         list[Mention] | None,
         Field(
             description='Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.'
+        ),
+    ] = None
+    attachments: Annotated[
+        list[common_schema.Id] | None,
+        Field(
+            description='Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt).',
+            max_length=10,
         ),
     ] = None
 
@@ -482,6 +497,10 @@ class RunTrace(BaseModel):
             description="One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts)."
         ),
     ]
+    attachments: Annotated[
+        list[TraceAttachment] | None,
+        Field(description='Prompt attachments on this run: names and sizes only.'),
+    ] = None
 
 
 class SequencedEvent(BaseModel):

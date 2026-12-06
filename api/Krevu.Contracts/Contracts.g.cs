@@ -133,6 +133,10 @@ public sealed record StartRunRequest
     [JsonPropertyName("mentions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Mentions { get; init; }
+    /// <summary>Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt).</summary>
+    [JsonPropertyName("attachments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Attachments { get; init; }
 }
 
 /// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
@@ -327,6 +331,21 @@ public sealed record RunTrace
     [JsonPropertyName("spans")]
     [JsonRequired]
     public required IReadOnlyList<TraceSpan> Spans { get; init; }
+    /// <summary>Prompt attachments on this run: names and sizes only.</summary>
+    [JsonPropertyName("attachments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<TraceAttachment>? Attachments { get; init; }
+}
+
+/// <summary>Attachment summary in a run trace (name and size only).</summary>
+public sealed record TraceAttachment
+{
+    [JsonPropertyName("name")]
+    [JsonRequired]
+    public required string Name { get; init; }
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
 }
 
 public sealed record TraceTotals
@@ -649,6 +668,17 @@ public sealed record Attachment
     [JsonPropertyName("sizeBytes")]
     [JsonRequired]
     public required int SizeBytes { get; init; }
+    [JsonPropertyName("extractionStatus")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttachmentExtractionStatus? ExtractionStatus { get; init; }
+    /// <summary>Run file ID holding extracted plain text or stored image bytes.</summary>
+    [JsonPropertyName("extractedFileId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExtractedFileId { get; init; }
+    /// <summary>Clear non-secret error message if extraction failed for this file.</summary>
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ChatRole>))]
@@ -3009,6 +3039,10 @@ public sealed record Settings
     [JsonPropertyName("modelGateway")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelGateway { get; init; }
+    /// <summary>Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.</summary>
+    [JsonPropertyName("modelImages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ModelImages { get; init; }
     [JsonPropertyName("setupComplete")]
     [JsonRequired]
     public required bool SetupComplete { get; init; }
@@ -3205,6 +3239,15 @@ public enum ProjectMentionEntryKind
 {
     [JsonStringEnumMemberName("file")] File,
     [JsonStringEnumMemberName("folder")] Folder,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AttachmentExtractionStatus>))]
+public enum AttachmentExtractionStatus
+{
+    [JsonStringEnumMemberName("pending")] Pending,
+    [JsonStringEnumMemberName("extracted")] Extracted,
+    [JsonStringEnumMemberName("image")] Image,
+    [JsonStringEnumMemberName("failed")] Failed,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ResumeRunCommit>))]

@@ -110,6 +110,20 @@ public static class Endpoints
             return Wire.Json(await c.ToContractAsync(row, ct));
         });
 
+        // --- attachments ---
+        app.MapPost("/api/attachments", async (HttpRequest req, AttachmentService atts, CancellationToken ct) =>
+        {
+            if (!req.HasFormContentType)
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Upload attachments as multipart/form-data.");
+            var form = await req.ReadFormAsync(ct);
+            var file = form.Files["file"] ?? form.Files.FirstOrDefault();
+            if (file is null)
+                return Wire.Error(400, ApiErrorError.InvalidBody, "No file was uploaded.");
+            await using var stream = file.OpenReadStream();
+            var (att, problem) = await atts.StageAsync(file.FileName, stream, file.Length, ct);
+            return att is not null ? Wire.Json(att) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Could not attach file.");
+        });
+
         // --- runs ---
         app.MapPost("/api/runs", async (HttpRequest req, RunService runs, CancellationToken ct) =>
         {

@@ -534,6 +534,72 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         }
     }
 
+    /// <summary>The extractor image's files: its Dockerfile and offline extraction script (Phase 8).</summary>
+    private static readonly string[] ExtractImageFiles =
+    [
+        Path.Combine("images", "extract", "Dockerfile"), Path.Combine("images", "extract", "krevu-extract"),
+    ];
+
+    public static string ExtractImageTag(string sandboxDir) => ImageTag(sandboxDir, "krevu-sandbox-extract", ExtractImageFiles);
+
+    /// <summary>
+    /// Extracts plain text from an attachment (or validates an image) inside a fresh offline container with strict
+    /// resource limits and a host-enforced timeout. Always removes the container before returning.
+    /// </summary>
+    public virtual async Task<(bool Ok, string Kind, string Text, string? Error)> ExtractAttachmentAsync(
+        string runId, byte[] bytes, string extension, TimeSpan timeout, CancellationToken ct = default)
+    {
+        if (!await docker.AvailableAsync(ct))
+            return (false, "text", "", "Docker is not running, so attachment extraction cannot run in the sandbox.");
+        var ext = extension.StartsWith('.') ? extension.ToLowerInvariant() : "." + extension.ToLowerInvariant();
+        var image = await EnsureBuiltAsync("krevu-sandbox-extract", ExtractImageFiles, ct);
+        var name = $"krevu-extract-{runId}-{Guid.NewGuid().ToString("N")[..6]}";
+        var run = await docker.RunAsync(
+        [
+            "run", "-d", "--name", name,
+            "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--label", $"krevu.datadir={options.DataDir}", "--label", "krevu.extract=1",
+            "--init", "--network", "none", "--read-only",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+            "--tmpfs", "/home/krevu:rw,nosuid,size=16m,uid=1000,gid=1000",
+            "--memory", "512m", "--memory-swap", "512m", "--cpus", "1", "--pids-limit", "64",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-u", User,
+            image, "sleep", "infinity",
+        ], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (!run.Ok) return (false, "text", "", "The extraction sandbox did not start: " + Short(run.Stderr));
+        try
+        {
+            var entryName = "input" + ext;
+            var ms = new MemoryStream();
+            await using (var w = new TarWriter(ms, TarEntryFormat.Pax, leaveOpen: true))
+            await using (var ds = new MemoryStream(bytes, writable: false))
+            {
+                await w.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, entryName) { Uid = 1000, Gid = 1000, Mode = (UnixFileMode)0b100_100_100, DataStream = ds }, ct);
+            }
+            ms.Position = 0;
+            var put = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", "/tmp"], ms, TimeSpan.FromSeconds(60), ct: ct);
+            if (!put.Ok) return (false, "text", "", "Could not copy attachment into extraction sandbox.");
+
+            var exec = await docker.RunAsync(["exec", "-u", User, name, "krevu-extract", $"/tmp/{entryName}", ext], timeout: timeout, ct: ct);
+            if (exec.TimedOut)
+                return (false, "text", "", $"Extraction timed out after {(int)timeout.TotalSeconds} s.");
+            System.Text.Json.Nodes.JsonObject? parsed = null;
+            try { parsed = System.Text.Json.Nodes.JsonNode.Parse(exec.Text) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { }
+            if (parsed is null)
+                return (false, "text", "", "Extraction returned invalid output.");
+            var ok = parsed["ok"]?.GetValue<bool>() == true;
+            var kind = parsed["kind"]?.GetValue<string>() ?? "text";
+            var text = parsed["text"]?.GetValue<string>() ?? "";
+            var err = parsed["error"]?.GetValue<string>();
+            return ok ? (true, kind, text, null) : (false, kind, "", err ?? "Could not extract this file.");
+        }
+        finally
+        {
+            await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: CancellationToken.None);
+        }
+    }
+
     /// <summary>Builds the stack's image once (tagged by a hash of its Dockerfile and scripts).</summary>
     public async Task<string> EnsureImageAsync(string stack, CancellationToken ct = default) =>
         await EnsureBuiltAsync($"krevu-sandbox-{stack}", [Path.Combine("images", stack, "Dockerfile"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs")], ct);

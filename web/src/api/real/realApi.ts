@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -193,6 +193,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     ...(settings.modelGateway ? { modelGateway: settings.modelGateway } : {}),
     ...(settings.modelImages !== undefined ? { modelImages: settings.modelImages } : {}),
     ...(settings.inrRate !== undefined ? { inrRate: settings.inrRate } : {}),
+    ideCompletionEnabled: settings.ideCompletionEnabled ?? false,
     dev,
   });
   let settingsView = (): Settings => webSettings();
@@ -210,6 +211,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (p.costCap !== undefined) patch.costCap = p.costCap;
       if (p.models) patch.models = p.models;
       if (p.approvals) patch.approvals = { ...settings.approvals, ...p.approvals };
+      if (p.ideCompletionEnabled !== undefined) patch.ideCompletionEnabled = p.ideCompletionEnabled;
       // Shown at once; the API's answer replaces it.
       settings = {
         ...settings, ...(patch as Partial<C.Settings>),
@@ -452,6 +454,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     userEdit: notSupported('Editing a file during a run'),
     steer: notSupported('Steering'),
     raiseCap(id, by) { quietly(call('POST', `/api/runs/${id}/cap`, { by })); },
+    startIdeSession: (id) => call<IdeSessionInfo>('POST', `/api/runs/${id}/ide/session`),
+    ideState: (id) => call<IdeSyncState>('GET', `/api/runs/${id}/ide/state`),
   };
   const EMPTY_EVENTS: RunEvent[] = [];
 

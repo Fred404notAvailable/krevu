@@ -57,3 +57,39 @@ test('Part A: embedded code-server renders cleanly inside same-origin iframe and
   const stopRes = await page.request.post(`/api/runs/${runId}/stop`);
   expect(stopRes.ok()).toBe(true);
 });
+
+test('Part B: Workspace IDE tab embeds VS Code, Settings toggles completion, and Gate 2 keeps Monaco Diff', async ({ page }) => {
+  test.setTimeout(180_000);
+  await ensureReady(page);
+
+  // Settings: IDE ghost-text completion starts Off by default and can be toggled cleanly.
+  await page.goto('/settings#ide');
+  const toggle = page.locator('#ide-completion');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+  // Start a real run and reach Gate 1, approve plan, then switch to Workspace IDE tab.
+  await page.goto('/');
+  await page.getByRole('button', { name: /Build a REST API with auth/ }).click();
+  const approvePlan = page.getByTestId('gate-card').getByRole('button', { name: /Approve plan/i });
+  await expect(approvePlan).toBeVisible({ timeout: 30_000 });
+  await approvePlan.click();
+
+  await page.getByRole('tab', { name: 'IDE', exact: true }).click();
+  await expect(page.getByText('VS Code, running in the sandbox. Edits the sandbox copy.')).toBeVisible();
+  const wsFrame = page.frameLocator('[data-testid="workspace-ide-frame"]');
+  await expect(wsFrame.locator('.monaco-workbench')).toBeVisible({ timeout: 45_000 });
+
+  // Wait for Gate 2 and confirm Monaco Diff tab stays on Monaco and works cleanly.
+  await expect(page.getByTestId('gate-card')).toContainText('Approve the changes?', { timeout: 90_000 });
+  await page.getByRole('tab', { name: /^Diff/ }).click();
+  await expect(page.locator('#diff-file')).toBeVisible({ timeout: 15_000 });
+
+  const runs = (await (await page.request.get('/api/runs')).json()).runs as { id: string }[];
+  const runId = runs.at(-1)!.id;
+  const stopRes = await page.request.post(`/api/runs/${runId}/stop`);
+  expect(stopRes.ok()).toBe(true);
+});

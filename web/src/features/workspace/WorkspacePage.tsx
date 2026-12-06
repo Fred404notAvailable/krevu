@@ -53,8 +53,8 @@ function useStateLayout(cur: Current) {
     last.current = key;
     const ws = useWorkspace.getState();
     const l = layoutForState(state, gateKind);
-    // On first load keep what the chat had open (restored from storage).
-    if (!first || !ws.openFiles.length) ws.setTab(l.tab);
+    // On first load keep what the chat had open (restored from storage); preserve IDE tab if user opened it.
+    if ((!first || !ws.openFiles.length) && ws.tab !== 'ide') ws.setTab(l.tab);
     if (l.terminal !== 'hidden') ws.setTerminal(l.terminal);
     ws.setTermTab(l.termTab);
     ws.setFeedCollapsed(l.feedCollapsed);
@@ -76,7 +76,7 @@ function useStateLayout(cur: Current) {
   const files = cur.view?.files;
   useEffect(() => {
     const ws = useWorkspace.getState();
-    if (state !== 'building' || !ws.follow || !files) return;
+    if (state !== 'building' || !ws.follow || !files || ws.tab === 'ide') return;
     const latest = Object.entries(files).filter(([, f]) => f.changedBy !== 'user').sort((a, b) => b[1].changedAt - a[1].changedAt)[0];
     if (latest && (ws.activeFile !== latest[0] || ws.tab !== 'editor')) ws.openFile(latest[0], 'editor', true);
   }, [files, state]);

@@ -79,7 +79,24 @@ export interface Settings {
   modelImages?: boolean;
   /** Optional INR conversion rate per 1 USD from config/model.json. Read-only. */
   inrRate?: number;
+  /** Optional ghost-text completion inside the embedded sandbox IDE (off by default). */
+  ideCompletionEnabled?: boolean;
   dev: DevSwitches;
+}
+
+export interface IdeSessionInfo {
+  url: string;
+  sessionToken: string;
+  startupMs: number;
+  imageSizeBytes: number;
+  memoryUsage: string;
+  containerName: string;
+}
+
+export interface IdeSyncState {
+  dirty: string[];
+  pendingForAgent: string[];
+  agentEdited: string[];
 }
 
 export const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'Local model (Ollama)'] as const;

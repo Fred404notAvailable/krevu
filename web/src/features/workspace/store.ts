@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { AgentId, StartBlock } from '../../api';
 
-export type EditorTab = 'plan' | 'editor' | 'diff' | 'security' | 'review' | 'trace';
+export type EditorTab = 'plan' | 'editor' | 'diff' | 'ide' | 'security' | 'review' | 'trace';
 export type TermTab = 'terminal' | 'tests' | 'problems';
 export type NarrowPane = 'run' | 'code' | 'terminal';
 
@@ -114,7 +114,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   select(agent) { set({ selectedAgent: agent }); },
   openFile(path, tab = 'editor', auto = false) {
     const files = get().openFiles.includes(path) ? get().openFiles : [...get().openFiles, path];
-    set({ openFiles: files, activeFile: path, tab, diffFile: tab === 'diff' ? path : get().diffFile, follow: auto ? get().follow : false });
+    const nextTab = auto && get().tab === 'ide' ? 'ide' : tab;
+    set({ openFiles: files, activeFile: path, tab: nextTab, diffFile: nextTab === 'diff' ? path : get().diffFile, follow: auto ? get().follow : false });
   },
   setTerminal(terminal) { set({ terminal }); },
   setFollow(follow) { set({ follow }); },

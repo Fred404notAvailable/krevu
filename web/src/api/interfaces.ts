@@ -9,8 +9,9 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList,
-  ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Session, Settings, StartRunResult, TaskTemplate,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState,
+  Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
+  Session, Settings, StartRunResult, TaskTemplate,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -129,6 +130,10 @@ export interface RunsApi {
   audit(runId: string): Promise<AuditExport>;
   /** One of the run's own files (a visual-check screenshot), by its ID, as an object URL the caller revokes. */
   file(runId: string, fileId: string): Promise<string>;
+  /** Start or attach to the run's isolated sandboxed VS Code session. Only the real backend has it. */
+  startIdeSession?: (runId: string) => Promise<IdeSessionInfo>;
+  /** Current dirty/saved user edits and agent-edited paths in the run's sandboxed IDE. */
+  ideState?: (runId: string) => Promise<IdeSyncState>;
 }
 
 export interface TemplatesApi {

@@ -224,6 +224,16 @@ export function SettingsPage() {
           <ApprovalRulesSection />
         </Section>
 
+        <Section id="ide" title="Embedded IDE" intro="Sandboxed VS Code for the current run's working copy.">
+          <Toggle
+            id="ide-completion"
+            label="IDE ghost-text completion"
+            detail="Optional inline suggestions in the IDE tab. Off by default; each suggestion makes one cost-checked model call under the run's cap."
+            checked={!!s.ideCompletionEnabled}
+            onChange={(v) => api.settings.update({ ideCompletionEnabled: v })}
+          />
+        </Section>
+
         <Section id="cost" title="Cost cap" intro="A run pauses when it reaches this cost, so you can raise the cap or stop.">
           <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
             e.preventDefault();

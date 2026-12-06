@@ -92,6 +92,33 @@ Limits: 100 MiB and 1,000 pages per file, upload within 120 s, parsing within 12
 
 - **Unconfirmed:** the exact content-block shape for a document in the OpenAI Chat Completions format. The parsing page shows the Anthropic `document` block in full; the Chat Completions example sits behind a tab I could not read as text [8].
 
+## Through AICredits
+
+A key bought at aicredits.in is an AICredits key, not a DeepSeek key: DeepSeek's own API refuses
+it (401), and it works only against AICredits' gateway. `config/model.aicredits.json` points Krevu
+there; the shipped `config/model.json` stays on DeepSeek's own API.
+
+| Field | Value |
+|---|---|
+| `baseUrl` | `https://aicredits.in/v1` (OpenAI format: `POST /v1/chat/completions`) |
+| `model` | `deepseek/deepseek-v4.1-flash` ("DeepSeek: DeepSeek V4.1 Flash" in AICredits' list) |
+| `thinkingParam` | `none`: DeepSeek's thinking switch is not sent through the gateway |
+| Prices (USD per million tokens) | $0.30 input, $0.0044 cached input, $1.20 output, at every hour: AICredits has no off-peak discount, so both price tables in the file are the same, and Krevu's cost caps never under-count |
+
+The model ID and prices were read from `https://aicredits.in/v1/models` (public, no key) on
+2026-12-06. The key is still filed under the provider `DeepSeek`.
+
+Start Krevu with it (the API passes the file to the worker):
+
+```
+$env:KREVU_MODEL = 'deepseek'
+$env:Krevu__Model__Config = 'D:\krevu\config\model.aicredits.json'
+powershell -ExecutionPolicy Bypass -File D:\krevu\scripts\dev.ps1
+```
+
+Prompts and project code then pass through AICredits on their way to the model: one more party
+sees them.
+
 ## Through OrcaRouter
 
 The same model is available through OrcaRouter, an OpenAI-compatible router,

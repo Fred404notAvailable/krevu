@@ -1,0 +1,76 @@
+{
+  "$comment": "The real model through the AICredits gateway (aicredits.in), for a key bought there: an AICredits key works only against AICredits' address, not api.deepseek.com. Use it by starting the API with Krevu__Model__Config set to this file (docs/model.md, 'Through AICredits'). Model ID and prices read from https://aicredits.in/v1/models on 2026-12-06: a flat rate, with no off-peak discount, so both price tables are the same.",
+  "provider": "DeepSeek",
+  "baseUrl": "https://aicredits.in/v1",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "thinkingParam": "none",
+  "reasoningTokensInCompletion": true,
+  "timeoutSeconds": 120,
+  "testTimeoutSeconds": 20,
+  "retry": {
+    "maxAttempts": 4,
+    "baseDelaySeconds": 1.0,
+    "maxDelaySeconds": 20.0
+  },
+  "agents": {
+    "prompt_optimizer": {
+      "thinking": false,
+      "maxTokens": 800
+    },
+    "architect": {
+      "thinking": true,
+      "reasoningEffort": "high",
+      "maxTokens": 6000
+    },
+    "developer": {
+      "thinking": false,
+      "maxTokens": 4000
+    },
+    "security": {
+      "thinking": false,
+      "maxTokens": 2000
+    },
+    "review": {
+      "thinking": true,
+      "reasoningEffort": "high",
+      "maxTokens": 4000
+    },
+    "devops": {
+      "thinking": false,
+      "maxTokens": 200
+    }
+  },
+  "prices": {
+    "currency": "USD",
+    "perTokens": 1000000,
+    "peak": {
+      "inputCacheHit": 0.0044,
+      "inputCacheMiss": 0.3,
+      "output": 1.2
+    },
+    "offPeak": {
+      "inputCacheHit": 0.0044,
+      "inputCacheMiss": 0.3,
+      "output": 1.2
+    }
+  },
+  "peakHoursUtc": {
+    "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+    ],
+    "windows": [
+      [
+        "01:00",
+        "04:00"
+      ],
+      [
+        "06:00",
+        "10:00"
+      ]
+    ]
+  }
+}

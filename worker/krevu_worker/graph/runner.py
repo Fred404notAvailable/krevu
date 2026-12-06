@@ -148,9 +148,11 @@ class RebuildFailed(Exception):
 class GraphRun:
     def __init__(self, run_id: str, emit_event: EmitEvent, ask_tool: AskTool, client: ModelClient, config: ModelConfig,
                  checkpoints: Checkpoints, speed: float = 1.0,
-                 now: Callable[[], dt.datetime] | None = None):
+                 now: Callable[[], dt.datetime] | None = None,
+                 fetch_user_edits: Callable[[str], list[str]] | None = None):
         self.run_id = run_id
         self._emit_event = emit_event
+        self._fetch_user_edits = fetch_user_edits
         self.client = client
         self.config = config
         self.checkpoints = checkpoints
@@ -245,6 +247,14 @@ class GraphRun:
             att_text, att_images = resolve_attachments(ctx, "developer", s.attachments)
             self._brief_cache = (summary_text, skills, notes, mentions_text, att_text, att_images)
         return self._brief_cache
+
+    def _pending_user_edits(self) -> list[str]:
+        if self._fetch_user_edits is None:
+            return []
+        try:
+            return [str(p) for p in (self._fetch_user_edits(self.run_id) or []) if isinstance(p, str)]
+        except Exception:
+            return []
 
     def _install(self, ctx: AgentContext, agent: str) -> None:
         """Once per process: the project's packages, through deps.install (the only call with network).
@@ -420,7 +430,8 @@ class GraphRun:
             ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}" + (" in parallel" if len(wave) > 1 else "")})
             self._install(ctx, "developer")
             summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images))
+            user_edits = self._pending_user_edits()
+            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=user_edits))
             files, owners = dict(s.files), dict(s.file_tasks)
             for r in results:
                 for path, content in r.files.items():
@@ -508,7 +519,7 @@ class GraphRun:
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The visual check finds nothing", "The tests still pass"]}
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=visual_agent.fix_brief(s.visual or {}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=visual_agent.fix_brief(s.visual or {}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="visfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -550,7 +561,7 @@ class GraphRun:
             if s.heal_hint:
                 extra += "\n\nA hint from the person (follow it):\n" + as_data("hint from the person", s.heal_hint, ctx.nonce)
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="fix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -619,7 +630,7 @@ class GraphRun:
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The checks the Review agent named are met"]}
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="revfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -650,7 +661,7 @@ class GraphRun:
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The findings are gone", "The tests still pass"]}
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="secfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -785,7 +796,7 @@ class GraphRun:
                     "acceptance": ["What the person asked for is done", "The tests pass"]}
             extra = "What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment or "", ctx.nonce)
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="changes", title=task["title"])
             except developer_agent.OutOfTurns as stalled:

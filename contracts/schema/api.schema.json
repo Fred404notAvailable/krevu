@@ -403,6 +403,9 @@
         },
         "gitAuthor": {
           "$ref": "settings.schema.json#/$defs/GitAuthor"
+        },
+        "ideCompletionEnabled": {
+          "type": "boolean"
         }
       }
     },

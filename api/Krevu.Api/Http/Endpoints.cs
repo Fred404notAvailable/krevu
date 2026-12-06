@@ -178,12 +178,39 @@ public static class Endpoints
             return body.Problem ?? await runs.RetryWithHintAsync(id, body.Value!.Hint, ct);
         });
 
-        // --- embedded IDE reverse proxy (Part A spike) ---
+        // --- embedded IDE reverse proxy, sync, and gated completion ---
         app.MapPost("/api/runs/{id}/ide/session", async (string id, RunService runs, ProjectService projects, IdeProxy ide, CancellationToken ct) =>
         {
             if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
             if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
             return await ide.StartSessionAsync(id, project.Folder, ct);
+        });
+        app.MapPost("/api/runs/{id}/ide/complete", async (HttpContext ctx, string id, IdeProxy ide, IdeCompletionService completion, CancellationToken ct) =>
+        {
+            if (ide.AuthorizeRequest(ctx, id) is { } authProblem) return authProblem;
+            IdeCompleteRequest? req;
+            try { req = await System.Text.Json.JsonSerializer.DeserializeAsync<IdeCompleteRequest>(ctx.Request.Body, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ct); }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var outcome = await completion.CompleteAsync(id, req ?? new IdeCompleteRequest(null, null), ct);
+            return Results.Json(outcome.Body, statusCode: outcome.StatusCode);
+        });
+        app.MapPost("/api/runs/{id}/ide/state", async (HttpContext ctx, string id, IdeProxy ide, IdeSyncService sync, CancellationToken ct) =>
+        {
+            if (ide.AuthorizeRequest(ctx, id) is { } authProblem) return authProblem;
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(ctx.Request.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var dirty = body?["dirty"]?.AsArray().Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList() ?? [];
+            var saved = body?["saved"]?.AsArray().Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList() ?? [];
+            var recorded = await sync.ApplyIdeStateAsync(id, dirty, saved, ct);
+            return Results.Json(new { ok = true, saved = recorded });
+        });
+        app.MapGet("/api/runs/{id}/ide/state", async (HttpContext ctx, string id, RunService runs, IdeProxy ide, IdeSyncService sync, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers["X-Krevu-Client"] != "web" && ide.AuthorizeRequest(ctx, id) is { } authProblem)
+                return authProblem;
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            return Results.Json(sync.GetSnapshot(id));
         });
         app.Map("/api/runs/{id}/ide/{**rest}", (HttpContext ctx, string id, string? rest, IdeProxy ide) =>
             ide.HandleAsync(ctx, id, rest));
@@ -301,6 +328,8 @@ public static class Endpoints
                 ? new ToolResult { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Result = outcome.Result }
                 : new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code ?? "failed"), Message = outcome.Message ?? "Failed." });
         });
+        app.MapGet("/internal/runs/{id}/user-edits", (string id, IdeSyncService sync) =>
+            Results.Json(new { paths = sync.TakeUserEditsForAgent(id) }));
     }
 
     /// <summary>

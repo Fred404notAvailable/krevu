@@ -58,7 +58,7 @@ class Worker:
         from .model import make_client, mode_from_env
         client = self._shared_client or (make_client(config=self.config) if mode_from_env() == "scripted" else self.client)
         return GraphRun(run_id, self.api.post_event, self.api.post_tool, client, self.config, self.checkpoints,
-                        speed=self.speed)
+                        speed=self.speed, fetch_user_edits=self.api.get_user_edits)
 
     def on_command(self, cmd: dict) -> bool:
         """True: accepted (202). False: no such run here (404)."""
@@ -136,6 +136,33 @@ class Worker:
         content, cost = architect_agent.draft_notes(ctx)
         return {"content": content, "cost": cost}
 
+    def complete_ide(self, body: dict) -> dict:
+        """One gated, short inline completion call for the embedded IDE."""
+        if self.engine != "graph":
+            raise RuntimeError("IDE completion requires the graph engine.")
+        from .agents import ide_complete
+        from .agents.context import AgentContext
+        from .cost import CostTracker
+        from .model import make_client, mode_from_env
+        from .tools import ToolGate, new_nonce
+
+        run_id = str(body.get("runId") or "run_ide0")
+        path = str(body.get("path") or "untitled")
+        prefix = str(body.get("prefix") or "")
+        suffix = str(body.get("suffix") or "")
+        language_id = body.get("languageId")
+        cost_cap = float(body.get("costCap") or 2.0)
+        spent = float(body.get("spent") or 0.0)
+        client = self._shared_client or (make_client(config=self.config) if mode_from_env() == "scripted" else self.client)
+        tracker = CostTracker(self.config, cost_cap, lambda _t, _p: None, cost=spent)
+        gate = ToolGate(lambda req: self.api.post_tool(req), run_id)
+        ctx = AgentContext(run_id=run_id, emit=lambda _t, _p: None, client=client, config=self.config,
+                           tracker=tracker, tools=gate, nonce=new_nonce())
+        text, cost, tokens = ide_complete.complete_inline(
+            ctx, path, prefix, suffix, str(language_id) if isinstance(language_id, str) else None
+        )
+        return {"text": text, "cost": cost, "tokens": tokens}
+
 
 def main() -> None:
     # Debug output (KREVU_WORKER_LOG=debug) includes the token estimate against real usage per call.
@@ -146,7 +173,7 @@ def main() -> None:
     if engine not in ("graph", "fake"):
         raise SystemExit(f"KREVU_WORKER_ENGINE must be graph or fake, not {engine!r}")
     worker = Worker(api, float(os.environ.get("KREVU_WORKER_SPEED", "1")), engine)
-    server = CommandServer(int(os.environ["KREVU_WORKER_PORT"]), os.environ["KREVU_TOKEN"], worker.on_command, worker.draft_notes)
+    server = CommandServer(int(os.environ["KREVU_WORKER_PORT"]), os.environ["KREVU_TOKEN"], worker.on_command, worker.draft_notes, worker.complete_ide)
     model = os.environ.get("KREVU_MODEL", "scripted") if engine == "graph" else "none"
     print(f"krevu worker listening on 127.0.0.1:{server.server_address[1]} (engine {engine}, model {model})", file=sys.stderr, flush=True)
     server.serve_forever()

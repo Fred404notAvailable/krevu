@@ -289,7 +289,8 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 
 def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None,
           notes: str | None = None, mentions_text: str | None = None,
-          attachments_text: str | None = None, attachment_images: list[dict] | None = None) -> list[dict]:
+          attachments_text: str | None = None, attachment_images: list[dict] | None = None,
+          user_edited: list[str] | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
     pkgs = task.get("packages") or []
     if pkgs:
@@ -306,6 +307,9 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
         user += f"\n\nMentioned project paths:\n{mentions_text}"
     if attachments_text:
         user += f"\n\nAttached files:\n{attachments_text}"
+    if user_edited:
+        user += ("\n\nFiles edited by the user in the sandbox (read them before touching them; preserve the user's changes):\n"
+                 + as_data("user.edited", "\n".join(user_edited), ctx.nonce))
     if extra:
         user += "\n\n" + extra
     return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)},

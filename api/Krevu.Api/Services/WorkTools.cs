@@ -36,7 +36,8 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// folder or the host. Writes are allowed only for the files the calling task may write; commands
 /// run offline, as the sandbox user, under the deny list; only deps.install gets the network.
 /// </summary>
-public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null)
+public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null,
+    IdeSyncService? ideSync = null, EventHub? hub = null, IWorkerCommands? worker = null)
 {
     public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image", "files.text" };
 
@@ -238,16 +239,19 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             {
                 case "fs.write":
                 {
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } conflict) return conflict;
                     var content = Str("content");
                     if (content is null) return ToolOutcome.Error("invalid_arguments", "fs.write needs content.");
                     var bytes = Encoding.UTF8.GetBytes(content);
                     if (bytes.Length > MaxWriteBytes) return ToolOutcome.Error("invalid_arguments", $"The content is over {MaxWriteBytes / 1024} KiB.");
                     var before = await TryReadAsync(work.RunId, path!, ct);
                     await sandbox.WriteFileAsync(work.RunId, path!, bytes, ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["created"] = before is null, ["bytes"] = bytes.Length, ["lines"] = LineDiff.Lines(content).Length });
                 }
                 case "fs.patch":
                 {
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } conflict) return conflict;
                     if (args["edits"] is not JsonArray edits || edits.Count == 0) return ToolOutcome.Error("invalid_arguments", "fs.patch needs edits: [{find, replace}].");
                     var current = await TryReadAsync(work.RunId, path!, ct);
                     if (current is null) return ToolOutcome.Error("not_found", $"{path} does not exist; create it with fs.write.");
@@ -265,11 +269,14 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                         text = string.Concat(text.AsSpan(0, at), replace, text.AsSpan(at + find.Length));
                     }
                     await sandbox.WriteFileAsync(work.RunId, path!, Encoding.UTF8.GetBytes(text), ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     var (added, removed) = LineDiff.Count(current, text);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["edits"] = edits.Count, ["added"] = added, ["removed"] = removed });
                 }
                 case "fs.delete":
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } deleteConflict) return deleteConflict;
                     await sandbox.DeleteFileAsync(work.RunId, path!, ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["deleted"] = true });
                 case "shell.run":
                     return Exec(await sandbox.ExecAsync(work.RunId, Str("command")!, ct: ct));
@@ -437,6 +444,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             }
             var bytes = await sandbox.ReadFileAsync(runId, shown, ct);
             if (LineDiff.IsBinary(bytes)) return ToolOutcome.Error("invalid_arguments", $"{shown} is a binary file.");
+            ideSync?.AcknowledgeAgentRead(runId, shown);
             return ReadOnlyTools.TextResult(shown, Encoding.UTF8.GetString(bytes), Int("startLine"), Int("endLine"));
         }
         catch (SandboxException e)
@@ -449,6 +457,33 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
     {
         try { return Encoding.UTF8.GetString(await sandbox.ReadFileAsync(runId, path, ct)); }
         catch (SandboxException e) when (e.Code == "not_found") { return null; }
+    }
+
+    private async Task<ToolOutcome?> CheckIdeConflictAsync(string runId, string path, CancellationToken ct)
+    {
+        if (ideSync is null || !ideSync.IsConflict(runId, path, out var reason)) return null;
+        var detail = $"Kept your edits in {path} ({reason}); paused before overwriting. Review or save in the IDE, then Continue.";
+        if (hub is not null)
+            await hub.AppendAsync(hub.Make("run.paused", runId, new JsonObject { ["reason"] = "user-edit", ["detail"] = detail }), ct);
+        if (worker is not null)
+        {
+            var pauseCmd = KrevuJson.Read<WorkerCommand>(new JsonObject
+            {
+                ["contractVersion"] = Contract.Version,
+                ["type"] = "pause_run",
+                ["runId"] = runId,
+            }.ToJsonString());
+            await worker.SendAsync(pauseCmd, ct);
+        }
+        return ToolOutcome.Error("denied", detail);
+    }
+
+    private async Task MarkAgentEditAsync(string runId, string path, CancellationToken ct)
+    {
+        if (ideSync is null) return;
+        ideSync.RecordAgentEdit(runId, path);
+        try { await sandbox.WriteIdeAgentEditedAsync(runId, ideSync.GetAgentEdited(runId), ct); }
+        catch { /* IDE container might not be open; tracked in memory cleanly */ }
     }
 
     /// <summary>

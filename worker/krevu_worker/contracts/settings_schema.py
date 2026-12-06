@@ -86,3 +86,9 @@ class Settings(BaseModel):
     approvals: Approvals
     modelKeys: list[ModelKeyInfo]
     gitAuthor: GitAuthor | None = None
+    ideCompletionEnabled: Annotated[
+        bool | None,
+        Field(
+            description='Enable optional ghost-text inline completion in the embedded IDE (off by default).'
+        ),
+    ] = None

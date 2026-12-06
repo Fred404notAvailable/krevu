@@ -338,6 +338,41 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         return System.Diagnostics.Process.Start(psi) ?? throw new SandboxException("failed", "Could not start IDE bridge process.");
     }
 
+    /// <summary>Opens the NDJSON agent bridge listening on 127.0.0.1:8081 inside the IDE container for extension->API requests.</summary>
+    public static System.Diagnostics.Process StartIdeApiAgent(string containerName)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("docker")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[] { "exec", "-i", "-u", User, containerName, "/usr/local/bin/krevu-ide-api-agent" })
+            psi.ArgumentList.Add(a);
+        return System.Diagnostics.Process.Start(psi) ?? throw new SandboxException("failed", "Could not start IDE API agent.");
+    }
+
+    /// <summary>Writes a UTF-8 file inside /tmp of the running IDE container (no-op if IDE container is not running).</summary>
+    public async Task WriteIdeFileAsync(string runId, string containerPath, string content, CancellationToken ct = default)
+    {
+        var name = IdeName(runId);
+        var state = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", name], timeout: TimeSpan.FromSeconds(5), ct: ct);
+        if (!(state.Ok && state.Text.Trim() == "true")) return;
+        var safePath = "'" + containerPath.Replace("'", "'\\''") + "'";
+        await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        await docker.RunAsync(["exec", "-i", "-u", User, name, "sh", "-c", $"umask 077 && cat > {safePath}"],
+            stdin: ms, timeout: TimeSpan.FromSeconds(10), ct: ct);
+    }
+
+    /// <summary>Publishes the run's agent-edited relative paths into the IDE container for the extension badge/decoration watcher.</summary>
+    public Task WriteIdeAgentEditedAsync(string runId, IReadOnlyList<string> paths, CancellationToken ct = default)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new { paths, updatedAt = DateTimeOffset.UtcNow.ToString("O") });
+        return WriteIdeFileAsync(runId, "/tmp/.krevu-agent-edited.json", json, ct);
+    }
+
     /// <summary>On API start: every container and network of this instance is an orphan of a crash. Returns how many containers went.</summary>
     public async Task<int> CleanupOrphansAsync(CancellationToken ct = default)
     {

@@ -1389,6 +1389,7 @@ export interface SettingsPatch {
   models?: AgentModelsPatch;
   approvals?: Approvals;
   gitAuthor?: GitAuthor1;
+  ideCompletionEnabled?: boolean;
 }
 export interface Approvals {
   /**
@@ -1900,6 +1901,10 @@ export interface Settings {
   approvals: Approvals;
   modelKeys: ModelKeyInfo[];
   gitAuthor?: GitAuthor1;
+  /**
+   * Enable optional ghost-text inline completion in the embedded IDE (off by default).
+   */
+  ideCompletionEnabled?: boolean;
 }
 export interface ToolRequest {
   contractVersion: ContractVersion;

@@ -257,6 +257,9 @@ public sealed record SettingsPatch
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    [JsonPropertyName("ideCompletionEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IdeCompletionEnabled { get; init; }
 }
 
 /// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
@@ -3177,6 +3180,10 @@ public sealed record Settings
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    /// <summary>Enable optional ghost-text inline completion in the embedded IDE (off by default).</summary>
+    [JsonPropertyName("ideCompletionEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IdeCompletionEnabled { get; init; }
 }
 
 /// <summary>The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.</summary>

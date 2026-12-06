@@ -354,6 +354,7 @@ class SettingsPatch(BaseModel):
     models: AgentModelsPatch | None = None
     approvals: settings_schema.Approvals | None = None
     gitAuthor: settings_schema.GitAuthor | None = None
+    ideCompletionEnabled: bool | None = None
 
 
 class TraceSubagent(BaseModel):

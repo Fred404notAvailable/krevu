@@ -3,32 +3,168 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Krevu.Api.Sandbox;
+using Krevu.Api.Services;
 using Krevu.Contracts;
 
 namespace Krevu.Api.Http;
 
 /// <summary>
-/// Per-run authenticated reverse proxy into the isolated IDE sandbox (Part A spike).
+/// Per-run authenticated reverse proxy into the isolated IDE sandbox (Part A/B).
 /// Enforces per-session cryptographic token, strict Origin and Sec-Fetch-Site checks,
-/// never exposes any host port on the IDE container, and tunnels HTTP + WebSocket over
-/// docker exec -i stdio -> 127.0.0.1:8080.
+/// never exposes any host port on the IDE container, and tunnels HTTP + WebSocket + extension API calls over
+/// docker exec -i stdio.
 /// </summary>
 public sealed class IdeProxy
 {
     private sealed record IdeSession(string Token, string ContainerName);
 
+    private sealed class AgentPump : IDisposable
+    {
+        private readonly Process _proc;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+        public AgentPump(string runId, IdeSession session, IdeSyncService? sync, IdeCompletionService? completion, ILogger? log)
+        {
+            _proc = SandboxService.StartIdeApiAgent(session.ContainerName);
+            _ = Task.Run(() => RunLoopAsync(runId, session.Token, sync, completion, log));
+        }
+
+        private async Task RunLoopAsync(string runId, string token, IdeSyncService? sync, IdeCompletionService? completion, ILogger? log)
+        {
+            try
+            {
+                using var reader = _proc.StandardOutput;
+                while (!_cts.IsCancellationRequested)
+                {
+                    var line = await reader.ReadLineAsync(_cts.Token);
+                    if (line is null) break;
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    _ = Task.Run(() => HandleLineAsync(runId, token, line, sync, completion, log), _cts.Token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e)
+            {
+                log?.LogDebug("IDE agent pump ended for {RunId}: {Message}", runId, e.Message);
+            }
+        }
+
+        private async Task HandleLineAsync(string runId, string token, string line, IdeSyncService? sync, IdeCompletionService? completion, ILogger? log)
+        {
+            string? id = null;
+            int status = 500;
+            object body = new { error = "internal", message = "Invalid request." };
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement;
+                id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                var path = root.TryGetProperty("path", out var pathEl) ? pathEl.GetString() : "";
+                var rawBody = root.TryGetProperty("body", out var bodyEl) ? bodyEl.GetString() ?? "{}" : "{}";
+                string? givenToken = root.TryGetProperty("token", out var tokEl) ? tokEl.GetString() : null;
+                if (string.IsNullOrEmpty(givenToken) && root.TryGetProperty("headers", out var hdrs) && hdrs.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in hdrs.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "x-krevu-ide-token", StringComparison.OrdinalIgnoreCase))
+                        {
+                            givenToken = prop.Value.GetString();
+                            break;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(givenToken) || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(givenToken), Encoding.UTF8.GetBytes(token)))
+                {
+                    status = 401;
+                    body = new { error = "unauthorized", message = "Invalid IDE session token." };
+                }
+                else if (path == "/ide-state")
+                {
+                    var req = JsonSerializer.Deserialize<IdeStateUpdatePayload>(rawBody, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    var saved = sync is not null
+                        ? await sync.ApplyIdeStateAsync(runId, req?.Dirty, req?.Saved, _cts.Token)
+                        : [];
+                    status = 200;
+                    body = new { ok = true, saved };
+                }
+                else if (path == "/ide-complete")
+                {
+                    if (completion is null)
+                    {
+                        status = 503;
+                        body = new { error = "internal", message = "IDE completion is unavailable." };
+                    }
+                    else
+                    {
+                        var req = JsonSerializer.Deserialize<IdeCompleteRequest>(rawBody, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                            ?? new IdeCompleteRequest(null, null);
+                        var outcome = await completion.CompleteAsync(runId, req, _cts.Token);
+                        status = outcome.StatusCode;
+                        body = outcome.Body;
+                    }
+                }
+                else
+                {
+                    status = 404;
+                    body = new { error = "not_found", message = $"Unknown path {path}" };
+                }
+            }
+            catch (Exception e)
+            {
+                log?.LogWarning("IDE agent request error on {RunId}: {Message}", runId, e.Message);
+                status = 400;
+                body = new { error = "invalid_body", message = e.Message };
+            }
+
+            if (id is null) return;
+            var reply = JsonSerializer.Serialize(new { id, status, body }) + "\n";
+            await _writeLock.WaitAsync(_cts.Token);
+            try
+            {
+                await _proc.StandardInput.WriteAsync(reply.AsMemory(), _cts.Token);
+                await _proc.StandardInput.FlushAsync(_cts.Token);
+            }
+            catch { }
+            finally { _writeLock.Release(); }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); } catch { }
+            _proc.Dispose();
+            _cts.Dispose();
+            _writeLock.Dispose();
+        }
+    }
+
+    private sealed record IdeStateUpdatePayload(List<string>? Dirty, List<string>? Saved);
+
     private readonly ConcurrentDictionary<string, IdeSession> _sessions = new();
+    private readonly ConcurrentDictionary<string, AgentPump> _pumps = new();
     private readonly SandboxService _sandbox;
     private readonly KrevuOptions _options;
+    private readonly IdeSyncService? _sync;
+    private readonly IdeCompletionService? _completion;
+    private readonly ILogger<IdeProxy>? _log;
 
-    public IdeProxy(SandboxService sandbox, KrevuOptions options)
+    public IdeProxy(SandboxService sandbox, KrevuOptions options,
+        IdeSyncService? sync = null, IdeCompletionService? completion = null, ILogger<IdeProxy>? log = null)
     {
         _sandbox = sandbox;
         _options = options;
+        _sync = sync;
+        _completion = completion;
+        _log = log;
         _sandbox.Destroyed += runId =>
         {
             _sessions.TryRemove(runId, out _);
+            if (_pumps.TryRemove(runId, out var pump)) pump.Dispose();
+            _sync?.Clear(runId);
             return Task.CompletedTask;
         };
     }
@@ -36,7 +172,12 @@ public sealed class IdeProxy
     public async Task<IResult> StartSessionAsync(string runId, string projectFolder, CancellationToken ct)
     {
         var info = await _sandbox.EnsureIdeAsync(runId, projectFolder, ct);
-        var token = _sessions.GetOrAdd(runId, _ => new IdeSession(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), info.ContainerName)).Token;
+        var session = _sessions.GetOrAdd(runId, _ => new IdeSession(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), info.ContainerName));
+        var token = session.Token;
+        await _sandbox.WriteIdeFileAsync(runId, "/tmp/.krevu-ide.token", token, ct);
+        if (_sync is not null && _sync.GetAgentEdited(runId) is { Count: > 0 } edited)
+            await _sandbox.WriteIdeAgentEditedAsync(runId, edited, ct);
+        _pumps.GetOrAdd(runId, _ => new AgentPump(runId, session, _sync, _completion, _log));
         return Results.Json(new
         {
             url = $"/api/runs/{runId}/ide/?krevu_ide_token={token}&folder=/workspace",
@@ -46,6 +187,19 @@ public sealed class IdeProxy
             memoryUsage = info.MemoryUsage,
             containerName = info.ContainerName,
         });
+    }
+
+    /// <summary>Validates Origin, Sec-Fetch-Site, and per-run IDE session token. Returns null when allowed, else 401/403 IResult.</summary>
+    public IResult? AuthorizeRequest(HttpContext ctx, string runId)
+    {
+        var origin = ctx.Request.Headers.Origin.ToString();
+        if (origin.Length > 0 && !OriginAllowed(ctx, origin))
+            return Wire.Error(403, ApiErrorError.Forbidden, "This origin may not access the IDE proxy.");
+        if (string.Equals(ctx.Request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
+            return Wire.Error(403, ApiErrorError.Forbidden, "Cross-site requests to the IDE proxy are forbidden.");
+        if (!TryAuthorize(ctx, runId, out _, out _))
+            return Wire.Error(401, ApiErrorError.Unauthorized, "Missing or invalid IDE session token.");
+        return null;
     }
 
     private bool TryAuthorize(HttpContext ctx, string runId, out IdeSession? session, out bool fromQuery)

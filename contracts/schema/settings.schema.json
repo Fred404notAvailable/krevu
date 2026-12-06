@@ -130,6 +130,10 @@
         },
         "gitAuthor": {
           "$ref": "#/$defs/GitAuthor"
+        },
+        "ideCompletionEnabled": {
+          "type": "boolean",
+          "description": "Enable optional ghost-text inline completion in the embedded IDE (off by default)."
         }
       }
     },

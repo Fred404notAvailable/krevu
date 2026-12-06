@@ -16,7 +16,7 @@ const AGENTS: AgentId[] = ['prompt_optimizer', 'architect', 'developer', 'securi
 interface Acc { calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; tools: number; ms: number; start?: string; end?: string; subs: Map<string, { tools: number; tasks: number; start?: string; end?: string }> }
 
 export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunEvent[]): RunTrace {
-  type Span = { node: string; step: number; attempt: number; attempts: Set<number>; agents: AgentId[]; start: number; end: number; calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; heal: number; tools: Map<string, number> };
+  type Span = { node: string; step: number; attempt: number; attempts: Set<number>; agents: AgentId[]; start: number; end: number; calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; heal: number; skipped?: string; tools: Map<string, number> };
   const spans: Span[] = [];
   const byKey = new Map<string, Span>();
   const agents = new Map<AgentId, Acc>();
@@ -117,6 +117,10 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       case 'heal.attempt':
         if (span) span.heal += 1;
         break;
+      case 'visual.finished':
+        // Krevu's own reason for doing nothing; a page's text never gets here.
+        if (span && typeof p.skipped === 'string') span.skipped = p.skipped.slice(0, 200);
+        break;
       case 'review.opened':
       case 'rounds.exhausted':
         if (p.counters) counters = p.counters as RunCounters;
@@ -139,7 +143,7 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       node: s.node, step: s.step, attempt: Math.max(1, s.attempt), attempts: Math.max(1, s.attempts.size), agents: s.agents,
       startedAt: iso(s.start), endedAt: iso(s.end), durationMs: ms, modelCalls: s.calls, tokens: s.tokens, cost: round(s.cost),
       ...(split ? { inputTokens: s.inp, cachedTokens: s.cached, outputTokens: s.out } : {}),
-      ...(s.heal ? { heal: s.heal } : {}), tools,
+      ...(s.heal ? { heal: s.heal } : {}), ...(s.skipped ? { skipped: s.skipped } : {}), tools,
     };
   });
   const outAgents: TraceAgent[] = AGENTS.filter((a) => agents.has(a)).map((a) => {

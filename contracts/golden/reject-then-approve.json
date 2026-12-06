@@ -1090,6 +1090,16 @@
     }
   },
   {
+    "type": "visual.finished",
+    "payload": {
+      "round": 0,
+      "skipped": "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.",
+      "shots": [],
+      "failures": [],
+      "open": []
+    }
+  },
+  {
     "type": "agent.started",
     "payload": {
       "agent": "security",
@@ -1197,6 +1207,7 @@
         "security": 0,
         "review": 0,
         "changes": 0,
+        "visual": 0,
         "developer": 5,
         "developerCap": 12
       },

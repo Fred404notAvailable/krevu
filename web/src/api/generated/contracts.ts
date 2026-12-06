@@ -76,7 +76,9 @@ export type RunEvent =
   | ReviewVerdictEvent
   | CommitCreatedEvent
   | RunStoppedEvent
-  | RoundsExhaustedEvent;
+  | RoundsExhaustedEvent
+  | VisualStartedEvent
+  | VisualFinishedEvent;
 /**
  * The contract version every message carries. Raise it when a message changes in a way old readers cannot handle.
  */
@@ -137,7 +139,9 @@ export type RunEventType =
   | 'review.verdict'
   | 'commit.created'
   | 'run.stopped'
-  | 'rounds.exhausted';
+  | 'rounds.exhausted'
+  | 'visual.started'
+  | 'visual.finished';
 /**
  * Why a run could not start.
  */
@@ -759,6 +763,10 @@ export interface RunCounters {
    */
   developer: number;
   developerCap: number;
+  /**
+   * Visual fix rounds (Phase 7), at most 2.
+   */
+  visual?: number;
 }
 /**
  * The project folder's git state at Gate 2 (git.preflight), for the files to export.
@@ -1206,6 +1214,100 @@ export interface DeveloperRound {
   summary: string;
 }
 /**
+ * The visual check opens the project's pages in the browser sandbox (Phase 7, docs/mcp-host.md).
+ */
+export interface VisualStartedEvent {
+  contractVersion: ContractVersion;
+  type: 'visual.started';
+  runId: Id;
+  at: Timestamp;
+  payload: VisualStartedPayload;
+  origin?: EventOrigin;
+}
+export interface VisualStartedPayload {
+  /**
+   * 0 for the first check; one more after each visual fix round.
+   */
+  round: number;
+  /**
+   * The page widths screenshotted, in px (390, 768, 1280).
+   */
+  widths: number[];
+  /**
+   * The project's dev server port in the sandbox.
+   */
+  port?: number;
+}
+/**
+ * The visual check's result: the screenshots, the facts, the automatic failures, and any advisory observations.
+ */
+export interface VisualFinishedEvent {
+  contractVersion: ContractVersion;
+  type: 'visual.finished';
+  runId: Id;
+  at: Timestamp;
+  payload: VisualFinishedPayload;
+  origin?: EventOrigin;
+}
+export interface VisualFinishedPayload {
+  round: number;
+  /**
+   * Why the check did nothing (no web front end, the dev server did not start). Krevu's own words.
+   */
+  skipped?: string;
+  shots: VisualShot[];
+  facts?: VisualFacts;
+  /**
+   * The automatic failures found now: a blank page, a status over 399, a console error, horizontal scroll at 390 px.
+   */
+  failures: string[];
+  /**
+   * Failures that stay open: the visual rounds are used up (at most 2), so Gate 2 shows them.
+   */
+  open: string[];
+  /**
+   * The model's look at the screenshots, only when the model config says images: true. Advisory: never a failure, never a verdict.
+   */
+  observations?: string[];
+}
+/**
+ * One screenshot: its page width and the run file that holds it (GET /api/runs/{id}/files/{fileId}). Never its bytes.
+ */
+export interface VisualShot {
+  width: number;
+  fileId: string;
+}
+/**
+ * What the visual check measured on the page, automatically.
+ */
+export interface VisualFacts {
+  /**
+   * The page's HTTP status (0 when it did not load).
+   */
+  status: number;
+  title: string;
+  /**
+   * Console errors, cut to their first 300 characters, at most 20.
+   */
+  consoleErrors: string[];
+  /**
+   * Requests that failed or answered 400 or more, at most 20.
+   */
+  failedRequests: string[];
+  /**
+   * Nothing visible on the page.
+   */
+  blank: boolean;
+  /**
+   * The page scrolls sideways at 390 px.
+   */
+  horizontalScroll390: boolean;
+  /**
+   * Images without alt text (their src), at most 20. Shown, never a failure.
+   */
+  missingAlt: string[];
+}
+/**
  * GET /api/runs/{id}/events?afterSeq=n: the stored events after n, oldest first.
  */
 export interface EventList {
@@ -1382,6 +1484,10 @@ export interface TraceSpan {
    */
   heal?: number;
   tools: TraceTool[];
+  /**
+   * Why the step did nothing (Krevu's own words, from the step's events): for example the visual check on a project with no web front end.
+   */
+  skipped?: string;
 }
 export interface TraceTool {
   tool: string;

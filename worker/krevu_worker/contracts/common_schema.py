@@ -175,6 +175,9 @@ class RunCounters(BaseModel):
     ]
     developer: Annotated[int, Field(description='All Developer rounds so far.', ge=0)]
     developerCap: Annotated[int, Field(ge=1)]
+    visual: Annotated[
+        int | None, Field(description='Visual fix rounds (Phase 7), at most 2.', ge=0)
+    ] = None
 
 
 class DeveloperRound(BaseModel):

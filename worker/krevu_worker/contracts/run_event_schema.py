@@ -48,6 +48,8 @@ class RunEventType(
             'commit.created',
             'run.stopped',
             'rounds.exhausted',
+            'visual.started',
+            'visual.finished',
         ]
     ]
 ):
@@ -87,6 +89,8 @@ class RunEventType(
         'commit.created',
         'run.stopped',
         'rounds.exhausted',
+        'visual.started',
+        'visual.finished',
     ]
 
 
@@ -576,6 +580,102 @@ class GitState(BaseModel):
     ] = None
 
 
+class Width(RootModel[int]):
+    root: Annotated[int, Field(ge=200)]
+
+
+class VisualStartedPayload(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    round: Annotated[
+        int,
+        Field(
+            description='0 for the first check; one more after each visual fix round.',
+            ge=0,
+        ),
+    ]
+    widths: Annotated[
+        list[Width],
+        Field(description='The page widths screenshotted, in px (390, 768, 1280).'),
+    ]
+    port: Annotated[
+        int | None,
+        Field(description="The project's dev server port in the sandbox.", ge=1),
+    ] = None
+
+
+class VisualShot(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    width: Annotated[int, Field(ge=200)]
+    fileId: Annotated[str, Field(pattern='^f_[0-9a-f]{20}\\.(png|jpg)$')]
+
+
+class VisualFacts(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    status: Annotated[
+        int, Field(description="The page's HTTP status (0 when it did not load).", ge=0)
+    ]
+    title: str
+    consoleErrors: Annotated[
+        list[str],
+        Field(
+            description='Console errors, cut to their first 300 characters, at most 20.'
+        ),
+    ]
+    failedRequests: Annotated[
+        list[str],
+        Field(description='Requests that failed or answered 400 or more, at most 20.'),
+    ]
+    blank: Annotated[bool, Field(description='Nothing visible on the page.')]
+    horizontalScroll390: Annotated[
+        bool, Field(description='The page scrolls sideways at 390 px.')
+    ]
+    missingAlt: Annotated[
+        list[str],
+        Field(
+            description='Images without alt text (their src), at most 20. Shown, never a failure.'
+        ),
+    ]
+
+
+class VisualFinishedPayload(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    round: Annotated[int, Field(ge=0)]
+    skipped: Annotated[
+        str | None,
+        Field(
+            description="Why the check did nothing (no web front end, the dev server did not start). Krevu's own words."
+        ),
+    ] = None
+    shots: list[VisualShot]
+    facts: VisualFacts | None = None
+    failures: Annotated[
+        list[str],
+        Field(
+            description='The automatic failures found now: a blank page, a status over 399, a console error, horizontal scroll at 390 px.'
+        ),
+    ]
+    open: Annotated[
+        list[str],
+        Field(
+            description='Failures that stay open: the visual rounds are used up (at most 2), so Gate 2 shows them.'
+        ),
+    ]
+    observations: Annotated[
+        list[str] | None,
+        Field(
+            description="The model's look at the screenshots, only when the model config says images: true. Advisory: never a failure, never a verdict."
+        ),
+    ] = None
+
+
 class RunStartedEvent(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -1007,6 +1107,30 @@ class RunStoppedEvent(BaseModel):
     origin: common_schema.EventOrigin | None = None
 
 
+class VisualStartedEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['visual.started']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: VisualStartedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
+class VisualFinishedEvent(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    contractVersion: common_schema.ContractVersion
+    type: Literal['visual.finished']
+    runId: common_schema.Id
+    at: common_schema.Timestamp
+    payload: VisualFinishedPayload
+    origin: common_schema.EventOrigin | None = None
+
+
 class PlanProposedPayload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -1142,6 +1266,8 @@ class RunEvent(
         | CommitCreatedEvent
         | RunStoppedEvent
         | RoundsExhaustedEvent
+        | VisualStartedEvent
+        | VisualFinishedEvent
     ]
 ):
     root: Annotated[
@@ -1179,7 +1305,9 @@ class RunEvent(
         | ReviewVerdictEvent
         | CommitCreatedEvent
         | RunStoppedEvent
-        | RoundsExhaustedEvent,
+        | RoundsExhaustedEvent
+        | VisualStartedEvent
+        | VisualFinishedEvent,
         Field(
             description="Every change to a run is one RunEvent. `type` is the discriminator. The web app builds all of a run's state from these events only.",
             discriminator='type',

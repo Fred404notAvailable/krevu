@@ -103,3 +103,40 @@ Read from `https://api.nuget.org/v3/registration5-gz-semver2/modelcontextprotoco
 - **Audit.** Every call goes through the API's tool gate (`/internal/tool`, tool `mcp.call`) and
   ToolAudit: the agent, the server and tool, an argument summary (content replaced by its size), the
   decision and a result summary, redacted.
+
+## The visual check (Phase 7, Step 3)
+
+A graph node, `visual_check`, between QA and Security (`worker/krevu_worker/agents/visual.py`). It
+calls nothing directly: every step is a tool request to the API's gate, as the QA agent.
+
+- **Only for a web front end.** `serve.start` starts the project's own dev server
+  (`.krevu/sandbox.json` `serve` and `port`) or, when the plan has a frontend task and names none,
+  Krevu's static file server (`public/` if there is one, else the project) on `127.0.0.1:4173`, in
+  the sandbox, in its own process group, offline. It waits until the port listens (read from
+  `/proc/net`). With neither, nothing starts and the check is skipped with the reason, which the
+  event and the trace show. The dev server is always stopped (`serve.stop`) when the check ends.
+- **Three widths.** Through `mcp.call` to Playwright: open the page, then at 390, 768 and 1280 px
+  resize, run Krevu's `page-facts` check, and take a full-page screenshot (a run file, by ID). Then
+  the console errors, the failed requests, and close the page.
+- **Facts.** HTTP status, title, console errors (without the browser's own `favicon.ico` request),
+  failed requests (status 400 or more, or failed), a blank page, horizontal scroll at 390 px, images
+  without alt text.
+- **Automatic failures:** a blank page, a status over 399 (or no load), a console error, horizontal
+  scroll at 390 px. They go back to the Developer as a **visual round** (`visfix`, task
+  `fix-vis-<n>`, counted in `counters.visual` and as a Developer round), at most **2**; QA and the
+  visual check run again after each. After 2 rounds, what is still failing is `open` and Gate 2
+  shows it. Missing alt text is shown, never a failure.
+- **When the browser itself is refused or cannot run** (not enabled, not approved, the sidecar fails),
+  the check is skipped and says so; the page is not blamed and no visual round starts. The details go
+  to the log only.
+- **The optional model look** runs only when the active model config says `"images": true` (both
+  shipped configs say `false`): the three screenshots go to the model as image parts (`files.image`
+  hands the worker the bytes for that call only) with the facts as data. Its observations are shown
+  as advisory: never a failure, never counted, never a verdict.
+- **Events:** `visual.started` (round, widths, port) and `visual.finished` (round, skipped and why,
+  the screenshots by ID, the facts, the failures, what is open, any observations). Everything the page
+  says is untrusted data: parsed, cut and shown, and wrapped as data in the fix brief and the look.
+- **Stop, restart, cleanup** as for the other nodes: the node runs again from its start after a
+  restart (`serve.start` replaces a server left running); the dev server lives in the sandbox and the
+  browser in its sidecar, so both go when the run ends, is stopped, reaches its cost cap, or the API
+  restarts.

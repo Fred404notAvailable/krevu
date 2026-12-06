@@ -27,6 +27,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         ["revfix"] = AgentId.Developer, ["changes"] = AgentId.Developer, ["handback"] = AgentId.Developer, ["qa"] = AgentId.Qa,
         ["security"] = AgentId.Security, ["review"] = AgentId.Review, ["open_review"] = AgentId.Review, ["review_gate"] = AgentId.Review,
         ["roundcap"] = AgentId.Review, ["export"] = AgentId.Devops, ["commit"] = AgentId.Devops,
+        ["visual_check"] = AgentId.Qa, ["visfix"] = AgentId.Developer,
     };
 
     private sealed record Ev(int Seq, string Type, DateTimeOffset At, JsonObject Payload, string? Node, int Step, int Attempt);
@@ -36,6 +37,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         public required string Node;
         public required int Step;
         public int Attempt, Calls, Tokens, Heal, In, Cached, Out;
+        /// <summary>Why the step did nothing, in Krevu's own words (the visual check's "skipped").</summary>
+        public string? Skipped;
         public HashSet<int> Attempts = [];
         public double Cost;
         public DateTimeOffset Start = DateTimeOffset.MaxValue, End = DateTimeOffset.MinValue;
@@ -233,6 +236,11 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 case "heal.attempt":
                     if (span is not null) span.Heal++;
                     break;
+                case "visual.finished":
+                    // Krevu writes this reason itself (agents/visual.py); a server's or a page's text never gets here.
+                    if (span is not null && e.Payload["skipped"] is JsonValue sk && sk.TryGetValue<string>(out var why))
+                        span.Skipped = why.Length > 200 ? why[..200] : why;
+                    break;
                 case "review.opened" or "rounds.exhausted":
                     if (e.Payload["counters"] is JsonObject c) counters = KrevuJson.Read<RunCounters>(c.ToJsonString());
                     break;
@@ -275,7 +283,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 Node = s.Node, Step = s.Step, Attempt = Math.Max(1, s.Attempt), Attempts = Math.Max(1, s.Attempts.Count), Agents = [.. s.Agents],
                 StartedAt = Stamp(s.Start), EndedAt = Stamp(s.End), DurationMs = ms, ModelCalls = s.Calls, Tokens = s.Tokens,
                 InputTokens = split ? s.In : null, CachedTokens = split ? s.Cached : null, OutputTokens = split ? s.Out : null,
-                Cost = Math.Round(s.Cost, 6), Heal = s.Heal > 0 ? s.Heal : null,
+                Cost = Math.Round(s.Cost, 6), Heal = s.Heal > 0 ? s.Heal : null, Skipped = s.Skipped,
                 Tools = [.. s.Tools.OrderBy(t => t.Key.Tool, StringComparer.Ordinal).ThenBy(t => t.Key.Decision, StringComparer.Ordinal)
                     .Select(t => new TraceTool { Tool = t.Key.Tool, Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision), Count = t.Value })],
             };

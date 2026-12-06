@@ -1,0 +1,40 @@
+{
+  "contractVersion": 1,
+  "type": "visual.finished",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T10:00:20.000Z",
+  "payload": {
+    "round": 0,
+    "shots": [
+      {
+        "width": 390,
+        "fileId": "f_0123456789abcdef0123.png"
+      },
+      {
+        "width": 768,
+        "fileId": "f_1123456789abcdef0123.png"
+      },
+      {
+        "width": 1280,
+        "fileId": "f_2123456789abcdef0123.png"
+      }
+    ],
+    "facts": {
+      "status": 200,
+      "title": "The Weekly Note",
+      "consoleErrors": [
+        "Uncaught TypeError: form is null"
+      ],
+      "failedRequests": [],
+      "blank": false,
+      "horizontalScroll390": false,
+      "missingAlt": [
+        "hero.png"
+      ]
+    },
+    "failures": [
+      "A console error: Uncaught TypeError: form is null"
+    ],
+    "open": []
+  }
+}

@@ -36,9 +36,16 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// folder or the host. Writes are allowed only for the files the calling task may write; commands
 /// run offline, as the sandbox user, under the deny list; only deps.install gets the network.
 /// </summary>
-public sealed partial class WorkTools(SandboxService sandbox)
+public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image" };
+
+    /// <summary>Where the dev server's process and log are kept in the sandbox (Phase 7's visual check).</summary>
+    private const string ServePid = "/tmp/krevu-serve.pid";
+    private const string ServeLog = "/tmp/krevu-serve.log";
+
+    /// <summary>A command as one shell word (single quotes).</summary>
+    private static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
 
     /// <summary>The dependency files Security scans with OSV-Scanner, wherever they are in the project.</summary>
     public static readonly string[] DependencyFiles = ["package-lock.json", "requirements.txt", "packages.lock.json"];
@@ -125,6 +132,12 @@ public sealed partial class WorkTools(SandboxService sandbox)
                     : (ToolDecision.Allowed, "The project's test command, in the sandbox.");
             case "check.run":
                 return (ToolDecision.Allowed, "The project's build or typecheck, in the sandbox.");
+            case "serve.start" or "serve.stop":
+                return (ToolDecision.Allowed, "The project's dev server, in the sandbox, offline, on its own localhost (the visual check).");
+            case "files.image":
+                return Str("fileId") is { } fid && Mcp.RunFiles.IsId(fid)
+                    ? (ToolDecision.Allowed, "One of the run's screenshots, for the model's optional look.")
+                    : (ToolDecision.Denied, "files.image needs a file ID of the run's own (f_...).");
             case "sandbox.diff":
                 return (ToolDecision.Allowed, "The run's changes in the sandbox, against the project as it was.");
             case "security.scan":
@@ -249,6 +262,23 @@ public sealed partial class WorkTools(SandboxService sandbox)
                 case "check.run":
                     if (spec.Check is null) return ToolOutcome.Ok(new JsonObject { ["skipped"] = true, ["note"] = "The project has no build or typecheck command." });
                     return Exec(await sandbox.ExecAsync(work.RunId, spec.Check, ct: ct), spec.Check);
+                case "serve.start":
+                    return await ServeStartAsync(work.RunId, spec, args["frontend"] is JsonValue frontendArg && frontendArg.TryGetValue<bool>(out var isFrontend) && isFrontend, ct);
+                case "serve.stop":
+                {
+                    var stop = await sandbox.ExecAsync(work.RunId,
+                        $"[ -f {ServePid} ] && kill -TERM -- -$(cat {ServePid}) 2>/dev/null; kill -TERM $(cat {ServePid} 2>/dev/null) 2>/dev/null; rm -f {ServePid}; true",
+                        TimeSpan.FromSeconds(20), ct: ct);
+                    return ToolOutcome.Ok(new JsonObject { ["stopped"] = stop.ExitCode == 0 });
+                }
+                case "files.image":
+                {
+                    // Only when the active model takes images (config "images": true); the bytes go to the model's optional look.
+                    if (options?.Model.Images != true) return ToolOutcome.Error("denied", "The active model config says images: false, so no screenshot is sent to a model.");
+                    if (files?.PathOf(work.RunId, Str("fileId")!) is not { } full) return ToolOutcome.Error("not_found", "No such file in this run.");
+                    var bytes = await File.ReadAllBytesAsync(full, ct);
+                    return ToolOutcome.Ok(new JsonObject { ["mimeType"] = Mcp.RunFiles.MimeOf(full), ["base64"] = Convert.ToBase64String(bytes), ["bytes"] = bytes.Length });
+                }
                 case "deps.install":
                 {
                     var manager = Str("manager")!;
@@ -398,6 +428,44 @@ public sealed partial class WorkTools(SandboxService sandbox)
     {
         try { return Encoding.UTF8.GetString(await sandbox.ReadFileAsync(runId, path, ct)); }
         catch (SandboxException e) when (e.Code == "not_found") { return null; }
+    }
+
+    /// <summary>
+    /// Starts the project's dev server in the sandbox, in the background and in its own process group, offline, on
+    /// 127.0.0.1: the project's own command (.krevu/sandbox.json "serve") or, for a front end that names none, Krevu's
+    /// static file server. Waits until the port listens (read from /proc/net, so no tool is needed in the image).
+    /// </summary>
+    private async Task<ToolOutcome> ServeStartAsync(string runId, SandboxSpec spec, bool frontend, CancellationToken ct)
+    {
+        var port = spec.Port ?? SandboxSpec.DefaultPort;
+        string? command = spec.Serve;
+        var kind = "project";
+        if (command is null)
+        {
+            if (!frontend)
+                return ToolOutcome.Ok(new JsonObject
+                {
+                    ["started"] = false,
+                    ["reason"] = "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.",
+                });
+            var root = (await sandbox.ListAsync(runId, ".", ct)).Any(e => e.Dir && e.Name == "public") ? "public" : ".";
+            command = SandboxSpec.StaticServe(port, root);
+            kind = "static";
+        }
+        await sandbox.ExecAsync(runId, $"[ -f {ServePid} ] && kill -TERM -- -$(cat {ServePid}) 2>/dev/null; rm -f {ServePid}; true", TimeSpan.FromSeconds(20), ct: ct);
+        var start = await sandbox.ExecAsync(runId,
+            $"setsid sh -c {Quote(command)} >{ServeLog} 2>&1 </dev/null & echo $! >{ServePid}", TimeSpan.FromSeconds(30), ct: ct);
+        if (start.ExitCode != 0) return ToolOutcome.Error("failed", "The dev server did not start: " + SecretMask.Text(start.Stderr.Trim()));
+        var hex = port.ToString("X4");
+        var wait = await sandbox.ExecAsync(runId,
+            $"i=0; while [ $i -lt 60 ]; do grep -qiE ':{hex} [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null && exit 0; i=$((i+1)); sleep 0.5; done; exit 1",
+            TimeSpan.FromSeconds(45), ct: ct);
+        var log = await sandbox.ExecAsync(runId, $"tail -c 2000 {ServeLog} 2>/dev/null; true", TimeSpan.FromSeconds(15), ct: ct);
+        return ToolOutcome.Ok(new JsonObject
+        {
+            ["started"] = true, ["ready"] = wait.ExitCode == 0, ["port"] = port, ["kind"] = kind,
+            ["log"] = SecretMask.Text(log.Stdout),
+        });
     }
 
     private static ToolOutcome Exec(ExecResult r, string? command = null)

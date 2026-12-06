@@ -4,6 +4,7 @@ so a test never depends on what the real vault holds."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -15,6 +16,13 @@ SKILLS = [
     ("rest-quarantined", "A REST API skill that is quarantined.", "# quarantined", "MIT", "valid", "selected", True),
     ("rest-unlicensed", "A REST API skill without an allowed licence.", "# unlicensed", "AGPL-3.0", "valid", "selected", False),
 ]
+
+
+MCP = [('microsoft-playwright-mcp-2', 'approved', 'npm', '@playwright/mcp', '0.0.84'),
+       ('modelcontextprotocol-filesystem-mcp-2', 'approved', 'npm', '@modelcontextprotocol/server-filesystem', '2.2.0'),
+       ('modelcontextprotocol-git-mcp-2', 'approved', 'pypi', 'mcp-server-git', '0.6.2'),
+       ('upstash-context7-mcp-2', 'approved', 'npm', '@upstash/context7-mcp', '4.5.1'),
+       ('modelcontextprotocol-fetch-mcp-2', 'selected', 'pypi', 'mcp-server-fetch', '2025.4.7')]
 
 
 def make(folder: str) -> Path:
@@ -39,6 +47,11 @@ def make(folder: str) -> Path:
         c.execute("INSERT INTO skill_modules (slug, module_id, status) VALUES (?, 1, ?)", (slug, status))
         if quarantined:
             (root / "_quarantine" / slug).mkdir(exist_ok=True)
+    # MCP approvals as the real registry has them today (docs/mcp-host.md): four approved, one pending.
+    c.execute("CREATE TABLE mcp_servers (slug TEXT PRIMARY KEY, status TEXT, version TEXT, approved_version TEXT, snapshot_json TEXT)")
+    for slug, status, rtype, ident, version in MCP:
+        snap = json.dumps({"packages": [{"registryType": rtype, "identifier": ident, "version": version, "transport": {"type": "stdio"}}]})
+        c.execute("INSERT INTO mcp_servers VALUES (?, ?, ?, ?, ?)", (slug, status, version, version if status == "approved" else None, snap))
     c.commit()
     c.close()
     return db

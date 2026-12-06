@@ -741,6 +741,10 @@
           "items": {
             "$ref": "#/$defs/TraceTool"
           }
+        },
+        "skipped": {
+          "type": "string",
+          "description": "Why the step did nothing (Krevu's own words, from the step's events): for example the visual check on a project with no web front end."
         }
       }
     },

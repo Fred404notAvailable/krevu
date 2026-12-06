@@ -53,6 +53,16 @@ public sealed class VaultFixture : IDisposable
             cmd.ExecuteNonQuery();
             if (s.Quarantined) Directory.CreateDirectory(Path.Combine(DataDir, "_quarantine", s.Slug));
         }
+        // MCP approvals as the real registry has them today (docs/mcp-host.md): four approved, one pending.
+        Exec(c, """
+            CREATE TABLE mcp_servers (slug TEXT PRIMARY KEY, status TEXT, version TEXT, approved_version TEXT, snapshot_json TEXT);
+            INSERT INTO mcp_servers VALUES
+            ('microsoft-playwright-mcp-2', 'approved', '0.0.84', '0.0.84', '{"packages": [{"registryType": "npm", "identifier": "@playwright/mcp", "version": "0.0.84", "transport": {"type": "stdio"}}]}'),
+            ('modelcontextprotocol-filesystem-mcp-2', 'approved', '2.2.0', '2.2.0', '{"packages": [{"registryType": "npm", "identifier": "@modelcontextprotocol/server-filesystem", "version": "2.2.0", "transport": {"type": "stdio"}}]}'),
+            ('modelcontextprotocol-git-mcp-2', 'approved', '0.6.2', '0.6.2', '{"packages": [{"registryType": "pypi", "identifier": "mcp-server-git", "version": "0.6.2", "transport": {"type": "stdio"}}]}'),
+            ('upstash-context7-mcp-2', 'approved', '4.5.1', '4.5.1', '{"packages": [{"registryType": "npm", "identifier": "@upstash/context7-mcp", "version": "4.5.1", "transport": {"type": "stdio"}}]}'),
+            ('modelcontextprotocol-fetch-mcp-2', 'selected', '2025.4.7', NULL, '{"packages": [{"registryType": "pypi", "identifier": "mcp-server-fetch", "version": "2025.4.7", "transport": {"type": "stdio"}}]}');
+            """);
     }
 
     private static void Exec(SqliteConnection c, string sql)

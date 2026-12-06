@@ -88,6 +88,9 @@ class RunState(BaseModel):
     #: Review: the latest review (verdict, acceptance, comments) and the review rounds so far.
     review: dict[str, Any] | None = None
     review_rounds: int = 0
+    #: The visual check (Phase 7): its latest visual.finished payload, and the visual fix rounds so far.
+    visual: dict[str, Any] | None = None
+    visual_rounds: int = 0
     #: Gate 2: the person's choice for a folder that is not a git repository (create_repository, skip), and DevOps' commit.
     commit_choice: str | None = None
     commit: dict[str, Any] | None = None

@@ -5,7 +5,7 @@
  */
 
 import { AGENTS, agentLabel } from '../../api';
-import type { RunCounters, ScannerNotRun, SecurityFinding } from '../../api/generated/contracts';
+import type { RunCounters, ScannerNotRun, SecurityFinding, VisualFinishedPayload } from '../../api/generated/contracts';
 import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
@@ -110,6 +110,8 @@ export interface RunView {
   verdict: PayloadOf<'review.verdict'> | null;
   /** The commit DevOps made after approval. */
   commit: { sha: string; branch: string; message: string; merge?: string; created?: boolean; initialized?: boolean } | null;
+  /** The visual check (Phase 7): the latest visual.finished, and whether a check is under way. */
+  visual: (VisualFinishedPayload & { running?: boolean }) | null;
   /** Critical findings the person accepted at Gate 2, each with their reason (gate.resolved). */
   acknowledgements: { id: string; reason: string }[];
   /** How the run ended after Export: completed_with_errors when the commit failed, and what to do. */
@@ -135,7 +137,7 @@ export function emptyRun(runId: string): RunView {
     nodes: Object.fromEntries(AGENT_IDS.map((a) => [a, 'waiting'])) as Record<AgentId, NodeState>, subagents: {}, subagentFiles: {},
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
-    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, acknowledgements: [], outcome: null, counters: null, stopped: null,
+    userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, visual: null, acknowledgements: [], outcome: null, counters: null, stopped: null,
     finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
@@ -288,6 +290,18 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
       n.handback = { attempts: e.payload.attempt, path: v.heal?.path ?? '', lastDiff: v.heal?.diff ?? '', reason: 'stopped', failing: e.payload.failing };
       n.doing = 'Healing stopped.';
       act({ kind: 'user', agent: 'user', text: 'You stopped healing.' });
+      break;
+    case 'visual.started':
+      n.visual = { round: e.payload.round, shots: [], failures: [], open: [], running: true };
+      n.doing = 'Looking at the page at 390, 768 and 1280 px';
+      act({ kind: 'tool', agent: 'qa', text: 'Opened the page in the browser sandbox', tool: 'mcp playwright' });
+      break;
+    case 'visual.finished':
+      n.visual = { ...e.payload };
+      if (e.payload.skipped) act({ kind: 'system', text: `Visual check skipped: ${e.payload.skipped}` });
+      else act({ kind: 'tool', agent: 'qa', tool: 'mcp playwright', text: e.payload.failures.length
+        ? `The visual check found ${e.payload.failures.length} problem${e.payload.failures.length === 1 ? '' : 's'}`
+        : 'The page looks right at 390, 768 and 1280 px' });
       break;
     case 'rounds.exhausted':
       n.counters = { ...e.payload.counters };

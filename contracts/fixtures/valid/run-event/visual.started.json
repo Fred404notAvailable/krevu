@@ -1,0 +1,15 @@
+{
+  "contractVersion": 1,
+  "type": "visual.started",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T10:00:00.000Z",
+  "payload": {
+    "round": 0,
+    "widths": [
+      390,
+      768,
+      1280
+    ],
+    "port": 4173
+  }
+}

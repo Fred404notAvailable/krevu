@@ -112,6 +112,12 @@
         },
         {
           "$ref": "#/$defs/RoundsExhaustedEvent"
+        },
+        {
+          "$ref": "#/$defs/VisualStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/VisualFinishedEvent"
         }
       ],
       "discriminator": {
@@ -154,7 +160,9 @@
         "review.verdict",
         "commit.created",
         "run.stopped",
-        "rounds.exhausted"
+        "rounds.exhausted",
+        "visual.started",
+        "visual.finished"
       ]
     },
     "RunStartedEvent": {
@@ -2396,6 +2404,220 @@
         "error": {
           "type": "string",
           "description": "git could not be asked (the commit will fail and say why)."
+        }
+      }
+    },
+    "VisualStartedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "description": "The visual check opens the project's pages in the browser sandbox (Phase 7, docs/mcp-host.md).",
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "visual.started"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/VisualStartedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
+        }
+      }
+    },
+    "VisualStartedPayload": {
+      "type": "object",
+      "required": [
+        "round",
+        "widths"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 for the first check; one more after each visual fix round."
+        },
+        "widths": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 200
+          },
+          "description": "The page widths screenshotted, in px (390, 768, 1280)."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The project's dev server port in the sandbox."
+        }
+      }
+    },
+    "VisualShot": {
+      "type": "object",
+      "required": [
+        "width",
+        "fileId"
+      ],
+      "additionalProperties": false,
+      "description": "One screenshot: its page width and the run file that holds it (GET /api/runs/{id}/files/{fileId}). Never its bytes.",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 200
+        },
+        "fileId": {
+          "type": "string",
+          "pattern": "^f_[0-9a-f]{20}\\.(png|jpg)$"
+        }
+      }
+    },
+    "VisualFacts": {
+      "type": "object",
+      "required": [
+        "status",
+        "title",
+        "consoleErrors",
+        "failedRequests",
+        "blank",
+        "horizontalScroll390",
+        "missingAlt"
+      ],
+      "additionalProperties": false,
+      "description": "What the visual check measured on the page, automatically.",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The page's HTTP status (0 when it did not load)."
+        },
+        "title": {
+          "type": "string"
+        },
+        "consoleErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Console errors, cut to their first 300 characters, at most 20."
+        },
+        "failedRequests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Requests that failed or answered 400 or more, at most 20."
+        },
+        "blank": {
+          "type": "boolean",
+          "description": "Nothing visible on the page."
+        },
+        "horizontalScroll390": {
+          "type": "boolean",
+          "description": "The page scrolls sideways at 390 px."
+        },
+        "missingAlt": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Images without alt text (their src), at most 20. Shown, never a failure."
+        }
+      }
+    },
+    "VisualFinishedEvent": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "type",
+        "runId",
+        "at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "description": "The visual check's result: the screenshots, the facts, the automatic failures, and any advisory observations.",
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "type": {
+          "const": "visual.finished"
+        },
+        "runId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "payload": {
+          "$ref": "#/$defs/VisualFinishedPayload"
+        },
+        "origin": {
+          "$ref": "common.schema.json#/$defs/EventOrigin"
+        }
+      }
+    },
+    "VisualFinishedPayload": {
+      "type": "object",
+      "required": [
+        "round",
+        "shots",
+        "failures",
+        "open"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "string",
+          "description": "Why the check did nothing (no web front end, the dev server did not start). Krevu's own words."
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VisualShot"
+          }
+        },
+        "facts": {
+          "$ref": "#/$defs/VisualFacts"
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The automatic failures found now: a blank page, a status over 399, a console error, horizontal scroll at 390 px."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Failures that stay open: the visual rounds are used up (at most 2), so Gate 2 shows them."
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The model's look at the screenshots, only when the model config says images: true. Advisory: never a failure, never a verdict."
         }
       }
     }

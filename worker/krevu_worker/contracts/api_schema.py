@@ -291,6 +291,12 @@ class TraceSpan(BaseModel):
         int | None, Field(description='Heal attempts in this step.', ge=0)
     ] = None
     tools: list[TraceTool]
+    skipped: Annotated[
+        str | None,
+        Field(
+            description="Why the step did nothing (Krevu's own words, from the step's events): for example the visual check on a project with no web front end."
+        ),
+    ] = None
 
 
 class AuditEntry(BaseModel):

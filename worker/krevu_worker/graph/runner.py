@@ -53,6 +53,7 @@ from ..agents import qa as qa_agent
 from ..agents import devops as devops_agent
 from ..agents import review as review_agent
 from ..agents import security as security_agent
+from ..agents import visual as visual_agent
 from ..agents import prompt_optimizer as optimizer_agent
 from ..agents.context import AgentContext, AgentFailed
 from ..cost import CapReached, CostTracker
@@ -71,7 +72,7 @@ MAX_SECURITY_ROUNDS = 3
 #: The Review agent's requested changes go back to the Developer at most this many times.
 MAX_REVIEW_ROUNDS = 2
 #: The nodes that are a Developer round, and what kind of round each is (docs/security-review-devops.md, "The loops").
-DEV_NODES = {"develop": "plan", "heal": "heal", "secfix": "security", "revfix": "review", "changes": "changes"}
+DEV_NODES = {"develop": "plan", "heal": "heal", "secfix": "security", "revfix": "review", "changes": "changes", "visfix": "visual"}
 
 EmitEvent = Callable[[dict], Any]
 AskTool = Callable[[dict], dict]
@@ -264,7 +265,7 @@ class GraphRun:
     def _counters(s: RunState) -> dict[str, int]:
         """The four loop counters and the overall cap (shown at Gate 2)."""
         return {"heal": s.heal_attempt, "security": s.security_rounds, "review": s.review_rounds, "changes": s.change_rounds,
-                "developer": s.dev_rounds, "developerCap": s.max_dev_rounds}
+                "visual": s.visual_rounds, "developer": s.dev_rounds, "developerCap": s.max_dev_rounds}
 
     def _replay(self, ctx: AgentContext, s: RunState) -> None:
         """Once per worker process, before the sandbox is used: write back every file saved with the
@@ -460,8 +461,60 @@ class GraphRun:
 
         def after_qa(s: RunState) -> str:
             if s.qa and s.qa.get("passed"):
-                return "security"
+                return "visual_check"
             return "handback" if s.status == "handback" else "heal"
+
+        def visual_check(s: RunState) -> dict:
+            """The visual check (agents/visual.py), between QA and Security: only for a web front end, through the tool
+            gate's mcp.call. Its automatic failures go to a visual round, at most MAX_VISUAL_ROUNDS; then they stay open
+            and Gate 2 shows them."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            payload = visual_agent.run(ctx, s.visual_rounds, s.plan, images=bool(getattr(self.config, "images", False)))
+            open_ = list(payload["failures"]) if payload["failures"] and s.visual_rounds >= visual_agent.MAX_VISUAL_ROUNDS else []
+            payload["open"] = open_
+            self.emit("visual.finished", payload)
+            return {"visual": payload, **self._spent()}
+
+        def after_visual(s: RunState) -> str:
+            v = s.visual or {}
+            if v.get("failures") and s.visual_rounds < visual_agent.MAX_VISUAL_ROUNDS:
+                return "visfix"
+            return "security"
+
+        def visfix(s: RunState) -> dict:
+            """A visual round: the visual check's failures go to the Developer, then QA and the visual check run again."""
+            self.check()
+            ctx = self._ctx(s)
+            self._replay(ctx, s)
+            n = s.visual_rounds + 1
+            plan = s.plan or {"tasks": []}
+            subs = [t["subagent"] for t in plan["tasks"]]
+            task = {"id": f"fix-vis-{n}", "title": f"Fixing what the visual check found (round {n} of {visual_agent.MAX_VISUAL_ROUNDS})",
+                    "description": "The page has problems a browser found. Fix them within the plan's files; never weaken or delete a test.",
+                    "subagent": "frontend" if "frontend" in subs else ("api_backend" if "api_backend" in subs else (subs[0] if subs else "frontend")),
+                    "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
+                    "acceptance": ["The visual check finds nothing", "The tests still pass"]}
+            if self._brief_cache is None:
+                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
+                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+                self._brief_cache = (summary_text, skills)
+            summary_text, skills = self._brief_cache
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=visual_agent.fix_brief(s.visual or {}, ctx.nonce))
+            try:
+                result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="visfix", title=task["title"])
+            except developer_agent.OutOfTurns as stalled:
+                self._undo(ctx, stalled)
+                note = (f"The Developer could not finish the visual fixes within {developer_agent.FIX_MAX_TURNS} model calls; "
+                        "its edits were undone, and the visual problems are still open. Approve, ask for changes, or reject.")
+                ctx.finished("developer", note)
+                return {"visual_rounds": n, "fix_stalled": note, **self._spent()}
+            files_now, owners = dict(s.files), dict(s.file_tasks)
+            for p, content in result.files.items():
+                files_now[p] = content
+                owners[p] = task["id"]
+            return {"visual_rounds": n, "files": files_now, "file_tasks": owners, **self._spent()}
 
         def heal(s: RunState) -> dict:
             """One fix attempt: a Developer task that may change the plan's files and the files the failing tests named."""
@@ -825,6 +878,7 @@ class GraphRun:
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
                          ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
+                         ("visual_check", visual_check), ("visfix", visfix),
                          ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("roundcap", roundcap),
                          ("open_review", open_review),
                          ("review_gate", review_gate), ("changes", changes), ("export", export), ("commit", commit)]:
@@ -842,13 +896,15 @@ class GraphRun:
 
         g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "develop", "open_gate1", "roundcap", END])
         g.add_conditional_edges("develop", capped(after_develop), ["develop", "qa", "roundcap", END])
-        g.add_conditional_edges("qa", capped(after_qa), ["security", "heal", "handback", "roundcap"])
+        g.add_conditional_edges("qa", capped(after_qa), ["visual_check", "heal", "handback", "roundcap"])
+        g.add_conditional_edges("visual_check", capped(after_visual), ["visfix", "security", "roundcap"])
         g.add_conditional_edges("heal", lambda s: "handback" if s.status == "handback" else "qa", ["qa", "handback"])
         g.add_conditional_edges("handback", capped(lambda s: "heal"), ["heal", "roundcap"])
         g.add_conditional_edges("security", capped(after_security), ["secfix", "review", "roundcap"])
         g.add_conditional_edges("review", capped(after_review), ["revfix", "open_review", "roundcap"])
         g.add_edge("roundcap", END)
         stalled_or_qa = lambda s: "open_review" if s.fix_stalled else "qa"  # noqa: E731
+        g.add_conditional_edges("visfix", stalled_or_qa, ["qa", "open_review"])
         g.add_conditional_edges("revfix", stalled_or_qa, ["qa", "open_review"])
         g.add_conditional_edges("secfix", stalled_or_qa, ["qa", "open_review"])
         g.add_edge("open_review", "review_gate")

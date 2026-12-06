@@ -234,6 +234,41 @@ public class TraceTests
         Assert.Equal(1, t.Agents.Single(a => a.Agent == AgentId.Review).ToolCalls);
     }
 
+    /// <summary>Phase 7: the visual check's step says why it did nothing, in Krevu's words; a checked page's output never reaches the trace.</summary>
+    [Fact]
+    public async Task TheVisualStepSaysWhyItSkippedAndCarriesNoPageOutput()
+    {
+        using var f = new KrevuFactory(record: true);
+        var token = f.ActAsWorker();
+        var (_, _, runId) = await TestApi.StartRun(f, Prompt);
+        var w = TestApi.Worker(f, token);
+        const string Why = "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.";
+        foreach (var e in new[]
+        {
+            E("agent.started", runId, new() { ["agent"] = "qa", ["step"] = "Looking at the page" }, "visual_check", 3, 1, 1),
+            E("visual.finished", runId, new() { ["round"] = 0, ["skipped"] = Why, ["shots"] = new JsonArray(), ["failures"] = new JsonArray(), ["open"] = new JsonArray() }, "visual_check", 3, 1, 2),
+            E("agent.started", runId, new() { ["agent"] = "qa", ["step"] = "Looking at the page" }, "visual_check", 7, 1, 10),
+            E("visual.finished", runId, new()
+            {
+                ["round"] = 0, ["shots"] = new JsonArray(new JsonObject { ["width"] = 390, ["fileId"] = "f_0123456789abcdef0123.png" }),
+                ["facts"] = new JsonObject { ["status"] = 200, ["title"] = "page-title-should-never-appear", ["consoleErrors"] = new JsonArray(LogText),
+                    ["failedRequests"] = new JsonArray(), ["blank"] = false, ["horizontalScroll390"] = false, ["missingAlt"] = new JsonArray() },
+                ["failures"] = new JsonArray("A console error: " + LogText), ["open"] = new JsonArray(),
+            }, "visual_check", 7, 1, 12),
+        })
+            Assert.True((await w.PostAsync("/internal/events", TestApi.Body(e))).IsSuccessStatusCode);
+        var c = f.CreateClient();
+        var json = await c.GetStringAsync($"/api/runs/{runId}/trace");
+        var t = KrevuJson.Read<RunTrace>(json);
+        var skipped = t.Spans.Single(s => s.Step == 3);
+        Assert.Equal(Why, skipped.Skipped);
+        Assert.Equal([AgentId.Qa], skipped.Agents);
+        Assert.Null(t.Spans.Single(s => s.Step == 7).Skipped);
+        Assert.DoesNotContain("page-title-should-never-appear", json);
+        Assert.DoesNotContain("command-output-should-never-appear", json);
+        Assert.DoesNotContain("f_0123456789abcdef0123", json);                          // not even the screenshot's ID
+    }
+
     [Fact]
     public async Task AnUnknownRunHasNoTrace()
     {

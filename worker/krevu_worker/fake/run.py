@@ -308,6 +308,8 @@ class FakeRun:
             self.emit("tests.passed", {"results": self.results(False)})
             plural = "s" if attempt > 1 else ""
             self.finished_("qa", f"All tests pass after {attempt} heal attempt{plural}." if attempt else "All tests pass.")
+            # Phase 7: the visual check runs only for a web front end; the demo is an API, so it says why it skips.
+            self.emit("visual.finished", {"round": 0, "skipped": "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.", "shots": [], "failures": [], "open": []})
             self.started_("security", "Checking the change")
             self.progress("security", f"Checked {len(self.files)} changed files for secrets, injection and auth gaps", "security.scan")
             self.emit("security.findings", {"findings": [], "round": 0, "scanned": len(self.files)})
@@ -350,7 +352,7 @@ class FakeRun:
         self.emit("review.opened", {"files": files, "summary": f"{len(files)} files changed, all {total} tests pass.",
                                     "tests": {"passed": True, "total": total, "failed": 0, "skipped": 0}, "healAttempts": self.heal_attempt,
                                     "flaggedTests": [], "round": 1,
-                                    "counters": {"heal": self.heal_attempt, "security": 0, "review": 0, "changes": 0, "developer": developer, "developerCap": 12},
+                                    "counters": {"heal": self.heal_attempt, "security": 0, "review": 0, "changes": 0, "visual": 0, "developer": developer, "developerCap": 12},
                                     "cost": self.cost, "blocking": []})
         gate_id, cmd = self.gate("review", "Approve the changes?",
                                  f"{len(files)} files changed and all {total} tests pass. Approving keeps the changes in your project.", 0)

@@ -496,6 +496,8 @@ export class MockRunEngine {
       this.emit(s, 'log.line', { agent: 'qa', stream: 'stdout', text: `Tests: ${TEST_NAMES.length} passed, ${TEST_NAMES.length} total` });
       this.emit(s, 'tests.passed', { results: results(false) });
       this.emit(s, 'agent.finished', { agent: 'qa', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
+      // Phase 7: the visual check runs only for a web front end; the demo is an API, so it says why it skips.
+      this.emit(s, 'visual.finished', { round: 0, skipped: 'The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.', shots: [], failures: [], open: [] });
       this.emit(s, 'agent.started', { agent: 'security', step: 'Checking the change' });
       this.emit(s, 'agent.progress', { agent: 'security', message: `Checked ${Object.keys(s.files).length} changed files for secrets, injection and auth gaps`, tool: 'security.scan' });
       this.emit(s, 'security.findings', { findings: [], round: 0, scanned: Object.keys(s.files).length });
@@ -527,7 +529,7 @@ export class MockRunEngine {
     this.emit(s, 'review.opened', {
       files, summary: `${files.length} files changed, all ${TEST_NAMES.length} tests pass.`,
       tests: { passed: true, total: TEST_NAMES.length, failed: 0, skipped: 0 }, healAttempts: s.healAttempt, flaggedTests: [], round: 1,
-      counters: { heal: s.healAttempt, security: 0, review: 0, changes: 0, developer, developerCap: 12 }, cost: s.cost, blocking: [],
+      counters: { heal: s.healAttempt, security: 0, review: 0, changes: 0, visual: 0, developer, developerCap: 12 }, cost: s.cost, blocking: [],
     });
     this.say(s, 'Changes ready for your review.');
     this.openGate(s, 'review', 'Approve the changes?', `${files.length} files changed and all ${TEST_NAMES.length} tests pass. Approving keeps the changes in your project.`, 0);

@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "type": "visual.finished",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T10:00:01.000Z",
+  "payload": {
+    "round": 0,
+    "skipped": "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.",
+    "shots": [],
+    "failures": [],
+    "open": []
+  }
+}

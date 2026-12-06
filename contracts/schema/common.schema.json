@@ -246,6 +246,11 @@
         "developerCap": {
           "type": "integer",
           "minimum": 1
+        },
+        "visual": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Visual fix rounds (Phase 7), at most 2."
         }
       }
     },

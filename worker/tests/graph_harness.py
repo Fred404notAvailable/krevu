@@ -71,6 +71,14 @@ class FakeTools:
         self.commit_error: str | None = None
         #: tool -> fn(request), called before the tool answers: it may raise (a worker dying mid-node) or stop the run.
         self.hooks: dict[str, Callable[[dict], None]] = {}
+        #: The visual check (Phase 7). page: None for a project with no web front end (serve.start answers started:
+        #: false, as the API does without a serve command or a frontend task); else fn(sandbox files, width) -> the
+        #: page as the browser sees it: {"status", "title", "blank", "horizontalScroll", "missingAlt", "console": [...],
+        #: "network": [...]}. mcp_calls records every mcp.call; serves counts serve.start and serve.stop.
+        self.page: Callable[[dict, int], dict] | None = None
+        self.mcp_calls: list[dict] = []
+        self.serves = {"start": 0, "stop": 0}
+        self.screenshots = 0
 
     def files(self) -> dict[str, str]:
         """What fs.read and fs.list see: the sandbox once it exists, else the project."""
@@ -153,6 +161,8 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
         if t.sandbox is None:
             t.sandbox = dict(t.project)
             t.baseline = dict(t.project)
+    if tool in ("serve.start", "serve.stop", "files.image", "mcp.call"):
+        return visual_tool(t, tool, args, ok, err)
     if tool == "sandbox.diff":
         return ok({"files": fake_diff(t)})
     if tool in ("git.preflight", "git.commit"):
@@ -277,7 +287,60 @@ def sandbox_tool(t: FakeTools, request: dict, ok, err) -> dict | None:
 
 
 WORK_TOOLS = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export",
-              "deps.add", "security.scan", "git.preflight", "git.commit")
+              "deps.add", "security.scan", "git.preflight", "git.commit", "serve.start", "serve.stop", "files.image", "mcp.call")
+
+PNG_1PX = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+
+
+def visual_tool(t: FakeTools, tool: str, args: dict, ok, err) -> dict:
+    """serve.start, serve.stop, files.image and mcp.call (the approved Playwright server), as the API answers them."""
+    if tool == "serve.start":
+        t.serves["start"] += 1
+        if t.page is None:
+            return ok({"started": False, "reason": "The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task."})
+        return ok({"started": True, "ready": True, "port": 4173, "kind": "static", "log": ""})
+    if tool == "serve.stop":
+        t.serves["stop"] += 1
+        return ok({"stopped": True})
+    if tool == "files.image":
+        return ok({"mimeType": "image/png", "base64": PNG_1PX, "bytes": 68})
+    # mcp.call: the gate's rules in short (the API's own tests cover them in full), then the fake page.
+    t.mcp_calls.append(args)
+    if args.get("server") != "playwright":
+        return err("denied", f"The MCP server \"{args.get('server')}\" is not enabled for agents.")
+    name, a = args.get("tool"), args.get("arguments") or {}
+    allowed = {"browser_navigate", "browser_resize", "browser_take_screenshot", "browser_console_messages",
+               "browser_network_requests", "browser_evaluate", "browser_wait_for", "browser_close"}
+    if name not in allowed:
+        return err("denied", f"{name} is not on Krevu's list of playwright tools.")
+    if name == "browser_navigate" and not str(a.get("url", "")).startswith("http://localhost:4173"):
+        return err("denied", "browser_navigate: only localhost or 127.0.0.1 is allowed.")
+    if name == "browser_evaluate" and a.get("function") != "page-facts":
+        return err("denied", "browser_evaluate: only Krevu's named checks run in the page, never code.")
+    width = t.__dict__.setdefault("_width", 1280)
+    page = t.page(t.sandbox or {}, width) if t.page else {}
+    def text(s):
+        return ok({"text": s, "textBytes": len(s), "textCut": False, "isError": False, "images": [], "droppedImages": 0})
+    if name == "browser_resize":
+        t._width = int(a["width"])
+        return text("resized")
+    if name == "browser_navigate":
+        return text(f"### Page\n- Page URL: {a['url']}\n- Page Title: {page.get('title', '')}")
+    if name == "browser_evaluate":
+        facts = {"title": page.get("title", ""), "status": page.get("status", 200), "blank": page.get("blank", False),
+                 "horizontalScroll": page.get("horizontalScroll", False), "scrollWidth": 0, "missingAlt": page.get("missingAlt", []),
+                 "images": 0, "width": width}
+        return text("### Result\n" + json.dumps(json.dumps(facts)) + "\n### Ran Playwright code\n```js\n...\n```")
+    if name == "browser_take_screenshot":
+        t.screenshots += 1
+        fid = f"f_{t.screenshots:020x}.png"
+        return ok({"text": "", "textBytes": 0, "textCut": False, "isError": False,
+                   "images": [{"fileId": fid, "mimeType": "image/png", "bytes": 68}], "droppedImages": 0})
+    if name == "browser_console_messages":
+        return text("### Result\n" + "\n".join(f"[ERROR] {m} @ http://localhost:4173/:0" for m in page.get("console", [])))
+    if name == "browser_network_requests":
+        return text("### Result\n" + "\n".join(page.get("network", [])))
+    return text("ok")
 
 
 def t_run_suffix(run_id: str) -> str:

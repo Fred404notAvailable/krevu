@@ -478,6 +478,10 @@ public sealed record TraceSpan
     [JsonPropertyName("tools")]
     [JsonRequired]
     public required IReadOnlyList<TraceTool> Tools { get; init; }
+    /// <summary>Why the step did nothing (Krevu's own words, from the step's events): for example the visual check on a project with no web front end.</summary>
+    [JsonPropertyName("skipped")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Skipped { get; init; }
 }
 
 public sealed record TraceTool
@@ -1021,6 +1025,10 @@ public sealed record RunCounters
     [JsonPropertyName("developerCap")]
     [JsonRequired]
     public required int DeveloperCap { get; init; }
+    /// <summary>Visual fix rounds (Phase 7), at most 2.</summary>
+    [JsonPropertyName("visual")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Visual { get; init; }
 }
 
 /// <summary>One Developer round, for the history.</summary>
@@ -1176,6 +1184,8 @@ public sealed record ProjectFile
 [JsonDerivedType(typeof(CommitCreatedEvent), "commit.created")]
 [JsonDerivedType(typeof(RunStoppedEvent), "run.stopped")]
 [JsonDerivedType(typeof(RoundsExhaustedEvent), "rounds.exhausted")]
+[JsonDerivedType(typeof(VisualStartedEvent), "visual.started")]
+[JsonDerivedType(typeof(VisualFinishedEvent), "visual.finished")]
 public abstract record RunEvent;
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunEventType>))]
@@ -1216,6 +1226,8 @@ public enum RunEventType
     [JsonStringEnumMemberName("commit.created")] CommitCreated,
     [JsonStringEnumMemberName("run.stopped")] RunStopped,
     [JsonStringEnumMemberName("rounds.exhausted")] RoundsExhausted,
+    [JsonStringEnumMemberName("visual.started")] VisualStarted,
+    [JsonStringEnumMemberName("visual.finished")] VisualFinished,
 }
 
 public sealed record RunStartedEvent : RunEvent
@@ -2615,6 +2627,134 @@ public sealed record GitState
     [JsonPropertyName("error")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
+}
+
+/// <summary>The visual check opens the project's pages in the browser sandbox (Phase 7, docs/mcp-host.md).</summary>
+public sealed record VisualStartedEvent : RunEvent
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("at")]
+    [JsonRequired]
+    public required string At { get; init; }
+    [JsonPropertyName("payload")]
+    [JsonRequired]
+    public required VisualStartedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
+}
+
+public sealed record VisualStartedPayload
+{
+    /// <summary>0 for the first check; one more after each visual fix round.</summary>
+    [JsonPropertyName("round")]
+    [JsonRequired]
+    public required int Round { get; init; }
+    /// <summary>The page widths screenshotted, in px (390, 768, 1280).</summary>
+    [JsonPropertyName("widths")]
+    [JsonRequired]
+    public required IReadOnlyList<int> Widths { get; init; }
+    /// <summary>The project's dev server port in the sandbox.</summary>
+    [JsonPropertyName("port")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Port { get; init; }
+}
+
+/// <summary>One screenshot: its page width and the run file that holds it (GET /api/runs/{id}/files/{fileId}). Never its bytes.</summary>
+public sealed record VisualShot
+{
+    [JsonPropertyName("width")]
+    [JsonRequired]
+    public required int Width { get; init; }
+    [JsonPropertyName("fileId")]
+    [JsonRequired]
+    public required string FileId { get; init; }
+}
+
+/// <summary>What the visual check measured on the page, automatically.</summary>
+public sealed record VisualFacts
+{
+    /// <summary>The page's HTTP status (0 when it did not load).</summary>
+    [JsonPropertyName("status")]
+    [JsonRequired]
+    public required int Status { get; init; }
+    [JsonPropertyName("title")]
+    [JsonRequired]
+    public required string Title { get; init; }
+    /// <summary>Console errors, cut to their first 300 characters, at most 20.</summary>
+    [JsonPropertyName("consoleErrors")]
+    [JsonRequired]
+    public required IReadOnlyList<string> ConsoleErrors { get; init; }
+    /// <summary>Requests that failed or answered 400 or more, at most 20.</summary>
+    [JsonPropertyName("failedRequests")]
+    [JsonRequired]
+    public required IReadOnlyList<string> FailedRequests { get; init; }
+    /// <summary>Nothing visible on the page.</summary>
+    [JsonPropertyName("blank")]
+    [JsonRequired]
+    public required bool Blank { get; init; }
+    /// <summary>The page scrolls sideways at 390 px.</summary>
+    [JsonPropertyName("horizontalScroll390")]
+    [JsonRequired]
+    public required bool HorizontalScroll390 { get; init; }
+    /// <summary>Images without alt text (their src), at most 20. Shown, never a failure.</summary>
+    [JsonPropertyName("missingAlt")]
+    [JsonRequired]
+    public required IReadOnlyList<string> MissingAlt { get; init; }
+}
+
+/// <summary>The visual check's result: the screenshots, the facts, the automatic failures, and any advisory observations.</summary>
+public sealed record VisualFinishedEvent : RunEvent
+{
+    [JsonPropertyName("contractVersion")]
+    [JsonRequired]
+    public required int ContractVersion { get; init; }
+    [JsonPropertyName("runId")]
+    [JsonRequired]
+    public required string RunId { get; init; }
+    [JsonPropertyName("at")]
+    [JsonRequired]
+    public required string At { get; init; }
+    [JsonPropertyName("payload")]
+    [JsonRequired]
+    public required VisualFinishedPayload Payload { get; init; }
+    [JsonPropertyName("origin")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventOrigin? Origin { get; init; }
+}
+
+public sealed record VisualFinishedPayload
+{
+    [JsonPropertyName("round")]
+    [JsonRequired]
+    public required int Round { get; init; }
+    /// <summary>Why the check did nothing (no web front end, the dev server did not start). Krevu's own words.</summary>
+    [JsonPropertyName("skipped")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Skipped { get; init; }
+    [JsonPropertyName("shots")]
+    [JsonRequired]
+    public required IReadOnlyList<VisualShot> Shots { get; init; }
+    [JsonPropertyName("facts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VisualFacts? Facts { get; init; }
+    /// <summary>The automatic failures found now: a blank page, a status over 399, a console error, horizontal scroll at 390 px.</summary>
+    [JsonPropertyName("failures")]
+    [JsonRequired]
+    public required IReadOnlyList<string> Failures { get; init; }
+    /// <summary>Failures that stay open: the visual rounds are used up (at most 2), so Gate 2 shows them.</summary>
+    [JsonPropertyName("open")]
+    [JsonRequired]
+    public required IReadOnlyList<string> Open { get; init; }
+    /// <summary>The model's look at the screenshots, only when the model config says images: true. Advisory: never a failure, never a verdict.</summary>
+    [JsonPropertyName("observations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Observations { get; init; }
 }
 
 /// <summary>interrupted: the API restarted while the run was in progress. Its events are kept; resuming is Phase 3. completed_with_errors: the approved files are in the project, but a later step (the commit) failed.</summary>

@@ -6,7 +6,7 @@
 
 import { AGENTS, agentLabel } from '../../api';
 import type { RunCounters, ScannerNotRun, SecurityFinding, VisualFinishedPayload } from '../../api/generated/contracts';
-import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, RunEvent, RunSummaryStats, TestResult } from '../../api';
+import type { AgentId, RunFailReason, DeveloperSubagent, FailedTest, GateKind, PayloadOf, ProjectNotesSummary, RunEvent, RunSummaryStats, TestResult } from '../../api';
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'gate' | 'failed';
 
@@ -120,6 +120,8 @@ export interface RunView {
   counters: RunCounters | null;
   /** Why the run was stopped, if it was. */
   stopped: 'user' | 'cost_cap' | null;
+  /** Project notes (KREVU.md) used by this run, when present. */
+  projectNotes: ProjectNotesSummary | null;
   finished: RunSummaryStats | null;
   failure: { reason: RunFailReason; message: string } | null;
   startedAt: number;
@@ -138,7 +140,7 @@ export function emptyRun(runId: string): RunView {
     failedNode: null, plan: null, gate: null, files: {}, logs: [], testRuns: [], tests: [], failing: null, heal: null,
     handback: null, activity: [], cost: 0, tokens: 0, pausedReason: null, pausedDetail: '', budget: null,
     userEdits: [], review: null, skills: [], findings: null, scan: null, verdict: null, commit: null, visual: null, acknowledgements: [], outcome: null, counters: null, stopped: null,
-    finished: null, failure: null, startedAt: 0, lastAt: 0,
+    projectNotes: null, finished: null, failure: null, startedAt: 0, lastAt: 0,
   };
 }
 
@@ -168,9 +170,10 @@ export function reduceRun(v: RunView, e: RunEvent): RunView {
     case 'run.started':
       n.chatId = e.payload.chatId;
       n.prompt = e.payload.prompt;
+      n.projectNotes = e.payload.projectNotes ?? null;
       n.startedAt = at;
       n.status = 'planning';
-      act({ kind: 'system', text: 'Run started.' });
+      act({ kind: 'system', text: e.payload.projectNotes ? `Run started · Project notes used (${e.payload.projectNotes.sizeBytes} B).` : 'Run started.' });
       break;
     case 'agent.started': {
       const { agent, subagent } = e.payload;

@@ -306,6 +306,20 @@ export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?:
     <Pane title="Run" actions={headerActions}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 min-[1600px]:p-5">
         {cur.chat && <Banners chat={cur.chat} />}
+        {v?.projectNotes && (
+          <section className="shrink-0 rounded-[10px] bg-graphite px-3.5 py-2.5 text-[12px] leading-4 text-bone" data-testid="project-notes-used">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-bone">Project notes used</span>
+              <span className="font-mono text-[11px] text-mute">
+                KREVU.md · {v.projectNotes.sizeBytes < 1024 ? `${v.projectNotes.sizeBytes} B` : `${(v.projectNotes.sizeBytes / 1024).toFixed(1)} KB`}
+                {v.projectNotes.truncated ? ' (capped)' : ''}
+              </span>
+            </div>
+            {v.projectNotes.preview && (
+              <pre className="m-0 mt-1.5 whitespace-pre-wrap font-mono text-[11px] leading-4 text-mute">{v.projectNotes.preview}</pre>
+            )}
+          </section>
+        )}
         {v && <StateCards cur={cur} />}
         <Feed cur={cur} />
       </div>

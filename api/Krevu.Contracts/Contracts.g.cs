@@ -568,6 +568,45 @@ public sealed record AuditEntry
     public string? Error { get; init; }
 }
 
+/// <summary>GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.</summary>
+public sealed record ProjectNotes
+{
+    [JsonPropertyName("exists")]
+    [JsonRequired]
+    public required bool Exists { get; init; }
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+    [JsonPropertyName("preview")]
+    [JsonRequired]
+    public required string Preview { get; init; }
+}
+
+/// <summary>PUT /api/projects/{id}/notes: replace KREVU.md atomically.</summary>
+public sealed record SaveProjectNotesRequest
+{
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+}
+
+/// <summary>POST /api/projects/{id}/notes/draft: Architect's unsaved KREVU.md draft.</summary>
+public sealed record DraftProjectNotesResponse
+{
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+    [JsonPropertyName("cost")]
+    [JsonRequired]
+    public required double Cost { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]
@@ -1062,6 +1101,20 @@ public sealed record DeveloperRound
     public required string Summary { get; init; }
 }
 
+/// <summary>Metadata about KREVU.md shown when a run uses project notes.</summary>
+public sealed record ProjectNotesSummary
+{
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
+    [JsonPropertyName("preview")]
+    [JsonRequired]
+    public required string Preview { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+}
+
 public sealed record Plan
 {
     /// <summary>What will be built, in a few plain sentences.</summary>
@@ -1277,6 +1330,9 @@ public sealed record RunStartedPayload
     [JsonPropertyName("prompt")]
     [JsonRequired]
     public required string Prompt { get; init; }
+    [JsonPropertyName("projectNotes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectNotesSummary? ProjectNotes { get; init; }
 }
 
 public sealed record PlanProposedEvent : RunEvent

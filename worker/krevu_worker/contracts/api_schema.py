@@ -190,6 +190,32 @@ class TraceTool(BaseModel):
     count: Annotated[int, Field(ge=1)]
 
 
+class ProjectNotes(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    exists: bool
+    content: str
+    sizeBytes: Annotated[int, Field(ge=0)]
+    truncated: bool
+    preview: str
+
+
+class SaveProjectNotesRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    content: str
+
+
+class DraftProjectNotesResponse(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    content: str
+    cost: Annotated[float, Field(ge=0.0)]
+
+
 class ProjectList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

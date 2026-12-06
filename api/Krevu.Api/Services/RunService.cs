@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
-    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git)
+    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
+    ProjectNotesService? projectNotes = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -59,7 +60,10 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         db.Runs.Add(run);
         await db.SaveChangesAsync(ct);
         await chats.TouchAsync(chat, ct);
-        await hub.AppendAsync(hub.Make("run.started", run.Id, new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt }), ct);
+        var startedPayload = new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt };
+        if (projectNotes?.Summary(project.Folder) is { } notesSummary)
+            startedPayload["projectNotes"] = JsonNode.Parse(KrevuJson.Write(notesSummary));
+        await hub.AppendAsync(hub.Make("run.started", run.Id, startedPayload), ct);
 
         var command = KrevuJson.Read<WorkerCommand>(new JsonObject
         {
@@ -299,6 +303,13 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
 public interface IWorkerCommands
 {
     Task<bool> SendAsync(WorkerCommand command, CancellationToken ct = default);
+    /// <summary>Ask the Architect in the worker to draft KREVU.md (one checked model call; saves nothing).</summary>
+    Task<(DraftProjectNotesResponse? Draft, string? Problem)> DraftNotesAsync(string projectId, double costCap, CancellationToken ct = default) =>
+        Task.FromResult<(DraftProjectNotesResponse?, string?)>((new DraftProjectNotesResponse
+        {
+            Content = "# Project Notes\n\n## Stack\n- Detected project files.\n\n## Rules\n- Keep changes minimal and tested.\n",
+            Cost = 0,
+        }, null));
     /// <summary>True for a test double that needs no running worker.</summary>
     bool AlwaysReady => false;
 }

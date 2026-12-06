@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { Loading } from '../../components/Loading';
 import { PasswordField } from '../../components/auth/Field';
 import { toast } from '../../components/toast';
 import { ParticleRim } from '../../particles/ParticleSurface';
@@ -10,6 +11,8 @@ import { mask, money } from '../../lib/format';
 import { TopBarContent } from '../shell/TopBar';
 import { ProviderNote } from './ProviderNote';
 import { useWorkspace } from '../workspace/store';
+
+const CodeEditor = lazy(() => import('../editor/CodeEditor').then((m) => ({ default: m.CodeEditor })));
 
 function Section({ id, title, intro, children }: { id: string; title: string; intro: string; children: ReactNode }) {
   return (
@@ -65,11 +68,36 @@ export function SettingsPage() {
   const [cap, setCap] = useState(String(s.costCap));
   const [capErr, setCapErr] = useState<string | undefined>();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [notesSaved, setNotesSaved] = useState('');
+  const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
+  const [notesBusy, setNotesBusy] = useState(false);
+  const notesLoaded = loadedFor === (s.projectId ?? null);
 
   useEffect(() => { document.title = 'Settings – Krevu'; }, []);
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [hash]);
+  useEffect(() => {
+    let alive = true;
+    const pid = s.projectId ?? null;
+    if (!pid) {
+      Promise.resolve().then(() => {
+        if (!alive) return;
+        setNotesDraft('');
+        setNotesSaved('');
+        setLoadedFor(null);
+      });
+      return () => { alive = false; };
+    }
+    api.projects.notes(pid).then((n) => {
+      if (!alive) return;
+      setNotesDraft(n.content);
+      setNotesSaved(n.content);
+      setLoadedFor(pid);
+    }).catch(() => { if (alive) setLoadedFor(pid); });
+    return () => { alive = false; };
+  }, [api, s.projectId]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -119,6 +147,69 @@ export function SettingsPage() {
             <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
             <Button variant="primary" type="submit" disabled={!key.trim()}>Test and save</Button>
           </form>
+        </Section>
+
+        <Section id="project-notes" title="Project notes (KREVU.md)" intro="Plain Markdown guidance read by the Prompt Optimizer, Architect, and Developer. Never overrides tool rules, gates, or caps.">
+          {!s.projectId ? (
+            <p className="m-0 text-sm text-mute">Open a project first to view or edit its KREVU.md.</p>
+          ) : (
+            <div className="flex flex-col gap-3" data-testid="project-notes-editor">
+              <div className="h-64 overflow-hidden rounded-[10px] border border-line bg-ink">
+                {notesLoaded ? (
+                  <Suspense fallback={<Loading label="Loading notes editor" />}>
+                    <CodeEditor path="KREVU.md" value={notesDraft} onChange={setNotesDraft} />
+                  </Suspense>
+                ) : (
+                  <Loading label="Loading KREVU.md" />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={notesBusy || !notesLoaded}
+                  onClick={async () => {
+                    if (!s.projectId) return;
+                    setNotesBusy(true);
+                    try {
+                      const saved = await api.projects.saveNotes(s.projectId, notesDraft);
+                      setNotesSaved(saved.content);
+                      setNotesDraft(saved.content);
+                      toast({ tone: 'pass', text: 'Project notes saved.', detail: `${saved.sizeBytes} B written to KREVU.md.` });
+                    } catch (e) {
+                      toast({ tone: 'fail', text: 'Could not save KREVU.md.', detail: e instanceof Error ? e.message : String(e) });
+                    } finally {
+                      setNotesBusy(false);
+                    }
+                  }}
+                >
+                  Save KREVU.md
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={notesBusy || !notesLoaded}
+                  onClick={async () => {
+                    if (!s.projectId) return;
+                    setNotesBusy(true);
+                    try {
+                      const draft = await api.projects.draftNotes(s.projectId);
+                      setNotesDraft(draft.content);
+                      toast({ tone: 'pass', text: 'Draft ready in the editor.', detail: 'Review it and click Save KREVU.md to write it.' });
+                    } catch (e) {
+                      toast({ tone: 'fail', text: 'Could not generate draft.', detail: e instanceof Error ? e.message : String(e) });
+                    } finally {
+                      setNotesBusy(false);
+                    }
+                  }}
+                >
+                  Generate from this project
+                </Button>
+                {notesDraft !== notesSaved && (
+                  <span className="text-[12px] text-mute" data-testid="notes-unsaved">Unsaved draft — nothing is saved until you click Save.</span>
+                )}
+              </div>
+            </div>
+          )}
         </Section>
 
         <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">

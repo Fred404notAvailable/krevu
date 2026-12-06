@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
-import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, Project, ProjectFile, RunSummary, Settings } from '../types.ts';
+import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectNotes, RunSummary, Settings } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -262,6 +262,14 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       fileEdits.set(id, edits);
       projectsChanged.emit();
     },
+    notes: (id) => call<ProjectNotes>('GET', `/api/projects/${id}/notes`),
+    async saveNotes(id, content) {
+      const saved = await call<ProjectNotes>('PUT', `/api/projects/${id}/notes`, { content });
+      files.delete(id);
+      projectsChanged.emit();
+      return saved;
+    },
+    draftNotes: (id) => call<DraftProjectNotesResponse>('POST', `/api/projects/${id}/notes/draft`),
     subscribe: (cb) => projectsChanged.on(cb),
   };
   function keepProject(p: Project): Project {

@@ -116,6 +116,26 @@ class Worker:
             return run.retry_with_hint(cmd["hint"])
         return True
 
+    def draft_notes(self, body: dict) -> dict:
+        """One checked Architect call to draft KREVU.md for a project using read-only project tools."""
+        if self.engine != "graph":
+            raise RuntimeError("Project notes drafting requires the graph engine.")
+        from .agents import architect as architect_agent
+        from .agents.context import AgentContext
+        from .cost import CostTracker
+        from .model import make_client, mode_from_env
+        from .tools import ToolGate, new_nonce
+
+        project_id = str(body["projectId"])
+        cost_cap = float(body.get("costCap") or 2.0)
+        client = self._shared_client or (make_client(config=self.config) if mode_from_env() == "scripted" else self.client)
+        tracker = CostTracker(self.config, cost_cap, lambda _t, _p: None)
+        gate = ToolGate(lambda req: self.api.post_project_tool(project_id, req), "run_draft0")
+        ctx = AgentContext(run_id="run_draft0", emit=lambda _t, _p: None, client=client, config=self.config,
+                           tracker=tracker, tools=gate, nonce=new_nonce())
+        content, cost = architect_agent.draft_notes(ctx)
+        return {"content": content, "cost": cost}
+
 
 def main() -> None:
     # Debug output (KREVU_WORKER_LOG=debug) includes the token estimate against real usage per call.
@@ -126,7 +146,7 @@ def main() -> None:
     if engine not in ("graph", "fake"):
         raise SystemExit(f"KREVU_WORKER_ENGINE must be graph or fake, not {engine!r}")
     worker = Worker(api, float(os.environ.get("KREVU_WORKER_SPEED", "1")), engine)
-    server = CommandServer(int(os.environ["KREVU_WORKER_PORT"]), os.environ["KREVU_TOKEN"], worker.on_command)
+    server = CommandServer(int(os.environ["KREVU_WORKER_PORT"]), os.environ["KREVU_TOKEN"], worker.on_command, worker.draft_notes)
     model = os.environ.get("KREVU_MODEL", "scripted") if engine == "graph" else "none"
     print(f"krevu worker listening on 127.0.0.1:{server.server_address[1]} (engine {engine}, model {model})", file=sys.stderr, flush=True)
     server.serve_forever()

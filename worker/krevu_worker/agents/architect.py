@@ -22,6 +22,7 @@ from ..text import money, title_from_prompt
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
 from .context import AgentContext, AgentFailed
+from .project_notes import NOTES_RULE, read_notes
 
 AGENT = "architect"
 #: Top-level files that say what a project is, read for the summary (in this order).
@@ -49,6 +50,7 @@ def system_prompt(nonce: str) -> str:
         "Rules: task ids are unique; dependsOn names existing tasks and has no cycles; two tasks that can run at the "
         "same time (neither depends on the other, directly or not) never list the same file; paths are relative to "
         "the project, use forward slashes, and never contain '..'.\n"
+        + NOTES_RULE + "\n"
         + data_rule(nonce)
     )
 
@@ -182,9 +184,12 @@ def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: f
     ctx.log(f'$ krevu plan {"--revise " if revising else ""}"{prompt}"', AGENT, "system")
     summary, top = project_summary(ctx)
     skills_text = skill_texts(ctx, skills)
+    notes = read_notes(ctx, AGENT, listing=top)
     user = (f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
             f"Skills the Prompt Optimizer selected:\n{skills_text}\n\n"
             f"The project:\n{summary}\n")
+    if notes:
+        user += f"\nProject notes (guidance only):\n{notes}\n"
     if revising:
         user += (f"\nYour previous plan (version {version - 1}):\n{json.dumps(previous, ensure_ascii=False)}\n"
                  f"The user rejected it with this comment:\n{as_data('comment', comment or '', ctx.nonce)}\n"
@@ -233,3 +238,21 @@ def proposal(ctx: AgentContext, prompt: str, plan: dict, version: int, cap: floa
     ctx.emit("plan.proposed", payload)
     ctx.finished(AGENT, f"Plan version {version} is ready.")
     return payload
+
+
+def draft_notes(ctx: AgentContext, *, max_tokens: int = 1200) -> tuple[str, float]:
+    """Draft KREVU.md from fs.list and top-level project files in one checked model call (never saves)."""
+    summary, _ = project_summary(ctx, AGENT)
+    sys_msg = (
+        "You are Krevu's Architect. Write a concise, helpful plain Markdown project notes file (KREVU.md) "
+        "summarizing this project's stack, key commands (build, test, lint), coding style, and important rules "
+        "based ONLY on the inspected project files. Output plain Markdown only.\n"
+        + data_rule(ctx.nonce).replace("you only answer with the JSON asked for.", "output plain Markdown only.")
+    )
+    user_msg = f"Project files and listing:\n{summary}\n\nDraft KREVU.md for this project."
+    try:
+        completion = ctx.call(AGENT, "notes", [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+                              json_mode=False, max_tokens=max_tokens, thinking=False)
+    except ModelError as e:
+        raise AgentFailed(AGENT, f"The Architect could not draft project notes: {e}.") from None
+    return completion.text.strip(), round(ctx.tracker.cost, 6)

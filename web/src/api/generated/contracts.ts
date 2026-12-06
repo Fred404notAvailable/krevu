@@ -411,6 +411,15 @@ export interface RunStartedPayload {
   chatId: Id;
   projectId: Id;
   prompt: string;
+  projectNotes?: ProjectNotesSummary;
+}
+/**
+ * Metadata about KREVU.md shown when a run uses project notes.
+ */
+export interface ProjectNotesSummary {
+  sizeBytes: number;
+  preview: string;
+  truncated: boolean;
 }
 /**
  * Which worker step emitted the event: the graph node, its step number in the run, and the attempt. A node that did not finish (a worker or API restart) runs again from its start as a new attempt of the same step; screens show only the latest attempt's events, the stored history keeps all of them.
@@ -1535,6 +1544,29 @@ export interface AuditEntry {
  */
 export interface JsonObject1 {
   [k: string]: unknown | undefined;
+}
+/**
+ * GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.
+ */
+export interface ProjectNotes {
+  exists: boolean;
+  content: string;
+  sizeBytes: number;
+  truncated: boolean;
+  preview: string;
+}
+/**
+ * PUT /api/projects/{id}/notes: replace KREVU.md atomically.
+ */
+export interface SaveProjectNotesRequest {
+  content: string;
+}
+/**
+ * POST /api/projects/{id}/notes/draft: Architect's unsaved KREVU.md draft.
+ */
+export interface DraftProjectNotesResponse {
+  content: string;
+  cost: number;
 }
 export interface ChatMessage {
   id: Id;

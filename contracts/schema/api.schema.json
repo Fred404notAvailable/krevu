@@ -871,6 +871,67 @@
           "description": "The error's code, when it failed."
         }
       }
+    },
+    "ProjectNotes": {
+      "description": "GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.",
+      "type": "object",
+      "required": [
+        "exists",
+        "content",
+        "sizeBytes",
+        "truncated",
+        "preview"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "preview": {
+          "type": "string"
+        }
+      }
+    },
+    "SaveProjectNotesRequest": {
+      "description": "PUT /api/projects/{id}/notes: replace KREVU.md atomically.",
+      "type": "object",
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "DraftProjectNotesResponse": {
+      "description": "POST /api/projects/{id}/notes/draft: Architect's unsaved KREVU.md draft.",
+      "type": "object",
+      "required": [
+        "content",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }

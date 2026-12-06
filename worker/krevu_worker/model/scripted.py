@@ -34,6 +34,7 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     "prompt_optimizer/select": [{"json": {"skills": S.SKILLS}}],
     "architect/plan": [{"json": S.PLAN}],
     "architect/revise": [{"json": S.PLAN}],
+    "architect/notes": [{"text": "# Project Notes\n\n## Stack\n- Detected from top-level project files.\n\n## Commands\n- Run the project's build and test scripts before finishing.\n\n## Rules\n- Keep changes minimal and covered by tests.\n"}],
     **demo.DEVELOPER_SCRIPT,
     "security/explain": [{"each_finding_alone": True}],
     "review/review": [{"review_from_diff": True}],

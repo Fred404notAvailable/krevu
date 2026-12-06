@@ -92,7 +92,10 @@ class FakeTools:
             return None, "a write must name its task (taskId)"
         plan_files = {f for t in plan["tasks"] for f in t["filesAllowed"]}
         if task_id.startswith("fix-"):
-            return plan_files | set(self.failing_files), ""
+            allowed = plan_files | set(self.failing_files)
+            if "KREVU.md" not in plan_files:
+                allowed.discard("KREVU.md")
+            return allowed, ""
         if task_id.startswith("changes-"):
             return plan_files, ""
         task = next((t for t in plan["tasks"] if t["id"] == task_id), None)

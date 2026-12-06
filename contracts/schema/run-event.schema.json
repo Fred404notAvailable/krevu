@@ -213,6 +213,9 @@
         },
         "prompt": {
           "type": "string"
+        },
+        "projectNotes": {
+          "$ref": "common.schema.json#/$defs/ProjectNotesSummary"
         }
       }
     },

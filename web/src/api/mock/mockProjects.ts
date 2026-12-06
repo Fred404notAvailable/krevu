@@ -1,7 +1,27 @@
 import type { ProjectsApi } from '../interfaces.ts';
-import type { Project, ProjectFile } from '../types.ts';
+import type { DraftProjectNotesResponse, Project, ProjectFile, ProjectNotes } from '../types.ts';
 import { DEMO_FILES, DEMO_PROJECT } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
+
+const MAX_NOTES_CHARS = 12_000;
+
+export function buildNotesPreview(content: string): string {
+  const lines = content.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3);
+  const joined = lines.join('\n');
+  return joined.length <= 240 ? joined : `${joined.slice(0, 239)}…`;
+}
+
+export function toProjectNotes(content: string | undefined): ProjectNotes {
+  if (content === undefined) return { exists: false, content: '', sizeBytes: 0, truncated: false, preview: '' };
+  const sizeBytes = new TextEncoder().encode(content).byteLength;
+  return {
+    exists: true,
+    content,
+    sizeBytes,
+    truncated: content.length > MAX_NOTES_CHARS,
+    preview: buildNotesPreview(content),
+  };
+}
 
 export interface MockProjects extends ProjectsApi {
   /** addDemo without the promise, for the mock's own seeding. */
@@ -56,6 +76,25 @@ export function createMockProjects(store: KeyValueStore): MockProjects {
       const next = i >= 0 ? files.map((f, k) => (k === i ? { path, content } : f)) : [...files, { path, content }];
       store.set(`project.${id}.files`, next);
       changed.emit();
+    },
+    async notes(id) {
+      const f = filesOf(id).find((x) => x.path === 'KREVU.md');
+      return toProjectNotes(f?.content);
+    },
+    async saveNotes(id, content) {
+      const files = filesOf(id);
+      const i = files.findIndex((f) => f.path === 'KREVU.md');
+      const next = i >= 0 ? files.map((f, k) => (k === i ? { path: 'KREVU.md', content } : f)) : [...files, { path: 'KREVU.md', content }];
+      store.set(`project.${id}.files`, next);
+      changed.emit();
+      return toProjectNotes(content);
+    },
+    async draftNotes(id): Promise<DraftProjectNotesResponse> {
+      const files = filesOf(id).map((f) => f.path);
+      return {
+        content: `# Project Notes\n\n## Files\n${files.slice(0, 5).map((p) => `- \`${p}\``).join('\n') || '- (empty project)'}\n\n## Commands\n- Run tests before finishing.\n`,
+        cost: 0.0002,
+      };
     },
     baseFile(id, path) {
       return filesOf(id).find((f) => f.path === path)?.content ?? null;

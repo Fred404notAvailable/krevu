@@ -22,12 +22,12 @@ export function useApi(): Api {
 
 export function useSession(): Session | null {
   const { auth } = useApi();
-  return useSyncExternalStore(auth.subscribe, auth.current);
+  return useSyncExternalStore(auth.subscribe, auth.current, auth.current);
 }
 
 export function useSettings(): Settings {
   const { settings } = useApi();
-  return useSyncExternalStore(settings.subscribe, settings.get);
+  return useSyncExternalStore(settings.subscribe, settings.get, settings.get);
 }
 
 /** Re-render on every change a subscribe function reports. Returns a counter. */

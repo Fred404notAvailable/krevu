@@ -22,6 +22,7 @@ import {
   BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt, planWaves,
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
+import { toProjectNotes } from './mockProjects.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
 
 /** Epoch milliseconds as the contract's ISO 8601 time. */
@@ -178,7 +179,14 @@ export class MockRunEngine {
     this.states.set(runId, s);
     this.logs.set(runId, []);
     this.d.store.set('runs', this.ids());
-    this.emit(s, 'run.started', { chatId: p.chatId, projectId: p.projectId, prompt: p.prompt });
+    const notesText = this.d.baseFile(p.projectId, 'KREVU.md');
+    const notes = notesText !== null ? toProjectNotes(notesText) : null;
+    this.emit(s, 'run.started', {
+      chatId: p.chatId,
+      projectId: p.projectId,
+      prompt: p.prompt,
+      ...(notes?.exists ? { projectNotes: { sizeBytes: notes.sizeBytes, preview: notes.preview, truncated: notes.truncated } } : {}),
+    });
     if (at !== undefined) { this.virtualNow = null; return runId; }
     this.next(runId, 200);
     return runId;

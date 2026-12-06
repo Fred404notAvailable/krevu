@@ -92,7 +92,12 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
         if (string.IsNullOrWhiteSpace(taskId)) return (null, "a write must name its task (taskId)");
         var planFiles = work.PlanFiles.ToHashSet(StringComparer.Ordinal);
         if (taskId.StartsWith("fix-", StringComparison.Ordinal))
-            return (planFiles.Concat(work.FailingFiles).ToHashSet(StringComparer.Ordinal), null);
+        {
+            var allowed = planFiles.Concat(work.FailingFiles).ToHashSet(StringComparer.Ordinal);
+            if (!planFiles.Contains("KREVU.md", StringComparer.OrdinalIgnoreCase))
+                allowed.RemoveWhere(p => string.Equals(p, "KREVU.md", StringComparison.OrdinalIgnoreCase));
+            return (allowed, null);
+        }
         if (taskId.StartsWith("changes-", StringComparison.Ordinal))
             return (planFiles, null);
         var task = work.Plan.Tasks.FirstOrDefault(t => t.Id == taskId);

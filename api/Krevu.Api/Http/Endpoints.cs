@@ -54,6 +54,26 @@ public static class Endpoints
             await p.FindAsync(id, ct) is { } row
                 ? Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) })
                 : Wire.NotFound($"project {id}"));
+        app.MapGet("/api/projects/{id}/notes", async (string id, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (result, problem) = notes.Read(row.Folder);
+            return result is not null ? Wire.Json(result) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot read KREVU.md.");
+        });
+        app.MapPut("/api/projects/{id}/notes", async (string id, HttpRequest req, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveProjectNotesRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (result, problem) = await notes.SaveAsync(row.Folder, body.Value!.Content, ct);
+            return result is not null ? Wire.Json(result) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot save KREVU.md.");
+        });
+        app.MapPost("/api/projects/{id}/notes/draft", async (string id, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (draft, problem) = await notes.DraftAsync(row.Id, ct);
+            return draft is not null ? Wire.Json(draft) : Wire.Error(503, ApiErrorError.Internal, problem ?? "Could not draft project notes.");
+        });
 
         // --- chats ---
         app.MapGet("/api/chats", async (ChatService c, CancellationToken ct) => Wire.Json(new ChatList { Chats = await c.ListAsync(ct) }));
@@ -180,6 +200,31 @@ public static class Endpoints
             if (await runs.FindAsync(tr.RunId, ct) is not { } run || await projects.FindAsync(run.ProjectId, ct) is not { } project)
                 return Wire.NotFound($"run {tr.RunId}");
             return Wire.Json<ToolResponse>(await policy.HandleAsync(tr, project.Folder, db, time, ct));
+        });
+        // Read-only fs.list / fs.read for project-level Architect drafting (before any run exists), checked by PathGuard.
+        app.MapPost("/internal/project-tool", async (HttpRequest req, ProjectService projects, PathGuard guard, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var projectId = body?["projectId"]?.GetValue<string>();
+            var tool = body?["tool"]?.GetValue<string>();
+            var args = body?["arguments"] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+            if (string.IsNullOrEmpty(projectId) || tool is not ("fs.list" or "fs.read"))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "projectId and read-only fs.list/fs.read are required.");
+            if (await projects.FindAsync(projectId, ct) is not { } project)
+                return Wire.NotFound($"project {projectId}");
+            var rel = args["path"] is System.Text.Json.Nodes.JsonValue pv && pv.TryGetValue<string>(out var ps) ? ps : ".";
+            var check = guard.Check(project.Folder, rel);
+            if (!check.Inside || check.FullPath is null)
+                return Wire.Json<ToolResponse>(new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = ToolErrorCode.Denied, Message = $"{rel}: {check.Reason}" });
+            int? IntArg(string k) => args[k] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+            var outcome = tool == "fs.list"
+                ? ReadOnlyTools.FsList(check.FullPath, rel)
+                : ReadOnlyTools.FsRead(check.FullPath, rel, IntArg("startLine"), IntArg("endLine"));
+            return Wire.Json<ToolResponse>(outcome.Result is not null
+                ? new ToolResult { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Result = outcome.Result }
+                : new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code ?? "failed"), Message = outcome.Message ?? "Failed." });
         });
     }
 

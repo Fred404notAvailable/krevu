@@ -52,10 +52,12 @@ class AgentContext:
 
     # ---------------- the model ----------------
 
-    def call(self, agent: str, step: str, messages: list[Message], json_mode: bool = True) -> Completion:
+    def call(self, agent: str, step: str, messages: list[Message], json_mode: bool = True,
+             *, max_tokens: int | None = None, thinking: bool | None = None) -> Completion:
         self.check()
         return call_model(self.client, self.tracker, self.config, agent, step, messages,
-                          response_format={"type": "json_object"} if json_mode else None, before=self.check)
+                          response_format={"type": "json_object"} if json_mode else None, before=self.check,
+                          max_tokens=max_tokens, thinking=thinking)
 
     def call_tools(self, agent: str, step: str, messages: list[Message], tools: list[dict]) -> Completion:
         """A call that may answer with tool calls (the Developer's sub-agents)."""

@@ -281,6 +281,28 @@
           "type": "string"
         }
       }
+    },
+    "ProjectNotesSummary": {
+      "description": "Metadata about KREVU.md shown when a run uses project notes.",
+      "type": "object",
+      "required": [
+        "sizeBytes",
+        "preview",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preview": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

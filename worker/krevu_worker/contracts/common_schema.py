@@ -187,3 +187,12 @@ class DeveloperRound(BaseModel):
     round: Annotated[int, Field(ge=1)]
     kind: Literal['plan', 'heal', 'security', 'review', 'changes']
     summary: str
+
+
+class ProjectNotesSummary(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    sizeBytes: Annotated[int, Field(ge=0)]
+    preview: str
+    truncated: bool

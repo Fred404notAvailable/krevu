@@ -39,6 +39,7 @@ builder.Services.AddSingleton<ISecretStore>(sp =>
         : new InMemorySecretStore());
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<ProjectNotesService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<TraceService>();
@@ -63,7 +64,8 @@ builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMc
 builder.Services.AddSingleton<Krevu.Api.Mcp.McpHost>();
 builder.Services.AddSingleton<Krevu.Api.Mcp.RunFiles>();
 
-builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false });
 // The key test's one tiny call; its own timeout comes from config/model.json.
 builder.Services.AddHttpClient("model", c => c.Timeout = Timeout.InfiniteTimeSpan);
 builder.Services.AddScoped<ModelKeyTest>();

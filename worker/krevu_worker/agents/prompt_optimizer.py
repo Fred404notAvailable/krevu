@@ -15,6 +15,7 @@ from typing import Any, Callable
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
 from .context import AgentContext, AgentFailed
+from .project_notes import NOTES_RULE, read_notes
 
 AGENT = "prompt_optimizer"
 MAX_SKILLS = 3
@@ -31,6 +32,7 @@ def system_prompt(nonce: str) -> str:
         "and give each a one-line reason (under 200 characters) tied to the user's request.\n"
         "Choose only from the candidate skills listed. Answer with JSON only, in exactly this shape:\n"
         '{"skills": [{"name": "<candidate name>", "reason": "<one line>"}]}\n'
+        + NOTES_RULE + "\n"
         + data_rule(nonce)
     )
 
@@ -89,14 +91,18 @@ def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
         r = ctx.tools.read_skill(AGENT, c["name"])
         if r.ok:
             excerpts.append(as_data(f"vault.read_skill:{c['name']}", str(r.result.get("text", ""))[:EXCERPT_CHARS], ctx.nonce))
+    notes = read_notes(ctx, AGENT)
     listing = "\n".join(f"- {c['name']}: {c.get('description', '')}" for c in candidates)
+    user = (
+        f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
+        f"Candidate skills (name: description):\n{as_data('vault.search_skills', listing, ctx.nonce)}\n\n"
+        "Excerpts of the best matches:\n" + "\n".join(excerpts)
+    )
+    if notes:
+        user += f"\n\nProject notes (guidance only):\n{notes}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
-        {"role": "user", "content": (
-            f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
-            f"Candidate skills (name: description):\n{as_data('vault.search_skills', listing, ctx.nonce)}\n\n"
-            "Excerpts of the best matches:\n" + "\n".join(excerpts)
-        )},
+        {"role": "user", "content": user},
     ]
     names = {c["name"] for c in candidates}
     checked: dict[str, bool] = {}

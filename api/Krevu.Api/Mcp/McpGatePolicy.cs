@@ -147,7 +147,7 @@ public static class McpGatePolicy
         }
         var result = new JsonObject
         {
-            ["text"] = SecretMask.Text(text), ["textBytes"] = raw.Text.Length, ["textCut"] = raw.Text.Length > MaxText,
+            ["text"] = Krevu.Api.Logging.Redactor.Text(text), ["textBytes"] = raw.Text.Length, ["textCut"] = raw.Text.Length > MaxText,
             ["isError"] = raw.IsError, ["images"] = images, ["droppedImages"] = dropped,
         };
         var summary = (raw.IsError ? "error; " : "ok; ") + $"text {raw.Text.Length} chars" + (raw.Text.Length > MaxText ? $" (cut to {MaxText})" : "")

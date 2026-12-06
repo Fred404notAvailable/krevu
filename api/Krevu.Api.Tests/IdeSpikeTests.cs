@@ -176,6 +176,15 @@ public sealed class IdeSpikeTests(ITestOutputHelper output) : IDisposable
         var afterHashes = HashDirectory(folder);
         Assert.Equal(beforeHashes, afterHashes);
 
+        // 7b. Pinned language & Krevu extensions are baked into read-only /opt/krevu-extensions; runtime installs fail.
+        var extList = await docker.RunAsync(["exec", "-u", "1000:1000", containerName, "code-server", "--extensions-dir", "/opt/krevu-extensions", "--list-extensions"], timeout: TimeSpan.FromSeconds(15));
+        Assert.True(extList.Ok, extList.Stderr);
+        Assert.Contains("detachhead.basedpyright", extList.Text);
+        Assert.Contains("nromanov.dotrush", extList.Text);
+        Assert.Contains("krevu.krevu-assist", extList.Text);
+        var extInstallFail = await docker.RunAsync(["exec", "-u", "1000:1000", containerName, "code-server", "--extensions-dir", "/opt/krevu-extensions", "--install-extension", "ms-python.python"], timeout: TimeSpan.FromSeconds(15));
+        Assert.False(extInstallFail.Ok);
+
         // 8. Stop run -> IDE container and sandbox container die with the run, and session token is revoked (401).
         Assert.True((await c.PostAsync($"/api/runs/{runId}/stop", null)).IsSuccessStatusCode);
         var ps = await docker.RunAsync(["ps", "-a", "--filter", $"label=krevu.run={runId}", "--format", "{{.Names}}"], timeout: TimeSpan.FromSeconds(15));

@@ -2,6 +2,8 @@
 runner/* text eol=lf
 images/extract/krevu-extract text eol=lf
 images/ide/krevu-ide-bridge text eol=lf
+images/ide/krevu-ide-api-agent text eol=lf
+extensions/**/*.js text eol=lf
 *.sh text eol=lf
 *.py text eol=lf
 Dockerfile text eol=lf

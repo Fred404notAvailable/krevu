@@ -15,3 +15,5 @@ Recorded licences of dependencies and container artifacts added or verified from
 | `typing-extensions` | `4.15.0` | PSF-2.0 | PyPI (`sandbox/images/extract/Dockerfile`) |
 | `XlsxWriter` | `3.3.5` | BSD-2-Clause | PyPI (`sandbox/images/extract/Dockerfile`) |
 | `coder/code-server` | `4.146.0` | MIT | GitHub `coder/code-server` `LICENSE` (`sandbox/images/ide/Dockerfile`) |
+| `nromanov.dotrush` (C# LSP) | `26.11.307` | MIT | Open VSX `nromanov/dotrush` / GitHub `JaneySprings/DotRush` `LICENSE` (`sandbox/images/ide/Dockerfile`) |
+| `detachhead.basedpyright` (Python LSP) | `1.40.2` | MIT | Open VSX `detachhead/basedpyright` / GitHub `DetachHead/basedpyright` (`sandbox/images/ide/Dockerfile`) |

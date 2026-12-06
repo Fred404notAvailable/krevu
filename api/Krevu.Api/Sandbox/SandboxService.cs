@@ -249,7 +249,10 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     [
         Path.Combine("images", "ide", "Dockerfile"),
         Path.Combine("images", "ide", "krevu-ide-bridge"),
+        Path.Combine("images", "ide", "krevu-ide-api-agent"),
         Path.Combine("images", "ide", "krevu-ide-settings.json"),
+        Path.Combine("extensions", "krevu-assist", "package.json"),
+        Path.Combine("extensions", "krevu-assist", "extension.js"),
         Path.Combine("runner", "krevu-run"),
         Path.Combine("runner", "krevu-fs"),
     ];
@@ -276,7 +279,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         if (!(state.Ok && state.Text.Trim() == "true"))
         {
             await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
-            var startCmd = "mkdir -p /home/krevu/.local/share/code-server/User && cp /opt/krevu-ide-default-settings.json /home/krevu/.local/share/code-server/User/settings.json && exec code-server --bind-addr 127.0.0.1:8080 --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --user-data-dir /home/krevu/.local/share/code-server /workspace";
+            var startCmd = "mkdir -p /home/krevu/.local/share/code-server/User && cp /opt/krevu-ide-default-settings.json /home/krevu/.local/share/code-server/User/settings.json && exec code-server --bind-addr 127.0.0.1:8080 --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --extensions-dir /opt/krevu-extensions --user-data-dir /home/krevu/.local/share/code-server /workspace";
             var run = await docker.RunAsync(
             [
                 "run", "-d", "--name", name,

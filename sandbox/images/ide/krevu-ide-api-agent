@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+'use strict';
+
+// Runs inside --network none container via `docker exec -i`: listens on 127.0.0.1:8081
+// and forwards local extension HTTP POSTs as NDJSON frames over stdin/stdout to Krevu.Api.
+const http = require('node:http');
+const readline = require('node:readline');
+
+const pending = new Map();
+let seq = 0;
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+  const cb = pending.get(msg.id);
+  if (!cb) return;
+  pending.delete(msg.id);
+  cb(msg);
+});
+rl.on('close', () => process.exit(0));
+
+const server = http.createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => {
+    chunks.push(c);
+    if (Buffer.concat(chunks).length > 65536) req.destroy();
+  });
+  req.on('end', () => {
+    const id = String(++seq);
+    const body = Buffer.concat(chunks).toString('utf8');
+    const token = req.headers['x-krevu-ide-token'] || '';
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      res.writeHead(504, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message: 'API bridge timed out' }));
+    }, 15000);
+    pending.set(id, (msg) => {
+      clearTimeout(timer);
+      res.writeHead(msg.status || 500, { 'Content-Type': 'application/json' });
+      res.end(typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body || {}));
+    });
+    process.stdout.write(JSON.stringify({ id, method: req.method, path: req.url, token, body }) + '\n');
+  });
+});
+
+server.listen(8081, '127.0.0.1');

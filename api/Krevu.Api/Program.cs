@@ -64,6 +64,8 @@ builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
 builder.Services.AddSingleton<ProjectFilesService>();
 builder.Services.AddSingleton<LicencePolicy>();
+builder.Services.AddSingleton<ApprovalLearningService>();
+builder.Services.AddSingleton<HookService>();
 builder.Services.AddSingleton<SnapshotStore>();
 builder.Services.AddSingleton<PasscodeService>();
 builder.Services.AddSingleton<IdeSyncService>();

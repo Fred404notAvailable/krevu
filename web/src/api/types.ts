@@ -81,7 +81,17 @@ export interface Settings {
   inrRate?: number;
   /** Optional ghost-text completion inside the embedded sandbox IDE (off by default). */
   ideCompletionEnabled?: boolean;
+  /** Optional local approval history hints for Prompt Optimizer (off by default). */
+  learnFromApprovals?: boolean;
   dev: DevSwitches;
+}
+
+export interface HookSpec {
+  id: string;
+  phase: 'pre' | 'post';
+  toolPattern: string;
+  command: string;
+  createdAt: string;
 }
 
 export interface IdeSessionInfo {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches } from '../../api';
+import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches, type HookSpec } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Loading } from '../../components/Loading';
@@ -221,6 +221,21 @@ export function SettingsPage() {
         <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">
           <Toggle id="appr-plan" label="Approve every plan" detail="Always on. The crew writes no code until you approve the plan." checked disabled onChange={() => {}} />
           <Toggle id="appr-write" label="Approve each file write" detail="The crew asks before it creates or changes each file. Switch off once you trust it." checked={s.approvals.gateBeforeWrite} onChange={(v) => api.settings.update({ approvals: { gateBeforeWrite: v } })} />
+          <Toggle
+            id="learn-approvals"
+            label="Learn from my approvals"
+            detail="Optional local hints from your past plan and diff decisions (skill names and counts only, never prompts or file contents). Clearable anytime."
+            checked={!!s.learnFromApprovals}
+            onChange={(v) => api.settings.update({ learnFromApprovals: v })}
+          />
+          {api.settings.clearLearning && (
+            <div className="mb-3">
+              <Button size="sm" onClick={async () => {
+                await api.settings.clearLearning?.();
+                toast({ tone: 'pass', text: 'Cleared learned approval history.' });
+              }}>Clear learned hints</Button>
+            </div>
+          )}
           <ApprovalRulesSection />
         </Section>
 
@@ -233,6 +248,12 @@ export function SettingsPage() {
             onChange={(v) => api.settings.update({ ideCompletionEnabled: v })}
           />
         </Section>
+
+        {api.settings.hooks && (
+          <Section id="hooks" title="Sandbox hooks" intro="Commands you choose here to run before or after matching tools inside the offline container. Hooks can never alter tool decisions or bypass gates.">
+            <HooksSection />
+          </Section>
+        )}
 
         <Section id="cost" title="Cost cap" intro="A run pauses when it reaches this cost, so you can raise the cap or stop.">
           <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
@@ -332,6 +353,69 @@ function PasscodeControl() {
         )}
       </form>
       {msg && <p role="status" className="m-0 mt-2 text-[12px] text-mute">{msg}</p>}
+    </div>
+  );
+}
+
+function HooksSection() {
+  const { settings } = useApi();
+  const [hooks, setHooks] = useState<HookSpec[]>([]);
+  const [phase, setPhase] = useState<'pre' | 'post'>('post');
+  const [toolPattern, setToolPattern] = useState('fs.write');
+  const [command, setCommand] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    void settings.hooks?.().then(setHooks).catch(() => {});
+  }, [settings]);
+
+  return (
+    <div data-testid="hooks-settings">
+      {hooks.length > 0 && (
+        <ul className="mb-3 space-y-2 p-0 list-none">
+          {hooks.map((h) => (
+            <li key={h.id} className="flex items-center justify-between gap-2 rounded-[8px] bg-graphite px-3 py-2 text-xs">
+              <div className="min-w-0 flex-1 font-mono text-bone truncate">
+                <span className="uppercase text-mute">{h.phase}</span> {h.toolPattern} → {h.command}
+              </div>
+              <Button size="sm" onClick={async () => {
+                await settings.removeHook?.(h.id);
+                setHooks((prev) => prev.filter((x) => x.id !== h.id));
+              }}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!settings.addHook) return;
+        setErr(null);
+        try {
+          const created = await settings.addHook({ phase, toolPattern, command });
+          setHooks((prev) => [...prev, created]);
+          setCommand('');
+        } catch (ex) {
+          setErr(ex instanceof Error ? ex.message : String(ex));
+        }
+      }}>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="hook-phase" className="font-mono text-[11px] uppercase text-mute">Phase</label>
+          <select id="hook-phase" value={phase} onChange={(e) => setPhase(e.target.value as 'pre' | 'post')} className="h-9 rounded-[8px] bg-graphite px-2.5 text-sm text-bone">
+            <option value="pre">pre</option>
+            <option value="post">post</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="hook-pattern" className="font-mono text-[11px] uppercase text-mute">Tool</label>
+          <input id="hook-pattern" value={toolPattern} onChange={(e) => setToolPattern(e.target.value)} className="h-9 w-36 rounded-[8px] bg-graphite px-2.5 font-mono text-sm text-bone" />
+        </div>
+        <div className="flex flex-col gap-1 flex-1 min-w-48">
+          <label htmlFor="hook-command" className="font-mono text-[11px] uppercase text-mute">Command</label>
+          <input id="hook-command" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="e.g. pytest -q" className="h-9 rounded-[8px] bg-graphite px-2.5 font-mono text-sm text-bone" />
+        </div>
+        <Button type="submit" disabled={!toolPattern.trim() || !command.trim()}>Add hook</Button>
+      </form>
+      {err && <p role="alert" className="m-0 mt-2 text-[12px] text-fail">{err}</p>}
     </div>
   );
 }

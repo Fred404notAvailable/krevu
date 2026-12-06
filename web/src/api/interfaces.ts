@@ -9,7 +9,7 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DiffLineComment, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
   PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
   Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
 } from './types.ts';
@@ -49,6 +49,10 @@ export interface SettingsApi {
   checkDocker(): Promise<{ running: boolean }>;
   /** Clears chats and runs and loads the example chats. Only the mock has it; the screens hide the button otherwise. */
   resetDemoData?: () => void;
+  clearLearning?: () => Promise<void>;
+  hooks?: () => Promise<HookSpec[]>;
+  addHook?: (hook: { phase: 'pre' | 'post'; toolPattern: string; command: string }) => Promise<HookSpec>;
+  removeHook?: (id: string) => Promise<void>;
   subscribe(cb: () => void): Unsubscribe;
 }
 

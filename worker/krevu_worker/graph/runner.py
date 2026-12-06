@@ -340,7 +340,8 @@ class GraphRun:
 
         def prompt_optimizer(s: RunState) -> dict:
             self.check()
-            skills = optimizer_agent.run(self._ctx(s), s.prompt, mentions=s.mentions, attachments=s.attachments)
+            skills = optimizer_agent.run(self._ctx(s), s.prompt, mentions=s.mentions, attachments=s.attachments,
+                                         approval_hints=s.approval_hints)
             return {"skills": skills, **self._spent()}
 
         def architect(s: RunState) -> dict:
@@ -647,6 +648,19 @@ class GraphRun:
             self._replay(ctx, s)
             skills = architect_agent.skill_texts(ctx, s.skills, agent="review", budget=developer_agent.SKILL_TOKEN_BUDGET)
             result = review_agent.run(ctx, s.plan or {"tasks": []}, s.qa, s.security_findings, skills, s.review_rounds)
+            if s.second_opinion and result.get("verdict") == "approve":
+                # Optional second-opinion review check (only when explicitly requested for this run).
+                try:
+                    second = review_agent.run(ctx, s.plan or {"tasks": []}, s.qa, s.security_findings, skills, s.review_rounds)
+                    result["secondOpinion"] = {
+                        "verdict": second.get("verdict"),
+                        "summary": second.get("summary"),
+                    }
+                    if second.get("verdict") == "changes_requested":
+                        result["verdict"] = "changes_requested"
+                        result["comments"] = [*result.get("comments", []), *second.get("comments", [])]
+                except Exception as exc:
+                    ctx.log(f"Second-opinion check skipped: {exc}", "review", "stderr")
             return {"review": result, **self._spent()}
 
         def after_review(s: RunState) -> str:
@@ -874,7 +888,28 @@ class GraphRun:
             self.emit("gate.resolved", resolved)
             ctx.finished("review", "You approved the changes.")
             ctx.started("devops", "Committing the change")
-            args: dict[str, Any] = {} if s.approved_paths is None else {"paths": s.approved_paths}
+            extra_doc: str | None = None
+            if s.generate_docs:
+                doc_lines = [
+                    "# API & Change Notes",
+                    "",
+                    f"Request: {s.prompt.strip()}",
+                    "",
+                    "## Plan summary",
+                    (s.plan or {}).get("summary") or "(none)",
+                    "",
+                    "## Review",
+                    (s.review or {}).get("summary") or "Approved.",
+                    "",
+                ]
+                doc_ans = self.tools.call("devops", "docs.write", {"path": "API-NOTES.md", "content": "\n".join(doc_lines)})
+                if doc_ans.ok:
+                    extra_doc = "API-NOTES.md"
+                else:
+                    ctx.log(f"API-NOTES.md skipped: {doc_ans.message}", "devops", "stderr")
+            args: dict[str, Any] = {} if s.approved_paths is None else {
+                "paths": [*s.approved_paths, *([extra_doc] if extra_doc and extra_doc not in s.approved_paths else [])]
+            }
             answer = self.tools.call("devops", "sandbox.export", args)
             if not answer.ok:
                 message = f"Your approved changes could not be copied into the project: {answer.message}"

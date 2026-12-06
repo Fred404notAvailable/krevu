@@ -9,7 +9,8 @@ namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
     ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
-    ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null)
+    ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null,
+    ApprovalLearningService? learning = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -92,6 +93,8 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.TestFirst == true) runSettings["testFirst"] = true;
         if (req.SecondOpinion == true) runSettings["secondOpinion"] = true;
         if (req.GenerateDocs == true) runSettings["generateDocs"] = true;
+        if (s.LearnFromApprovals == true && learning is not null && await learning.BuildHintsAsync(ct) is { } hints)
+            runSettings["approvalHints"] = hints;
         var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
@@ -166,7 +169,19 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review")
             cmd["acknowledged"] = new JsonArray([.. ack.Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["reason"] = a.Reason.Trim() })]);
         if (req.Commit is { } commit && gate.Kind == "review") cmd["commit"] = Wire.Enum(commit);
-        if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
+        if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct))
+        {
+            if (learning is not null && (await settings.GetAsync(ct)).LearnFromApprovals == true)
+            {
+                var evs = await db.Events.AsNoTracking().Where(e => e.RunId == runId && e.Type == "skills.selected").Select(e => e.Json).FirstOrDefaultAsync(ct);
+                var skillNames = new List<string>();
+                if (evs is not null && JsonNode.Parse(evs)?["payload"]?["skills"] is JsonArray arr)
+                    foreach (var item in arr)
+                        if (item?["name"]?.GetValue<string>() is { } n) skillNames.Add(n);
+                await learning.RecordAsync(gate.Kind, Wire.Enum(req.Decision), skillNames, ct);
+            }
+            return Results.NoContent();
+        }
 
         gate.Decision = null;
         gate.Comment = null;

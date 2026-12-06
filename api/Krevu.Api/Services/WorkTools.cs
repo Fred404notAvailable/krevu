@@ -39,7 +39,7 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null,
     IdeSyncService? ideSync = null, EventHub? hub = null, IWorkerCommands? worker = null)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image", "files.text" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image", "files.text", "db.migrate", "docs.write" };
 
     /// <summary>Where the dev server's process and log are kept in the sandbox (Phase 7's visual check).</summary>
     private const string ServePid = "/tmp/krevu-serve.pid";
@@ -166,6 +166,19 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 return work.ReviewApproved
                     ? (ToolDecision.Allowed, "You approved the changes at Gate 2: the approved files go into the project.")
                     : (ToolDecision.Denied, "nothing goes into the project before you approve the changes at Gate 2");
+            case "db.migrate":
+            {
+                var dbPath = Str("database");
+                if (string.IsNullOrWhiteSpace(dbPath) || !(dbPath.EndsWith(".db", StringComparison.OrdinalIgnoreCase) || dbPath.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase) || dbPath.EndsWith(".sqlite3", StringComparison.OrdinalIgnoreCase)))
+                    return (ToolDecision.Denied, "db.migrate needs a relative .db, .sqlite, or .sqlite3 file path inside the sandbox.");
+                if (SandboxPath.Normalize(dbPath) is not ({ Length: > 0 }, null))
+                    return (ToolDecision.Denied, $"{dbPath}: must stay relative inside /workspace.");
+                return (ToolDecision.Allowed, "Local SQLite migration inside the offline sandbox only.");
+            }
+            case "docs.write":
+                return Str("path") is "README.md" or "API-NOTES.md"
+                    ? (ToolDecision.Allowed, "Documentation generation in sandbox.")
+                    : (ToolDecision.Denied, "docs.write only targets README.md or API-NOTES.md.");
         }
         return (ToolDecision.Denied, $"{tool} is not a Krevu tool.");
     }
@@ -411,6 +424,48 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                     var json = report.ToJson();
                     json["command"] = cmd;
                     return ToolOutcome.Ok(json);
+                }
+                case "db.migrate":
+                {
+                    var (dbRel, _) = SandboxPath.Normalize(Str("database"));
+                    var migrationId = Str("id") ?? "001_init";
+                    var sql = Str("sql") ?? "";
+                    if (string.IsNullOrWhiteSpace(sql) || sql.Length > 64 * 1024)
+                        return ToolOutcome.Error("invalid_arguments", "db.migrate needs sql (1..64 KiB).");
+                    if (!Regex.IsMatch(migrationId, @"^[A-Za-z0-9_.\-]{1,64}$"))
+                        return ToolOutcome.Error("invalid_arguments", "migration id must be 1..64 safe characters.");
+                    var b64Sql = Convert.ToBase64String(Encoding.UTF8.GetBytes(sql));
+                    var py = "import base64,json,sqlite3,sys; " +
+                             "db,mid,b64=sys.argv[1],sys.argv[2],sys.argv[3]; " +
+                             "con=sqlite3.connect(db); " +
+                             "con.execute('CREATE TABLE IF NOT EXISTS _krevu_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)'); " +
+                             "cur=con.execute('SELECT 1 FROM _krevu_migrations WHERE id=?',(mid,)).fetchone(); " +
+                             "applied=False\n" +
+                             "if not cur:\n" +
+                             " con.executescript(base64.b64decode(b64).decode('utf-8'))\n" +
+                             " con.execute(\"INSERT INTO _krevu_migrations(id,applied_at) VALUES(?,datetime('now'))\",(mid,))\n" +
+                             " con.commit(); applied=True\n" +
+                             "rows=[r[0] for r in con.execute('SELECT id FROM _krevu_migrations ORDER BY rowid').fetchall()]; " +
+                             "print(json.dumps({'database':db,'applied':applied,'id':mid,'migrations':rows}))";
+                    var r = await sandbox.ExecAsync(work.RunId, $"python3 -c {Quote(py)} {Quote(dbRel!)} {Quote(migrationId)} {Quote(b64Sql)}", TimeSpan.FromSeconds(30), ct: ct);
+                    if (r.ExitCode != 0) return Exec(r, "db.migrate");
+                    try
+                    {
+                        var obj = JsonNode.Parse(r.Stdout.Trim())!.AsObject();
+                        return ToolOutcome.Ok(obj);
+                    }
+                    catch { return Exec(r, "db.migrate"); }
+                }
+                case "docs.write":
+                {
+                    var target = Str("path");
+                    var content = Str("content") ?? "";
+                    if (target is not ("README.md" or "API-NOTES.md"))
+                        return ToolOutcome.Error("denied", "docs.write only writes README.md or API-NOTES.md.");
+                    var masked = SecretMask.Text(content.Length > MaxWriteBytes ? content[..MaxWriteBytes] : content);
+                    await sandbox.WriteFileAsync(work.RunId, target, Encoding.UTF8.GetBytes(masked), ct);
+                    await MarkAgentEditAsync(work.RunId, target, ct);
+                    return ToolOutcome.Ok(new JsonObject { ["path"] = target, ["bytes"] = Encoding.UTF8.GetByteCount(masked) });
                 }
             }
             return ToolOutcome.Error("denied", $"{tool} is not a Krevu tool.");

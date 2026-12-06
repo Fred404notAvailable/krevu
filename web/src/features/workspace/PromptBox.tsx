@@ -48,6 +48,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   const [staged, setStaged] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [testFirst, setTestFirst] = useState(false);
+  const [secondOpinion, setSecondOpinion] = useState(false);
   const [generateDocs, setGenerateDocs] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -148,11 +149,12 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
       if (bad) { setError(bad); return; }
     }
     const extras: StartPromptExtras | undefined =
-      mentions.length || staged.length || testFirst || generateDocs
+      mentions.length || staged.length || testFirst || secondOpinion || generateDocs
         ? {
             ...(mentions.length ? { mentions } : {}),
             ...(staged.length ? { attachments: staged.map((a) => a.id) } : {}),
             ...(testFirst ? { testFirst: true } : {}),
+            ...(secondOpinion ? { secondOpinion: true } : {}),
             ...(generateDocs ? { generateDocs: true } : {}),
           }
         : undefined;
@@ -166,6 +168,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
         setCandidates([]);
         setStaged([]);
         setTestFirst(false);
+        setSecondOpinion(false);
         setGenerateDocs(false);
       }
     } catch (e) {
@@ -344,6 +347,10 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
             <label className="flex cursor-pointer items-center gap-1 text-bone">
               <input type="checkbox" checked={testFirst} onChange={(e) => setTestFirst(e.target.checked)} />
               <span>Test-first</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 text-bone">
+              <input type="checkbox" checked={secondOpinion} onChange={(e) => setSecondOpinion(e.target.checked)} />
+              <span>Second opinion</span>
             </label>
             <label className="flex cursor-pointer items-center gap-1 text-bone">
               <input type="checkbox" checked={generateDocs} onChange={(e) => setGenerateDocs(e.target.checked)} />

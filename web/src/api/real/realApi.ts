@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DiffLineComment, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -194,6 +194,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     ...(settings.modelImages !== undefined ? { modelImages: settings.modelImages } : {}),
     ...(settings.inrRate !== undefined ? { inrRate: settings.inrRate } : {}),
     ideCompletionEnabled: settings.ideCompletionEnabled ?? false,
+    learnFromApprovals: settings.learnFromApprovals ?? false,
     dev,
   });
   let settingsView = (): Settings => webSettings();
@@ -212,6 +213,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (p.models) patch.models = p.models;
       if (p.approvals) patch.approvals = { ...settings.approvals, ...p.approvals };
       if (p.ideCompletionEnabled !== undefined) patch.ideCompletionEnabled = p.ideCompletionEnabled;
+      if (p.learnFromApprovals !== undefined) patch.learnFromApprovals = p.learnFromApprovals;
       // Shown at once; the API's answer replaces it.
       settings = {
         ...settings, ...(patch as Partial<C.Settings>),
@@ -236,6 +238,17 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     },
     async checkDocker() {
       return { running: !dev.dockerDown };
+    },
+    clearLearning: async () => {
+      await call('DELETE', '/api/learning');
+    },
+    hooks: async () => {
+      const r = await call<{ hooks: HookSpec[] }>('GET', '/api/settings/hooks');
+      return r.hooks;
+    },
+    addHook: (hook) => call<HookSpec>('POST', '/api/settings/hooks', hook),
+    removeHook: async (id) => {
+      await call('DELETE', `/api/settings/hooks/${id}`);
     },
     // No resetDemoData: the screens hide "Reset demo data" with the real API.
     subscribe: (cb) => settingsChanged.on(cb),

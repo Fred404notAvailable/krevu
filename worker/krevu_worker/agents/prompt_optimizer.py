@@ -75,7 +75,8 @@ def validate(text: str, allowed: Callable[[str], bool], minimum: int) -> tuple[l
 
 
 def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None,
-        attachments: list[dict] | None = None) -> list[dict[str, str]]:
+        attachments: list[dict] | None = None,
+        approval_hints: str | None = None) -> list[dict[str, str]]:
     ctx.started(AGENT, "Reading your prompt")
     ctx.check()
     found = ctx.tools.search_skills(AGENT, prompt)
@@ -109,6 +110,8 @@ def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None,
         user += f"\n\nMentioned project paths:\n{mention_text}"
     if att_text:
         user += f"\n\nAttached files:\n{att_text}"
+    if approval_hints:
+        user += f"\n\nLocal approval history (hints only):\n{as_data('approval.history', approval_hints, ctx.nonce)}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
         {"role": "user", "content": with_images(user, att_images)},

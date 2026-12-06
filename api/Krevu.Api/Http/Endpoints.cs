@@ -389,6 +389,25 @@ public static class Endpoints
             var body = await Wire.ReadAsync<SettingsPatch>(req);
             return body.Problem ?? Wire.Json(s.View(await s.PatchAsync(body.Value!, ct)));
         });
+        app.MapGet("/api/learning", async (ApprovalLearningService learning, CancellationToken ct) =>
+            Results.Json(new { outcomes = await learning.ListAsync(ct) }));
+        app.MapDelete("/api/learning", async (ApprovalLearningService learning, CancellationToken ct) =>
+        {
+            await learning.ClearAsync(ct);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/settings/hooks", async (HookService hooks, CancellationToken ct) =>
+            Results.Json(new { hooks = await hooks.ListAsync(ct) }));
+        app.MapPost("/api/settings/hooks", async (HttpRequest req, HookService hooks, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var (created, problem) = await hooks.CreateAsync(body?["phase"]?.GetValue<string>(), body?["toolPattern"]?.GetValue<string>(), body?["command"]?.GetValue<string>(), ct);
+            return created is not null ? Results.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid hook.");
+        });
+        app.MapDelete("/api/settings/hooks/{id}", async (string id, HookService hooks, CancellationToken ct) =>
+            await hooks.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"hook {id}"));
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

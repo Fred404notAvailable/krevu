@@ -26,6 +26,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
         Approvals = new Approvals { GateBeforeWrite = false },
         ModelKeys = [],
         IdeCompletionEnabled = false,
+        LearnFromApprovals = false,
     };
 
     public static string SecretName(string keyId) => $"Krevu/model-key/{keyId}";
@@ -34,7 +35,14 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     {
         var row = await db.Settings.FindAsync([RowKey], ct);
         var s = row is null ? Defaults : KrevuJson.Read<Settings>(row.Json);
-        return s with { IdeCompletionEnabled = s.IdeCompletionEnabled ?? false, ModelGateway = null, ModelImages = null, InrRate = null };
+        return s with
+        {
+            IdeCompletionEnabled = s.IdeCompletionEnabled ?? false,
+            LearnFromApprovals = s.LearnFromApprovals ?? false,
+            ModelGateway = null,
+            ModelImages = null,
+            InrRate = null,
+        };
     }
 
     /// <summary>
@@ -77,6 +85,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
             Approvals = p.Approvals ?? s.Approvals,
             GitAuthor = p.GitAuthor ?? s.GitAuthor,
             IdeCompletionEnabled = p.IdeCompletionEnabled ?? s.IdeCompletionEnabled ?? false,
+            LearnFromApprovals = p.LearnFromApprovals ?? s.LearnFromApprovals ?? false,
             Models = m,
         }, ct);
     }

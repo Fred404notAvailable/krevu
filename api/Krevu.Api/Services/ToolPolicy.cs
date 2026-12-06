@@ -26,7 +26,7 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
 public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null,
-    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null)
+    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null, HookService? hooks = null)
 {
     /// <summary>Phase 7: the one MCP tool (docs/mcp-host.md). Its server, tool and arguments are inside it.</summary>
     public const string McpCall = "mcp.call";
@@ -245,6 +245,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         switch (decision)
         {
             case ToolDecision.Allowed:
+                if (hooks is not null) await hooks.RunPhaseAsync(sandbox, req.RunId, "pre", req.Tool, ct);
                 var outcome = mcpCall is not null
                     ? await RunMcpAsync(req.RunId, mcpCall, audit, ct)
                     : run is not null && GitTools.Names.Contains(req.Tool)
@@ -252,6 +253,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
                     : run is not null
                     ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)
                     : await work.ReadAsync(req.Tool, req.Arguments, req.RunId, ct) ?? Run(req.Tool, req.Arguments, workspace);
+                if (hooks is not null) await hooks.RunPhaseAsync(sandbox, req.RunId, "post", req.Tool, ct);
                 // Content the worker gets back never carries a secret's value (SecretMask).
                 if (outcome.Result is { } r0) SecretMask.Json(r0);
                 answer = outcome.Result is { } result

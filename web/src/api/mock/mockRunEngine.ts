@@ -100,6 +100,9 @@ interface Step {
   run: () => void;
 }
 
+/** A prompt about a web page: the mock's run then has a front end for the visual check to look at. */
+const WEB_PROMPT = /\b(web ?page|website|landing page|front ?end|frontend|home ?page)\b/i;
+
 const ACTIVE: RunPhase[] = ['planning', 'building', 'testing', 'healing'];
 
 export class MockRunEngine {
@@ -496,8 +499,10 @@ export class MockRunEngine {
       this.emit(s, 'log.line', { agent: 'qa', stream: 'stdout', text: `Tests: ${TEST_NAMES.length} passed, ${TEST_NAMES.length} total` });
       this.emit(s, 'tests.passed', { results: results(false) });
       this.emit(s, 'agent.finished', { agent: 'qa', summary: attempt ? `All tests pass after ${attempt} heal attempt${attempt > 1 ? 's' : ''}.` : 'All tests pass.' });
-      // Phase 7: the visual check runs only for a web front end; the demo is an API, so it says why it skips.
-      this.emit(s, 'visual.finished', { round: 0, skipped: 'The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.', shots: [], failures: [], open: [] });
+      // Phase 7: the visual check runs only for a web front end. The demo is an API, so it says why it skips;
+      // a prompt about a web page gets the check the real crew runs, with stand-in screenshots.
+      if (WEB_PROMPT.test(s.prompt)) this.visualCheck(s);
+      else this.emit(s, 'visual.finished', { round: 0, skipped: 'The project has no web front end: .krevu/sandbox.json names no serve command and the plan has no frontend task.', shots: [], failures: [], open: [] });
       this.emit(s, 'agent.started', { agent: 'security', step: 'Checking the change' });
       this.emit(s, 'agent.progress', { agent: 'security', message: `Checked ${Object.keys(s.files).length} changed files for secrets, injection and auth gaps`, tool: 'security.scan' });
       this.emit(s, 'security.findings', { findings: [], round: 0, scanned: Object.keys(s.files).length });
@@ -653,6 +658,36 @@ export class MockRunEngine {
 
   private now() {
     return this.virtualNow ?? this.d.now();
+  }
+
+  /** The mock's visual check: the MCP calls the QA agent makes through the tool gate, and three screenshots that pass. */
+  private visualCheck(s: EngineState) {
+    const widths = [390, 768, 1280];
+    this.emit(s, 'agent.started', { agent: 'qa', step: 'Looking at the page' });
+    this.emit(s, 'visual.started', { round: 0, widths });
+    const mcp = (tool: string, args: Record<string, unknown> = {}) => {
+      const requestId = uid('req');
+      this.emit(s, 'tool.requested', { requestId, agent: 'qa', tool: 'mcp.call', arguments: { server: 'playwright', tool, arguments: args } });
+      this.emit(s, 'tool.decided', { requestId, decision: 'allowed', reason: 'An approved server, a Krevu tool, the project page.' });
+      this.emit(s, 'tool.result', { requestId, ok: true, summary: `playwright ${tool}` });
+    };
+    mcp('browser_navigate', { url: 'http://localhost:4173/' });
+    for (const width of widths) {
+      mcp('browser_resize', { width, height: 900 });
+      mcp('browser_evaluate', { function: 'page-facts' });
+      mcp('browser_take_screenshot', { type: 'png', fullPage: true });
+    }
+    mcp('browser_console_messages', { level: 'error' });
+    mcp('browser_network_requests', {});
+    mcp('browser_close');
+    this.emit(s, 'visual.finished', {
+      round: 0,
+      shots: widths.map((width) => ({ width, fileId: `f_${'0'.repeat(16)}${width.toString(16).padStart(4, '0')}.png` })),
+      facts: { status: 200, title: titleFromPrompt(s.prompt), consoleErrors: [], failedRequests: [], blank: false, horizontalScroll390: false, missingAlt: ['/img/hero.png'] },
+      failures: [], open: [],
+      observations: ['The heading wraps to three lines at 390 px; a shorter heading may read better on phones.'],
+    });
+    this.emit(s, 'agent.finished', { agent: 'qa', summary: 'The page loads at 390, 768 and 1280 px with no console errors.' });
   }
 
   private emit<T extends RunEvent['type']>(s: EngineState, type: T, payload: Extract<RunEvent, { type: T }>['payload']) {

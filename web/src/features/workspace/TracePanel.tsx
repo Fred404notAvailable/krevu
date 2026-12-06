@@ -34,7 +34,7 @@ export function TracePanel({ view }: { view: RunView | null }) {
   if (!trace) return <p className="m-auto p-6 text-center text-sm text-mute">Reading the trace...</p>;
 
   const total = trace.spans.reduce((n, s) => n + s.durationMs, 0);
-  const costed = trace.agents.filter((a) => a.cost > 0 || a.modelCalls > 0);
+  const costed = trace.agents.filter((a) => a.cost > 0 || a.modelCalls > 0 || !!a.mcpTools?.length);
   const saveAudit = async () => {
     const audit = await runs.audit(trace.runId);
     download(`krevu-audit-${trace.runId}.json`, JSON.stringify(audit, null, 2) + '\n', 'application/json');
@@ -72,6 +72,11 @@ export function TracePanel({ view }: { view: RunView | null }) {
                 <span className="font-mono text-mute" title={a.inputTokens !== undefined ? `${a.inputTokens} in (${a.cachedTokens ?? 0} cached), ${a.outputTokens ?? 0} out` : `${a.tokens} tokens`}>
                   {money(a.cost)} · {a.modelCalls} call{a.modelCalls === 1 ? '' : 's'}
                 </span>
+                {!!a.mcpTools?.length && (
+                  <span className="col-span-3 font-mono text-[11px] text-mute" data-testid="mcp-tools">
+                    MCP: {a.mcpTools.map((m) => `${m.server}/${m.tool}${m.count > 1 ? ` ×${m.count}` : ''}`).join(', ')}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

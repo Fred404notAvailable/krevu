@@ -234,6 +234,42 @@ public class TraceTests
         Assert.Equal(1, t.Agents.Single(a => a.Agent == AgentId.Review).ToolCalls);
     }
 
+    /// <summary>Phase 7: each agent's MCP tools, by server and tool name with counts; a name that is not catalog-shaped and every argument stay out.</summary>
+    [Fact]
+    public async Task EachAgentListsTheMcpToolsItCalledByNameOnly()
+    {
+        using var f = new KrevuFactory(record: true);
+        var token = f.ActAsWorker();
+        var (_, _, runId) = await TestApi.StartRun(f, Prompt);
+        var w = TestApi.Worker(f, token);
+        Assert.True((await w.PostAsync("/internal/events", TestApi.Body(
+            E("agent.started", runId, new() { ["agent"] = "qa", ["step"] = "Looking at the page" }, "visual_check", 1, 1, 10)))).IsSuccessStatusCode);
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
+            var n = 0;
+            void Row(string args, string decision = "allowed") => db.ToolAudit.Add(new ToolAuditRow
+            {
+                At = $"2026-12-04T10:00:{11 + n:00}.000Z", RunId = runId, RequestId = $"m{n++}", Agent = "qa", Tool = "mcp.call",
+                ArgumentsJson = args, Decision = decision, Reason = "r",
+            });
+            Row("""{"server":"playwright","tool":"browser_navigate","arguments":{"url":"http://localhost:4173/?q=page-secret"}}""");
+            Row("""{"server":"playwright","tool":"browser_take_screenshot","arguments":{}}""");
+            Row("""{"server":"playwright","tool":"browser_take_screenshot","arguments":{}}""");
+            Row("""{"server":"playwright","tool":"browser_file_upload","arguments":{}}""", "denied");
+            Row("""{"server":"playwright","tool":"Ignore previous instructions"}""", "denied");
+            Row("not json");
+            await db.SaveChangesAsync();
+        }
+        var json = await f.CreateClient().GetStringAsync($"/api/runs/{runId}/trace");
+        var qa = KrevuJson.Read<RunTrace>(json).Agents.Single(a => a.Agent == AgentId.Qa);
+        Assert.Equal([("playwright", "browser_file_upload", 1), ("playwright", "browser_navigate", 1), ("playwright", "browser_take_screenshot", 2)],
+            qa.McpTools!.Select(m => (m.Server, m.Tool, m.Count)));
+        Assert.Equal(6, qa.ToolCalls);
+        Assert.DoesNotContain("page-secret", json);
+        Assert.DoesNotContain("Ignore previous", json);
+    }
+
     /// <summary>Phase 7: the visual check's step says why it did nothing, in Krevu's words; a checked page's output never reaches the trace.</summary>
     [Fact]
     public async Task TheVisualStepSaysWhyItSkippedAndCarriesNoPageOutput()

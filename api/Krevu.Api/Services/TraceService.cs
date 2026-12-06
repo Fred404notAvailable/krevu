@@ -50,6 +50,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
 
     private sealed class AgentAcc
     {
+        /// <summary>Phase 7: MCP tools called, by server and tool name.</summary>
+        public readonly SortedDictionary<(string Server, string Tool), int> Mcp = new();
         public int Calls, Tokens, ToolCalls, In, Cached, Out;
         public double Cost, Ms;
         public DateTimeOffset? Start, End;
@@ -219,6 +221,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     {
                         var acc = Acc(a);
                         acc.ToolCalls++;
+                        if (tool == ToolPolicy.McpCall && McpName(e.Payload["arguments"] as JsonObject) is { } m)
+                            acc.Mcp[m] = acc.Mcp.GetValueOrDefault(m) + 1;
                         if (Sub(e.Payload["subagent"]) is { } sub)
                             (acc.Subs.TryGetValue(sub, out var s) ? s : acc.Subs[sub] = new SubAcc()).ToolCalls++;
                     }
@@ -268,6 +272,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
             {
                 var acc = Acc(agent);
                 acc.ToolCalls++;
+                if (row.Tool == ToolPolicy.McpCall && McpName(Parse(row.ArgumentsJson)) is { } m)
+                    acc.Mcp[m] = acc.Mcp.GetValueOrDefault(m) + 1;
                 if (row.Subagent is { } name && TryEnum<DeveloperSubagent>(name, out var subagent))
                     (acc.Subs.TryGetValue(subagent, out var sa) ? sa : acc.Subs[subagent] = new SubAcc()).ToolCalls++;
             }
@@ -297,6 +303,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 Agent = a, StartedAt = x.Start is { } s ? Stamp(s) : null, EndedAt = x.End is { } e ? Stamp(e) : null, DurationMs = x.Ms,
                 ModelCalls = x.Calls, Tokens = x.Tokens, Cost = Math.Round(x.Cost, 6), ToolCalls = x.ToolCalls,
                 InputTokens = split ? x.In : null, CachedTokens = split ? x.Cached : null, OutputTokens = split ? x.Out : null,
+                McpTools = x.Mcp.Count == 0 ? null : [.. x.Mcp.Select(m => new TraceMcpTool { Server = m.Key.Server, Tool = m.Key.Tool, Count = m.Value })],
                 Subagents = [.. Enum.GetValues<DeveloperSubagent>().Where(x.Subs.ContainsKey).Select(sub =>
                 {
                     var v = x.Subs[sub];
@@ -329,6 +336,19 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
     private static string Stamp(DateTimeOffset t) => t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
 
     // ---------------------------------------------------------------- the audit export
+
+    private static readonly System.Text.RegularExpressions.Regex McpNamePattern = new("^[a-z0-9_-]{1,64}$");
+
+    /// <summary>An mcp.call's server and tool, when both are plain catalog-shaped names; anything else is not shown.</summary>
+    private static (string, string)? McpName(JsonObject? args) =>
+        args?["server"] is JsonValue sv && sv.TryGetValue<string>(out var server) && McpNamePattern.IsMatch(server)
+        && args["tool"] is JsonValue tv && tv.TryGetValue<string>(out var tool) && McpNamePattern.IsMatch(tool)
+            ? (server, tool) : null;
+
+    private static JsonObject? Parse(string json)
+    {
+        try { return JsonNode.Parse(json) as JsonObject; } catch (System.Text.Json.JsonException) { return null; }
+    }
 
     /// <summary>Arguments whose short string values are kept (names, never content); everything else becomes its size.</summary>
     private static readonly HashSet<string> KeepArgs = new(StringComparer.Ordinal)

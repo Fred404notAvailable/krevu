@@ -140,3 +140,19 @@ calls nothing directly: every step is a tool request to the API's gate, as the Q
   restart (`serve.start` replaces a server left running); the dev server lives in the sandbox and the
   browser in its sidecar, so both go when the run ends, is stopped, reaches its cost cap, or the API
   restarts.
+
+## In the web app (Phase 7, Step 4)
+
+- **Gate 2's Visual check** (in the gate card, under the review): the three screenshots (390, 768,
+  1280 px), each opening larger on click; the automatic facts, each marked pass or fail (missing alt
+  text is marked info); the failures still open after the visual rounds; and the model's
+  observations, labelled **Advisory**. A skipped check says why, in Krevu's words.
+- **Screenshots** come from `GET /api/runs/{id}/files/{fileId}`. It serves a file only by its Krevu
+  ID (`f_` and 20 hex digits), only from that run's own folder, and only to a request with the header
+  `X-Krevu-Client: web` (the web app fetches the bytes and shows an object URL; a bare `<img src>` from
+  any page is refused, and CORS lets no other origin send the header). Any other ID, another run's
+  file, a path or traversal answers 404.
+- **The MCP tools each agent used** are in the Trace tab, under the agent's cost row.
+- **The mock** runs the same check for a prompt about a web page (a landing page, a website, a front
+  end): the QA agent's `mcp.call` events and three stand-in screenshots, drawn in the browser. The
+  API demo prompt still says why it skips.

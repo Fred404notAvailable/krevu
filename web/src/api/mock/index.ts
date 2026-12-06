@@ -88,6 +88,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     raiseCap: (id, by) => eng.raiseCap(id, by),
     // The mock's trace is built from its events by the same rules as the API's (features/runs/trace.ts).
     trace: async (id) => buildTrace(id, eng.summary(id)?.phase ?? 'planning', eng.events(id)),
+    // The mock has no browser: a drawn stand-in at the shot's width, so the panel looks as it will.
+    file: async (_id, fileId) => mockShot(fileId),
     audit: async (id) => ({
       runId: id, exportedAt: new Date(now()).toISOString(),
       entries: eng.events(id).filter((e) => e.type === 'tool.requested').map((e) => {
@@ -110,4 +112,16 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     runs,
     engine: eng,
   };
+}
+
+/** A stand-in screenshot for the mock: an SVG data URL, labelled with its width (the file ID's last four hex digits). */
+export function mockShot(fileId: string): string {
+  const w = parseInt(/([0-9a-f]{4})\.png$/.exec(fileId)?.[1] ?? '', 16) || 1280;
+  const h = Math.round(w * 0.62);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="#14161a"/>`
+    + `<rect x="${w * 0.06}" y="${h * 0.08}" width="${w * 0.88}" height="${h * 0.1}" rx="8" fill="#23262d"/>`
+    + `<rect x="${w * 0.06}" y="${h * 0.26}" width="${w * 0.55}" height="${h * 0.06}" rx="6" fill="#2d313a"/>`
+    + `<rect x="${w * 0.06}" y="${h * 0.38}" width="${w * 0.88}" height="${h * 0.42}" rx="10" fill="#1c1f25"/>`
+    + `<text x="50%" y="${h * 0.92}" fill="#8a8f98" font-family="monospace" font-size="${Math.max(14, w / 40)}" text-anchor="middle">${w} px (mock)</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

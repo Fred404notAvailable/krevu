@@ -1,0 +1,5 @@
+{
+  "server": "playwright",
+  "tool": "browser_take_screenshot",
+  "count": 3
+}

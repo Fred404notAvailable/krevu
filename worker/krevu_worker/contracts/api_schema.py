@@ -172,6 +172,15 @@ class TraceTotals(BaseModel):
     denied: Annotated[int, Field(description='Tool calls the tool gate refused.', ge=0)]
 
 
+class TraceMcpTool(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    server: Annotated[str, Field(pattern='^[a-z0-9_-]{1,64}$')]
+    tool: Annotated[str, Field(pattern='^[a-z0-9_-]{1,64}$')]
+    count: Annotated[int, Field(ge=1)]
+
+
 class TraceTool(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -351,6 +360,12 @@ class TraceAgent(BaseModel):
     outputTokens: Annotated[int | None, Field(ge=0)] = None
     cost: Annotated[float, Field(ge=0.0)]
     toolCalls: Annotated[int, Field(ge=0)]
+    mcpTools: Annotated[
+        list[TraceMcpTool] | None,
+        Field(
+            description="Phase 7: the MCP tools the agent called through the tool gate, by server and tool name (Krevu's catalog names only), with counts. Never arguments or results."
+        ),
+    ] = None
     subagents: list[TraceSubagent]
 
 

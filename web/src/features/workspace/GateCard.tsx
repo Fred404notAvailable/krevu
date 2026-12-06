@@ -1,3 +1,4 @@
+import { VisualCheck } from './VisualCheck';
 import { useState } from 'react';
 import { useApi } from '../../api';
 import { Button, Kbd } from '../../components/Button';
@@ -147,6 +148,7 @@ export function GateCard({ view }: { view: RunView }) {
           <ReviewVerdict view={view} onCite={(f) => ws.openFile(f, 'diff')} />
         </div>
       )}
+      {gate.kind === 'review' && <VisualCheck view={view} />}
       {gate.kind === 'review' && view.review && diff && (
         <div className="mt-2 rounded-[10px] bg-ink px-3 py-2" data-testid="review-diff">
           <p className="m-0 text-[13px] text-bone">{view.review.summary}</p>

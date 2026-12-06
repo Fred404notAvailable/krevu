@@ -50,6 +50,13 @@ export function chatStatus(run: RunSummary | undefined): ChatStatus {
   }
 }
 
+/** One of a run's files as an object URL, fetched with the header the endpoint requires (a bare <img src> is refused). */
+export async function fetchRunFile(doFetch: typeof fetch, base: string, runId: string, fileId: string): Promise<string> {
+  const res = await doFetch(`${base}/api/runs/${encodeURIComponent(runId)}/files/${encodeURIComponent(fileId)}`, { headers: { 'X-Krevu-Client': 'web' } });
+  if (!res.ok) throw new ApiRequestError(res.status, null);
+  return URL.createObjectURL(await res.blob());
+}
+
 export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { close(): void }> {
   const base = opts.base ?? '';
   const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -396,6 +403,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     },
     trace: (id) => call('GET', `/api/runs/${id}/trace`),
     audit: (id) => call('GET', `/api/runs/${id}/audit`),
+    // The endpoint serves only this run's files, and only with this header (a bare <img src> is refused).
+    file: (id, fileId) => fetchRunFile(doFetch, base, id, fileId),
     requestChanges(id, gateId, comment) {
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'edit', comment }));
     },

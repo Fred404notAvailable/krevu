@@ -21,7 +21,9 @@ The contract is `RunTrace` in `contracts/schema/api.schema.json`:
   input (the cached ones included), cached and output. The cost is the sum of the
   cost records, which is the run's cost.
 - **Per agent:** start, end, time spent (its steps added up), model calls, tokens, cost, tool calls,
-  and the Developer's sub-agents (start, end, tool calls, tasks).
+  the Developer's sub-agents (start, end, tool calls, tasks), and (Phase 7) the MCP tools it called
+  through the tool gate, as `mcpTools: [{server, tool, count}]`. Only names shaped like Krevu's
+  catalog names (`^[a-z0-9_-]{1,64}$`) are listed; arguments and results never are.
 - **Per step** (one row per graph step, in order): node, step, the latest attempt and how many
   attempts there were, the agents, start, end, duration, model calls, tokens, cost, heal attempts,
   and the tool calls by tool and decision. After a restart a step that ran twice is still one row:
@@ -77,5 +79,5 @@ Prints the totals, the counters, a table per agent and a table per step, and wri
 ## In the web app
 
 A finished run has a **Trace** tab beside Diff, Plan, Security and Review: a timeline of the steps
-(one bar per step, its length the step's time) and the cost by agent. The **Download audit** button
-saves the audit export.
+(one bar per step, its length the step's time) and the cost by agent, with each agent's MCP tools
+under its row. The **Download audit** button saves the audit export.

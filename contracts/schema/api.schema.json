@@ -558,6 +558,16 @@
         }
       }
     },
+    "TraceMcpTool": {
+      "type": "object",
+      "required": ["server", "tool", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "server": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+        "tool": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
     "TraceAgent": {
       "type": "object",
       "required": [
@@ -612,6 +622,11 @@
         "toolCalls": {
           "type": "integer",
           "minimum": 0
+        },
+        "mcpTools": {
+          "type": "array",
+          "description": "Phase 7: the MCP tools the agent called through the tool gate, by server and tool name (Krevu's catalog names only), with counts. Never arguments or results.",
+          "items": { "$ref": "#/$defs/TraceMcpTool" }
         },
         "subagents": {
           "type": "array",

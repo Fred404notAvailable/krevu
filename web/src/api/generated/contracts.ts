@@ -1439,7 +1439,16 @@ export interface TraceAgent {
   outputTokens?: number;
   cost: number;
   toolCalls: number;
+  /**
+   * Phase 7: the MCP tools the agent called through the tool gate, by server and tool name (Krevu's catalog names only), with counts. Never arguments or results.
+   */
+  mcpTools?: TraceMcpTool[];
   subagents: TraceSubagent[];
+}
+export interface TraceMcpTool {
+  server: string;
+  tool: string;
+  count: number;
 }
 /**
  * A Developer sub-agent. Its model calls are counted with the Developer's: sub-agents of one wave call the model at the same time, and a cost record does not say which one it was.

@@ -13,14 +13,14 @@ export const traceable = (view: RunView | null | undefined) => !!view && (view.s
 
 const AGENTS: AgentId[] = ['prompt_optimizer', 'architect', 'developer', 'security', 'qa', 'review', 'devops'];
 
-interface Acc { calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; tools: number; ms: number; start?: string; end?: string; subs: Map<string, { tools: number; tasks: number; start?: string; end?: string }> }
+interface Acc { calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; tools: number; ms: number; mcp: Map<string, number>; start?: string; end?: string; subs: Map<string, { tools: number; tasks: number; start?: string; end?: string }> }
 
 export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunEvent[]): RunTrace {
   type Span = { node: string; step: number; attempt: number; attempts: Set<number>; agents: AgentId[]; start: number; end: number; calls: number; tokens: number; cost: number; inp: number; cached: number; out: number; heal: number; skipped?: string; tools: Map<string, number> };
   const spans: Span[] = [];
   const byKey = new Map<string, Span>();
   const agents = new Map<AgentId, Acc>();
-  const acc = (a: AgentId) => agents.get(a) ?? agents.set(a, { calls: 0, tokens: 0, cost: 0, inp: 0, cached: 0, out: 0, tools: 0, ms: 0, subs: new Map() }).get(a)!;
+  const acc = (a: AgentId) => agents.get(a) ?? agents.set(a, { calls: 0, tokens: 0, cost: 0, inp: 0, cached: 0, out: 0, tools: 0, ms: 0, mcp: new Map(), subs: new Map() }).get(a)!;
   const requests = new Map<string, { tool: string; span?: Span }>();
   let lastCost = 0;
   let lastTokens = 0;
@@ -102,6 +102,11 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
         requests.set(String(p.requestId), { tool: String(p.tool), span });
         const x = acc(p.agent as AgentId);
         x.tools += 1;
+        const args = p.arguments as { server?: unknown; tool?: unknown } | undefined;
+        if (p.tool === 'mcp.call' && typeof args?.server === 'string' && typeof args.tool === 'string' && MCP_NAME.test(args.server) && MCP_NAME.test(args.tool)) {
+          const k = `${args.server}\u0000${args.tool}`;
+          x.mcp.set(k, (x.mcp.get(k) ?? 0) + 1);
+        }
         if (typeof p.subagent === 'string') (x.subs.get(p.subagent) ?? x.subs.set(p.subagent, { tools: 0, tasks: 0 }).get(p.subagent)!).tools += 1;
         break;
       }
@@ -152,6 +157,10 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
       agent: a, ...(x.start ? { startedAt: x.start } : {}), ...(x.end ? { endedAt: x.end } : {}), durationMs: x.ms,
       modelCalls: x.calls, tokens: x.tokens, cost: round(x.cost), toolCalls: x.tools,
       ...(split ? { inputTokens: x.inp, cachedTokens: x.cached, outputTokens: x.out } : {}),
+      ...(x.mcp.size ? { mcpTools: [...x.mcp.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, count]) => {
+        const [server, tool] = k.split('\u0000');
+        return { server, tool, count };
+      }) } : {}),
       subagents: [...x.subs.entries()].map(([subagent, v]) => ({
         subagent: subagent as TraceAgent['subagents'][number]['subagent'], ...(v.start ? { startedAt: v.start } : {}), ...(v.end ? { endedAt: v.end } : {}),
         durationMs: v.start && v.end ? Math.max(0, Date.parse(v.end) - Date.parse(v.start)) : 0, toolCalls: v.tools, tasks: v.tasks,
@@ -170,5 +179,8 @@ export function buildTrace(runId: string, phase: RunTrace['phase'], events: RunE
     ...(counters ? { counters } : {}), agents: outAgents, spans: outSpans,
   };
 }
+
+/** Krevu's catalog names only; anything else a server might claim is not shown. */
+const MCP_NAME = /^[a-z0-9_-]{1,64}$/;
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;

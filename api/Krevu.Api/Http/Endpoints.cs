@@ -98,6 +98,17 @@ public static class Endpoints
         // Phase 6: where a run's time, calls and money went, and its ToolAudit, redacted (docs/tracing.md).
         app.MapGet("/api/runs/{id}/trace", async (string id, TraceService traces, CancellationToken ct) =>
             await traces.TraceAsync(id, ct) is { } trace ? Wire.Json(trace) : Wire.NotFound($"run {id}"));
+        // Phase 7: a run's files (the visual check's screenshots), by Krevu's own ID, only that run's, and only for the web
+        // app: the X-Krevu-Client header cannot be sent cross-origin without CORS, which allows Krevu's own origins only,
+        // and a bare <img src> from another page carries no header. Anything else is not found.
+        app.MapGet("/api/runs/{id}/files/{fileId}", (string id, string fileId, HttpRequest req, Krevu.Api.Mcp.RunFiles files) =>
+        {
+            if (req.Headers["X-Krevu-Client"] != "web")
+                return Wire.Error(403, ApiErrorError.Forbidden, "Run files are served to the Krevu web app only.");
+            return files.PathOf(id, fileId) is { } full
+                ? Results.File(full, Krevu.Api.Mcp.RunFiles.MimeOf(full), enableRangeProcessing: false)
+                : Wire.NotFound($"file {fileId} of run {id}");
+        });
         app.MapGet("/api/runs/{id}/audit", async (string id, TraceService traces, CancellationToken ct) =>
             await traces.AuditAsync(id, ct) is { } audit ? Wire.Json(audit) : Wire.NotFound($"run {id}"));
         app.MapGet("/api/runs/{id}/events", async (string id, int? afterSeq, KrevuDb db, RunService runs, CancellationToken ct) =>

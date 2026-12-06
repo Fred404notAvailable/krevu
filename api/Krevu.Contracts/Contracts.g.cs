@@ -359,6 +359,19 @@ public sealed record TraceTotals
     public required int Denied { get; init; }
 }
 
+public sealed record TraceMcpTool
+{
+    [JsonPropertyName("server")]
+    [JsonRequired]
+    public required string Server { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("count")]
+    [JsonRequired]
+    public required int Count { get; init; }
+}
+
 public sealed record TraceAgent
 {
     [JsonPropertyName("agent")]
@@ -395,6 +408,10 @@ public sealed record TraceAgent
     [JsonPropertyName("toolCalls")]
     [JsonRequired]
     public required int ToolCalls { get; init; }
+    /// <summary>Phase 7: the MCP tools the agent called through the tool gate, by server and tool name (Krevu's catalog names only), with counts. Never arguments or results.</summary>
+    [JsonPropertyName("mcpTools")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<TraceMcpTool>? McpTools { get; init; }
     [JsonPropertyName("subagents")]
     [JsonRequired]
     public required IReadOnlyList<TraceSubagent> Subagents { get; init; }

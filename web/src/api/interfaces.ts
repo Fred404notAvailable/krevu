@@ -121,6 +121,8 @@ export interface RunsApi {
   trace(runId: string): Promise<RunTrace>;
   /** The run's ToolAudit, redacted: names and sizes, never contents or secrets. */
   audit(runId: string): Promise<AuditExport>;
+  /** One of the run's own files (a visual-check screenshot), by its ID, as an object URL the caller revokes. */
+  file(runId: string, fileId: string): Promise<string>;
 }
 
 export interface Api {

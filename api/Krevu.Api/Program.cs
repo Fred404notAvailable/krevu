@@ -61,6 +61,7 @@ builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpRegistry>(sp => new Krevu.Api.Mcp.McpRegistry(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMcpLauncher>();
 builder.Services.AddSingleton<Krevu.Api.Mcp.McpHost>();
+builder.Services.AddSingleton<Krevu.Api.Mcp.RunFiles>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
 // The key test's one tiny call; its own timeout comes from config/model.json.

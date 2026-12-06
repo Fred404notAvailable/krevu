@@ -25,8 +25,25 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// deps.install and test.run, all in the run's sandbox, never on the project folder or the host.
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
-public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null)
+public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null,
+    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null)
 {
+    /// <summary>Phase 7: the one MCP tool (docs/mcp-host.md). Its server, tool and arguments are inside it.</summary>
+    public const string McpCall = "mcp.call";
+
+    /// <summary>
+    /// mcp.call: only after Gate 1, only with a sandbox (the server runs beside it), then McpGatePolicy: the registry
+    /// gate, Krevu's tool list, the agent's policy and every argument. The port is the project's dev server's.
+    /// </summary>
+    public (ToolDecision Decision, string Reason, Mcp.McpGatePolicy.Checked? Call) DecideMcp(ToolRequest req, RunWork? run)
+    {
+        if (mcp is null || files is null || sandbox is null) return (ToolDecision.Denied, "MCP is not set up in this API.", null);
+        if (run is null) return (ToolDecision.Denied, "The run is not known.", null);
+        if (!run.PlanApproved) return (ToolDecision.Denied, "MCP tools are not used before you approve the plan at Gate 1.", null);
+        if (sandbox.SpecOf(req.RunId) is not { } spec) return (ToolDecision.Denied, "The run has no sandbox, so there is nothing to look at.", null);
+        return Mcp.McpGatePolicy.Decide(mcp, req.Arguments, Wire.Enum(req.Agent), spec.Port ?? Sandbox.SandboxSpec.DefaultPort);
+    }
+
     /// <summary>The tools Phase 3 runs.</summary>
     public static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "fs.list", "fs.read", "vault.search_skills", "vault.read_skill" };
 
@@ -44,7 +61,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
         }
         if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
-        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names).Concat(GitTools.Names))}.");
+        return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names).Concat(GitTools.Names).Append(McpCall))}.");
     }
 
     /// <summary>Decide any request: the read-only rules, then the write and run rules for the run.</summary>
@@ -155,24 +172,54 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         }
     }
 
+    /// <summary>Runs an allowed mcp.call: the host calls the server; the result is capped and its images stored as run files.</summary>
+    private async Task<ToolOutcome> RunMcpAsync(string runId, Mcp.McpGatePolicy.Checked call, ToolAuditRow audit, CancellationToken ct)
+    {
+        var port = sandbox!.SpecOf(runId)?.Port ?? Sandbox.SandboxSpec.DefaultPort;
+        try
+        {
+            var raw = await mcp!.CallAsync(runId, call.Spec.Key, call.Tool.Name, call.Arguments, port, ct);
+            var (result, summary) = await Mcp.McpGatePolicy.StoreAsync(runId, raw, files!, ct);
+            audit.ResultSummary = Redactor.Text(summary);
+            return ToolOutcome.Ok(result);
+        }
+        catch (Mcp.McpHostException e)
+        {
+            audit.ResultSummary = Redactor.Text("failed; " + e.Message);
+            return ToolOutcome.Error(e.Message.Contains("did not answer", StringComparison.Ordinal) ? "timeout" : "failed", e.Message);
+        }
+        catch (Sandbox.SandboxException e)
+        {
+            audit.ResultSummary = Redactor.Text("failed; " + e.Message);
+            return ToolOutcome.Error("failed", e.Message);
+        }
+    }
+
     /// <summary>Decide, run (when allowed), audit, and answer one request.</summary>
     public async Task<ToolResponse> HandleAsync(ToolRequest req, string workspace, KrevuDb db, TimeProvider time, CancellationToken ct)
     {
-        var run = WorkTools.Names.Contains(req.Tool) || GitTools.Names.Contains(req.Tool) ? await RunWork.LoadAsync(db, req.RunId, workspace, ct) : null;
-        var (decision, reason) = Decide(req, workspace, run);
+        var run = WorkTools.Names.Contains(req.Tool) || GitTools.Names.Contains(req.Tool) || req.Tool == McpCall ? await RunWork.LoadAsync(db, req.RunId, workspace, ct) : null;
+        Mcp.McpGatePolicy.Checked? mcpCall = null;
+        ToolDecision decision;
+        string reason;
+        if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
+        else (decision, reason) = Decide(req, workspace, run);
         var now = Clock.Now(time);
-        db.ToolAudit.Add(new ToolAuditRow
+        var audit = new ToolAuditRow
         {
             At = now, RunId = req.RunId, RequestId = req.RequestId, Agent = Wire.Enum(req.Agent), Subagent = req.Subagent is { } s ? Wire.Enum(s) : null,
             Tool = req.Tool, ArgumentsJson = Redactor.Json(req.Arguments.ToJsonString()),
             Decision = decision switch { ToolDecision.Allowed => "allowed", ToolDecision.Denied => "denied", _ => "needs_approval" },
             Reason = Redactor.Text(reason),
-        });
+        };
+        db.ToolAudit.Add(audit);
         ToolResponse answer;
         switch (decision)
         {
             case ToolDecision.Allowed:
-                var outcome = run is not null && GitTools.Names.Contains(req.Tool)
+                var outcome = mcpCall is not null
+                    ? await RunMcpAsync(req.RunId, mcpCall, audit, ct)
+                    : run is not null && GitTools.Names.Contains(req.Tool)
                     ? await RunGitAsync(req.Tool, req.Arguments, run, db, ct)
                     : run is not null
                     ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)

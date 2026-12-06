@@ -336,7 +336,12 @@ public sealed class WorkToolsTests
     public static async Task<Run> Approved(string plan = PlanJson, Dictionary<string, string>? config = null)
     {
         var f = new KrevuFactory(config ?? [], record: true);
-        var token = f.ActAsWorker();
+        return await ApprovedOn(f, f.ActAsWorker(), plan);
+    }
+
+    /// <summary>The same, on a factory the caller made (with its own services).</summary>
+    public static async Task<Run> ApprovedOn(KrevuFactory f, string token, string plan = PlanJson)
+    {
         var c = f.CreateClient();
         var workspace = Path.Combine(f.DataDir, "work", "todo");
         Directory.CreateDirectory(Path.Combine(workspace, "src"));

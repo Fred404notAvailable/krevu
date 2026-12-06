@@ -119,6 +119,8 @@ public sealed class ToolAuditRow
     /// <summary>allowed, denied or needs_approval.</summary>
     public required string Decision { get; set; }
     public required string Reason { get; set; }
+    /// <summary>What an allowed call returned, in one redacted line (Phase 7: mcp.call): sizes, counts and file IDs, never content.</summary>
+    public string? ResultSummary { get; set; }
 }
 
 public sealed class KrevuDb(DbContextOptions<KrevuDb> options) : DbContext(options)

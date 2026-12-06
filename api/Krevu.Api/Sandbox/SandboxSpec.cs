@@ -30,6 +30,29 @@ public static class SandboxPath
 public sealed partial record SandboxSpec(string Stack, string? Check, string? Test, string? Install, string InstallManager, string? InstallProblem,
     bool HasDependencies = true)
 {
+    /// <summary>
+    /// The project's dev server for the visual check (Phase 7): .krevu/sandbox.json "serve" (a command) and "port".
+    /// Null when the project names none; the visual check then uses <see cref="StaticServe"/> for a front end.
+    /// </summary>
+    public string? Serve { get; init; }
+    public int? Port { get; init; }
+
+    /// <summary>The port the visual check uses when the project names none.</summary>
+    public const int DefaultPort = 4173;
+
+    /// <summary>
+    /// A static file server for a front end that names no dev server: plain Node (every image but .NET has it), serving
+    /// public/ if the project has one, else the project, on 127.0.0.1 only. The visual check's default.
+    /// </summary>
+    public static string StaticServe(int port, string root) =>
+        "node -e \"const h=require('http'),f=require('fs'),p=require('path');const r=p.resolve(process.argv[1]);" +
+        "const t={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml'," +
+        "'.png':'image/png','.jpg':'image/jpeg','.json':'application/json'};" +
+        "h.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]);let f2=p.join(r,u);if(!f2.startsWith(r)){s.statusCode=403;return s.end();}" +
+        "if(u.endsWith('/'))f2=p.join(f2,'index.html');f.readFile(f2,(e,b)=>{if(e){s.statusCode=404;return s.end('Not found');}" +
+        "s.setHeader('content-type',t[p.extname(f2)]||'application/octet-stream');s.end(b);});}).listen(Number(process.argv[2]),'127.0.0.1');\" " +
+        $"{root} {port}";
+
     public static readonly string[] Stacks = ["node", "dotnet", "python"];
 
     /// <summary>Reads .krevu/sandbox.json if present, else detects the stack from the project's files.</summary>
@@ -52,7 +75,8 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             "python" => Python(folder),
             _ => Node(folder),
         };
-        return spec with { Check = C("check") ?? spec.Check, Test = C("test") ?? spec.Test };
+        int? port = cfg?["port"] is JsonValue pv && pv.TryGetValue<int>(out var pi) && pi is > 1023 and < 65536 ? pi : null;
+        return spec with { Check = C("check") ?? spec.Check, Test = C("test") ?? spec.Test, Serve = C("serve"), Port = port };
     }
 
     private static string DetectStack(string folder)

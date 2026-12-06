@@ -235,4 +235,38 @@ public sealed partial class GitTools(KrevuOptions options)
             try { File.Delete(index + ".lock"); } catch (IOException) { }
         }
     }
+
+    /// <summary>
+    /// Undo of a committed run after export (Part C): creates a new non-force revert commit on
+    /// branch <c>krevu/&lt;undoRunId&gt;</c> whose parent is the original run's commit and whose tree
+    /// restores the pre-run tree. Never uses <c>reset --hard</c> or force operations.
+    /// </summary>
+    public async Task<GitCommitResult> RevertRunBranchAsync(string folder, string originalRunId, string undoRunId,
+        (string Name, string Email) author, CancellationToken ct)
+    {
+        var originalSha = await ExistingAsync(folder, originalRunId, ct)
+            ?? throw new GitException("not_found", $"Run {originalRunId} has no commit on branch {BranchFor(originalRunId)}.");
+        var undoBranch = BranchFor(undoRunId);
+        if (await ExistingAsync(folder, undoRunId, ct) is { } existingUndo)
+            return new GitCommitResult(existingUndo, undoBranch, false, false, false);
+
+        var (pCode, parentSha, _) = await RunAsync(folder, ["rev-parse", "--verify", "-q", $"{originalSha}^"], ct);
+        string targetTree;
+        if (pCode == 0 && !string.IsNullOrWhiteSpace(parentSha))
+            targetTree = (await Must(folder, ct, "rev-parse", $"{parentSha.Trim()}^{{tree}}")).Trim();
+        else
+            targetTree = (await MustWith(folder, "", null, ct, "mktree")).Trim();
+
+        var authorEnv = new Dictionary<string, string>
+        {
+            ["GIT_AUTHOR_NAME"] = author.Name,
+            ["GIT_AUTHOR_EMAIL"] = author.Email,
+            ["GIT_COMMITTER_NAME"] = author.Name,
+            ["GIT_COMMITTER_EMAIL"] = author.Email,
+        };
+        var msg = $"Revert run {originalRunId}\n\nUndo exported changes from commit {originalSha[..Math.Min(12, originalSha.Length)]}.\n\n{Trailer(undoRunId)}\n";
+        var revertSha = (await MustWith(folder, msg, authorEnv, ct, "commit-tree", targetTree, "-p", originalSha, "-F", "-")).Trim();
+        await Must(folder, ct, "update-ref", "-m", "krevu: undo run revert commit", $"refs/heads/{undoBranch}", revertSha, "");
+        return new GitCommitResult(revertSha, undoBranch, true, false, false);
+    }
 }

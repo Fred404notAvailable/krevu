@@ -182,6 +182,10 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    /// <summary>Optional inline comments on diff lines at Gate 2; sent with edit as one change round.</summary>
+    [JsonPropertyName("lineComments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiffLineComment>? LineComments { get; init; }
 }
 
 /// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
@@ -995,6 +999,23 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("commit")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResumeRunCommit? Commit { get; init; }
+    /// <summary>Optional inline diff comments sent together as one review change round. Treated strictly as data.</summary>
+    [JsonPropertyName("lineComments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiffLineComment>? LineComments { get; init; }
+}
+
+public sealed record DiffLineComment
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("line")]
+    [JsonRequired]
+    public required int Line { get; init; }
+    [JsonPropertyName("body")]
+    [JsonRequired]
+    public required string Body { get; init; }
 }
 
 public sealed record StopRun : WorkerCommand

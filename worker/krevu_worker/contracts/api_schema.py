@@ -547,6 +547,13 @@ class ResolveGateRequest(BaseModel):
             description="At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings."
         ),
     ] = None
+    lineComments: Annotated[
+        list[command_schema.DiffLineComment] | None,
+        Field(
+            description='Optional inline comments on diff lines at Gate 2; sent with edit as one change round.',
+            max_length=25,
+        ),
+    ] = None
 
 
 class RunTrace(BaseModel):

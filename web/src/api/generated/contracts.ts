@@ -337,6 +337,12 @@ export interface ResolveGateRequest {
    */
   commit?: 'create_repository' | 'skip';
   gitAuthor?: GitAuthor;
+  /**
+   * Optional inline comments on diff lines at Gate 2; sent with edit as one change round.
+   *
+   * @maxItems 25
+   */
+  lineComments?: DiffLineComment[];
 }
 export interface Plan {
   /**
@@ -412,6 +418,11 @@ export interface Acknowledgement {
 export interface GitAuthor {
   name: string;
   email: string;
+}
+export interface DiffLineComment {
+  path: string;
+  line: number;
+  body: string;
 }
 /**
  * A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.
@@ -1771,6 +1782,12 @@ export interface ResumeRun {
    * At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.
    */
   commit?: 'create_repository' | 'skip';
+  /**
+   * Optional inline diff comments sent together as one review change round. Treated strictly as data.
+   *
+   * @maxItems 25
+   */
+  lineComments?: DiffLineComment[];
 }
 /**
  * With decision 'edit' at a plan gate: the plan as the person changed it.

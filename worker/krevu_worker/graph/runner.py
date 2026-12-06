@@ -745,14 +745,21 @@ class GraphRun:
                 return {**base, "status": "failed", "reason": message}
             if decision == "edit":
                 comment = (cmd.get("comment") or "").strip()
-                if s.change_rounds >= MAX_CHANGE_ROUNDS or not comment:
+                raw_lines = cmd.get("lineComments") or []
+                line_comments = [
+                    {"path": str(c.get("path", "")).strip(), "line": max(1, int(c.get("line", 1))), "body": str(c.get("body", "")).strip()}
+                    for c in raw_lines
+                    if isinstance(c, dict) and str(c.get("path", "")).strip() and str(c.get("body", "")).strip()
+                ]
+                if s.change_rounds >= MAX_CHANGE_ROUNDS or (not comment and not line_comments):
                     why = (f"You already asked for changes {MAX_CHANGE_ROUNDS} times. Approve the changes or reject them."
-                           if comment else "Say what to change.")
+                           if (comment or line_comments) else "Say what to change.")
                     self.emit("log.line", {"agent": "review", "stream": "stderr", "text": why})
                     return {**base, "status": "reopen", "gate_detail": why}
-                self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "changes_requested", "reason": comment})
-                return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment,
-                        "gate_id": None, "gate_kind": None}
+                summary = comment or f"{len(line_comments)} inline comment{'s' if len(line_comments) != 1 else ''}"
+                self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "changes_requested", "reason": summary})
+                return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment or None,
+                        "line_comments": line_comments, "gate_id": None, "gate_kind": None}
             paths = cmd.get("approvedPaths")
             kept = [str(p) for p in paths] if paths is not None else None
             # Each acknowledgement is {"id", "reason"}; the API checked the reason (3 to 200 characters, one line).
@@ -778,7 +785,7 @@ class GraphRun:
                 return END
             if s.status == "reopen":
                 return "open_review"
-            return "changes" if s.change_comment else "export"
+            return "changes" if (s.change_comment or s.line_comments) else "export"
 
         def changes(s: RunState) -> dict:
             """Changes asked for at Gate 2: a Developer task on the plan's files, then the tests again."""
@@ -794,7 +801,12 @@ class GraphRun:
                     "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["What the person asked for is done", "The tests pass"]}
-            extra = "What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment or "", ctx.nonce)
+            parts: list[str] = []
+            if s.change_comment:
+                parts.append("What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment, ctx.nonce))
+            for lc in s.line_comments:
+                parts.append(as_data(f"diff comment {lc['path']}:{lc['line']}", lc["body"], ctx.nonce))
+            extra = "\n\n".join(parts)
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
             messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
@@ -804,12 +816,12 @@ class GraphRun:
                 note = (f"The Developer could not finish the changes you asked for within {developer_agent.FIX_MAX_TURNS} model calls; "
                         "its edits were undone, so this is the change as the tests last passed. Ask again in other words, approve, or reject.")
                 ctx.finished("developer", note)
-                return {"change_comment": None, "fix_stalled": note, **self._spent()}
+                return {"change_comment": None, "line_comments": [], "fix_stalled": note, **self._spent()}
             files, owners = dict(s.files), dict(s.file_tasks)
             for p, content in result.files.items():
                 files[p] = content
                 owners[p] = task["id"]
-            return {"files": files, "file_tasks": owners, "change_comment": None, **self._spent()}
+            return {"files": files, "file_tasks": owners, "change_comment": None, "line_comments": [], **self._spent()}
 
         def export(s: RunState) -> dict:
             """Gate 2 approved: Export copies the approved files into the project. The commit node then commits them

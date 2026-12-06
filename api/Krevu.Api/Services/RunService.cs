@@ -123,6 +123,21 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         // Each acknowledgement carries a reason: one line, 3 to 200 characters (docs/security-review-devops.md).
         if (AcknowledgementProblems(req.Acknowledged) is { Count: > 0 } ackProblems)
             return Wire.Error(400, ApiErrorError.InvalidBody, string.Join(" ", ackProblems), ackProblems);
+        JsonArray? cleanLineComments = null;
+        if (req.LineComments is { Count: > 0 } lc && gate.Kind == "review")
+        {
+            cleanLineComments = new JsonArray();
+            foreach (var item in lc)
+            {
+                var (pathNorm, pathErr) = Sandbox.SandboxPath.Normalize(item.Path);
+                if (pathErr is not null || string.IsNullOrEmpty(pathNorm))
+                    return Wire.Error(400, ApiErrorError.InvalidBody, $"Invalid diff comment path '{item.Path}': {pathErr ?? "empty"}");
+                var body = SecretMask.Text((item.Body ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim());
+                if (string.IsNullOrEmpty(body)) continue;
+                if (body.Length > 500) body = body[..500];
+                cleanLineComments.Add(new JsonObject { ["path"] = pathNorm, ["line"] = Math.Max(1, item.Line), ["body"] = body });
+            }
+        }
         // Approve at Gate 2 needs each open critical finding in an exported file acknowledged (docs/security-review-devops.md).
         if (gate.Kind == "review" && req.Decision == GateDecision.Approve
             && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged?.Select(a => a.Id).ToList(), ct) is { Count: > 0 } open)
@@ -142,6 +157,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         };
         if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
         if (req.Comment is not null) cmd["comment"] = req.Comment;
+        if (cleanLineComments is { Count: > 0 }) cmd["lineComments"] = cleanLineComments;
         if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
         if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review")
             cmd["acknowledged"] = new JsonArray([.. ack.Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["reason"] = a.Reason.Trim() })]);
@@ -313,6 +329,60 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (run.Phase != "handback") return Wire.Error(409, ApiErrorError.Conflict, "Retry with a hint works after the run hands back.");
         if (string.IsNullOrWhiteSpace(hint)) return Wire.Error(400, ApiErrorError.InvalidBody, "Write a hint first.");
         return await SendAsync("retry_with_hint", runId, new JsonObject { ["hint"] = hint.Trim() }, ct) ? Results.Accepted() : Unreachable();
+    }
+
+    /// <summary>POST /api/runs/{id}/undo: creates a new undo run recording a non-force revert commit on its own branch.</summary>
+    public async Task<IResult> UndoAsync(string runId, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } original) return Wire.NotFound($"run {runId}");
+        if (original.Phase != "done")
+            return Wire.Error(409, ApiErrorError.Conflict, "Only a finished run can be undone.");
+        if (await projects.FindAsync(original.ProjectId, ct) is not { } project)
+            return Wire.NotFound($"project {original.ProjectId}");
+
+        var s = await settings.GetAsync(ct);
+        var author = s.GitAuthor is { } ga ? (ga.Name, ga.Email) : ("Krevu Undo", "krevu@localhost");
+        var undoId = Wire.NewId("run");
+        GitCommitResult reverted;
+        try
+        {
+            reverted = await git.RevertRunBranchAsync(project.Folder, runId, undoId, author, ct);
+        }
+        catch (GitException e)
+        {
+            var code = e.Code == "not_found" || e.Code == "conflict" ? 409 : 400;
+            return Wire.Error(code, code == 409 ? ApiErrorError.Conflict : ApiErrorError.InvalidBody, e.Message);
+        }
+
+        var now = Clock.Now(time);
+        var undoRun = new RunRow
+        {
+            Id = undoId,
+            ChatId = original.ChatId,
+            ProjectId = original.ProjectId,
+            Prompt = $"Undo run {runId}",
+            Phase = "done",
+            StartedAt = now,
+            FinishedAt = now,
+            CostCap = s.CostCap,
+        };
+        db.Runs.Add(undoRun);
+        await db.SaveChangesAsync(ct);
+        await hub.AppendAsync(hub.Make("run.started", undoId, new JsonObject { ["chatId"] = original.ChatId, ["projectId"] = original.ProjectId, ["prompt"] = undoRun.Prompt }), ct);
+        await hub.AppendAsync(hub.Make("run.finished", undoId, new JsonObject
+        {
+            ["outcome"] = "completed",
+            ["detail"] = $"Created revert commit {reverted.Sha[..Math.Min(12, reverted.Sha.Length)]} on branch {reverted.Branch} (non-force revert of {runId}).",
+            ["stats"] = new JsonObject
+            {
+                ["filesChanged"] = 0,
+                ["testsPassing"] = 0,
+                ["testsTotal"] = 0,
+                ["cost"] = 0,
+                ["durationMs"] = 0,
+            },
+        }), ct);
+        return Results.Json(new { ok = true, runId = undoId, branch = reverted.Branch, commitSha = reverted.Sha });
     }
 
     private async Task<bool> SendAsync(string type, string runId, JsonObject? extra, CancellationToken ct)

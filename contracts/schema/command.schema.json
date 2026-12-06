@@ -188,6 +188,39 @@
             "skip"
           ],
           "description": "At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit."
+        },
+        "lineComments": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "#/$defs/DiffLineComment"
+          },
+          "description": "Optional inline diff comments sent together as one review change round. Treated strictly as data."
+        }
+      }
+    },
+    "DiffLineComment": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
         }
       }
     },

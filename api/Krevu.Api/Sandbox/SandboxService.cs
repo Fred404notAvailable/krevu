@@ -548,6 +548,85 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     public async Task<IReadOnlyCollection<string>> FilesAsync(string runId, CancellationToken ct = default) =>
         (await ManifestAsync(Get(runId), Ws, ct)).Keys.ToList();
 
+    /// <summary>Captures a size-capped snapshot of relative project files in /workspace.</summary>
+    public async Task<Dictionary<string, byte[]>> SnapshotWorkspaceAsync(string runId, int maxFileBytes, int maxTotalBytes, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        var manifest = await ManifestAsync(box, Ws, ct);
+        var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var total = 0;
+        foreach (var path in manifest.Keys.Order(StringComparer.Ordinal))
+        {
+            var data = await CatAsync(box, Ws + "/" + path, ct);
+            if (data.Length > maxFileBytes) continue;
+            if (total + data.Length > maxTotalBytes) break;
+            result[path] = data;
+            total += data.Length;
+        }
+        return result;
+    }
+
+    /// <summary>Restores /workspace in the run's sandbox to the exact file set in a saved snapshot.</summary>
+    public async Task RestoreWorkspaceSnapshotAsync(string runId, string projectFolder, IReadOnlyDictionary<string, byte[]> targetFiles, CancellationToken ct = default)
+    {
+        await EnsureAsync(runId, projectFolder, ct);
+        var box = Get(runId);
+        var current = await ManifestAsync(box, Ws, ct);
+        foreach (var path in current.Keys.Where(p => !targetFiles.ContainsKey(p)).OrderBy(p => p, StringComparer.Ordinal))
+            await DeleteFileAsync(runId, path, ct);
+        foreach (var (path, data) in targetFiles.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            await WriteFileAsync(runId, path, data, ct);
+    }
+
+    /// <summary>Starts or attaches to a web preview server inside the run's sandbox on 127.0.0.1:&lt;port&gt; (no host port exposed).</summary>
+    public async Task<(string ContainerName, int Port)> EnsurePreviewServerAsync(string runId, string projectFolder, CancellationToken ct = default)
+    {
+        var spec = await EnsureAsync(runId, projectFolder, ct);
+        var box = Get(runId);
+        var port = spec.Port ?? SandboxSpec.DefaultPort;
+        var hex = port.ToString("X4");
+        var check = await ExecAsync(runId, $"grep -qiE ':{hex} [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null", TimeSpan.FromSeconds(10), ct: ct);
+        if (check.ExitCode != 0)
+        {
+            var root = (await ListAsync(runId, ".", ct)).Any(e => e.Dir && e.Name == "public") ? "public" : ".";
+            var cmd = spec.Serve ?? SandboxSpec.StaticServe(port, root);
+            var safeCmd = "'" + cmd.Replace("'", "'\\''") + "'";
+            var start = await ExecAsync(runId,
+                $"setsid sh -c {safeCmd} >/tmp/krevu-preview.log 2>&1 </dev/null & echo $! >/tmp/krevu-preview.pid",
+                TimeSpan.FromSeconds(20), ct: ct);
+            if (start.ExitCode != 0)
+                throw new SandboxException("failed", "The preview server could not start: " + Short(start.Stderr));
+            var wait = await ExecAsync(runId,
+                $"i=0; while [ $i -lt 30 ]; do grep -qiE ':{hex} [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null && exit 0; i=$((i+1)); sleep 0.25; done; exit 1",
+                TimeSpan.FromSeconds(20), ct: ct);
+            if (wait.ExitCode != 0)
+                throw new SandboxException("failed", "The preview server inside the sandbox did not listen on 127.0.0.1:" + port);
+        }
+        return (box.Container, port);
+    }
+
+    /// <summary>Stdio TCP bridge into the main run sandbox container loopback port (no host port exposed).</summary>
+    public static System.Diagnostics.Process StartPreviewBridge(string containerName, int port)
+    {
+        var script =
+            $"if command -v node >/dev/null 2>&1; then " +
+            $"exec node -e \"const net=require('net');const s=net.connect({port},'127.0.0.1',()=>{{process.stdin.pipe(s);s.pipe(process.stdout);}});s.on('end',()=>process.stdin.pause());s.on('error',()=>process.exit(1));\"; " +
+            $"else exec python3 -c \"import socket,sys,threading;s=socket.create_connection(('127.0.0.1',{port}));" +
+            $"threading.Thread(target=lambda:([s.sendall(d) for d in iter(lambda:sys.stdin.buffer.read1(8192),b'')],s.shutdown(socket.SHUT_WR)),daemon=True).start();" +
+            $"[sys.stdout.buffer.write(d) or sys.stdout.buffer.flush() for d in iter(lambda:s.recv(8192),b'')]\"; fi";
+        var psi = new System.Diagnostics.ProcessStartInfo("docker")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[] { "exec", "-i", "-u", User, containerName, "sh", "-c", script })
+            psi.ArgumentList.Add(a);
+        return System.Diagnostics.Process.Start(psi) ?? throw new SandboxException("failed", "Could not start preview bridge process.");
+    }
+
     /// <summary>The hash of each file under root (the diff, and Export's conflict check).</summary>
     private async Task<Dictionary<string, string>> ManifestAsync(Box box, string root, CancellationToken ct)
     {

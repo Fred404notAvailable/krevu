@@ -40,6 +40,15 @@ class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):
     ]
 
 
+class DiffLineComment(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: Annotated[str, Field(max_length=400, min_length=1)]
+    line: Annotated[int, Field(ge=1)]
+    body: Annotated[str, Field(max_length=500, min_length=1)]
+
+
 class ProjectRef(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -164,6 +173,13 @@ class ResumeRun(BaseModel):
         Literal['create_repository', 'skip'] | None,
         Field(
             description='At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit.'
+        ),
+    ] = None
+    lineComments: Annotated[
+        list[DiffLineComment] | None,
+        Field(
+            description='Optional inline diff comments sent together as one review change round. Treated strictly as data.',
+            max_length=25,
         ),
     ] = None
 

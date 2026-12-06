@@ -20,6 +20,7 @@ namespace Krevu.Api.Http;
 public sealed class IdeProxy
 {
     private sealed record IdeSession(string Token, string ContainerName);
+    private sealed record PreviewSession(string Token, string ContainerName, int Port);
 
     private sealed class AgentPump : IDisposable
     {
@@ -145,6 +146,7 @@ public sealed class IdeProxy
     private sealed record IdeStateUpdatePayload(List<string>? Dirty, List<string>? Saved);
 
     private readonly ConcurrentDictionary<string, IdeSession> _sessions = new();
+    private readonly ConcurrentDictionary<string, PreviewSession> _previews = new();
     private readonly ConcurrentDictionary<string, AgentPump> _pumps = new();
     private readonly SandboxService _sandbox;
     private readonly KrevuOptions _options;
@@ -163,6 +165,7 @@ public sealed class IdeProxy
         _sandbox.Destroyed += runId =>
         {
             _sessions.TryRemove(runId, out _);
+            _previews.TryRemove(runId, out _);
             if (_pumps.TryRemove(runId, out var pump)) pump.Dispose();
             _sync?.Clear(runId);
             return Task.CompletedTask;
@@ -200,6 +203,110 @@ public sealed class IdeProxy
         if (!TryAuthorize(ctx, runId, out _, out _))
             return Wire.Error(401, ApiErrorError.Unauthorized, "Missing or invalid IDE session token.");
         return null;
+    }
+
+    public async Task<IResult> StartPreviewSessionAsync(string runId, string projectFolder, CancellationToken ct)
+    {
+        var (container, port) = await _sandbox.EnsurePreviewServerAsync(runId, projectFolder, ct);
+        var session = _previews.GetOrAdd(runId, _ => new PreviewSession(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), container, port));
+        return Results.Json(new
+        {
+            url = $"/api/runs/{runId}/preview/?krevu_preview_token={session.Token}",
+            previewToken = session.Token,
+            port = session.Port,
+            containerName = session.ContainerName,
+        });
+    }
+
+    public async Task HandlePreviewAsync(HttpContext ctx, string runId, string? rest)
+    {
+        var origin = ctx.Request.Headers.Origin.ToString();
+        if (origin.Length > 0 && !OriginAllowed(ctx, origin))
+        {
+            await Wire.Error(403, ApiErrorError.Forbidden, "This origin may not access the sandbox preview.").ExecuteAsync(ctx);
+            return;
+        }
+        if (string.Equals(ctx.Request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
+        {
+            await Wire.Error(403, ApiErrorError.Forbidden, "Cross-site requests to the sandbox preview are forbidden.").ExecuteAsync(ctx);
+            return;
+        }
+        if (!_previews.TryGetValue(runId, out var session))
+        {
+            await Wire.Error(401, ApiErrorError.Unauthorized, "Missing or invalid preview session token.").ExecuteAsync(ctx);
+            return;
+        }
+        var fromQuery = false;
+        var candidate = ctx.Request.Headers["X-Krevu-Preview-Token"].ToString();
+        if (string.IsNullOrEmpty(candidate) && ctx.Request.Query.TryGetValue("krevu_preview_token", out var qv))
+        {
+            candidate = qv.ToString();
+            fromQuery = true;
+        }
+        if (string.IsNullOrEmpty(candidate) && ctx.Request.Cookies.TryGetValue($"krevu_preview_{runId}", out var ck))
+            candidate = ck;
+        if (string.IsNullOrEmpty(candidate) || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(candidate), Encoding.UTF8.GetBytes(session.Token)))
+        {
+            await Wire.Error(401, ApiErrorError.Unauthorized, "Missing or invalid preview session token.").ExecuteAsync(ctx);
+            return;
+        }
+        if (fromQuery)
+        {
+            ctx.Response.Cookies.Append($"krevu_preview_{runId}", session.Token, new CookieOptions
+            {
+                Path = $"/api/runs/{runId}/preview",
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                IsEssential = true,
+            });
+        }
+        var upstreamPath = "/" + (rest ?? "").TrimStart('/');
+        var pairs = ctx.Request.Query
+            .Where(kv => !string.Equals(kv.Key, "krevu_preview_token", StringComparison.Ordinal))
+            .SelectMany(kv => kv.Value, (kv, v) => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(v ?? "")}")
+            .ToList();
+        var qs = pairs.Count == 0 ? "" : "?" + string.Join('&', pairs);
+        using var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            ConnectCallback = (_, _) => ValueTask.FromResult<Stream>(new BridgeProcessStream(SandboxService.StartPreviewBridge(session.ContainerName, session.Port))),
+        };
+        if (ctx.WebSockets.IsWebSocketRequest)
+        {
+            await ProxyWebSocketAsync(ctx, handler, upstreamPath, qs);
+            return;
+        }
+        using var invoker = new HttpMessageInvoker(handler);
+        using var reqMsg = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), $"http://127.0.0.1:{session.Port}{upstreamPath}{qs}");
+        foreach (var (k, v) in ctx.Request.Headers)
+        {
+            if (SkipRequestHeader(k) || k.Equals("X-Krevu-Preview-Token", StringComparison.OrdinalIgnoreCase)) continue;
+            reqMsg.Headers.TryAddWithoutValidation(k, v.ToArray());
+        }
+        if (ctx.Request.ContentLength is > 0 || ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
+        {
+            reqMsg.Content = new StreamContent(ctx.Request.Body);
+            foreach (var (k, v) in ctx.Request.Headers)
+            {
+                if (k.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
+                    reqMsg.Content.Headers.TryAddWithoutValidation(k, v.ToArray());
+            }
+        }
+        using var resp = await invoker.SendAsync(reqMsg, ctx.RequestAborted);
+        ctx.Response.StatusCode = (int)resp.StatusCode;
+        foreach (var (k, v) in resp.Headers)
+        {
+            if (!SkipResponseHeader(k)) ctx.Response.Headers[k] = v.ToArray();
+        }
+        foreach (var (k, v) in resp.Content.Headers)
+        {
+            if (!SkipResponseHeader(k)) ctx.Response.Headers[k] = v.ToArray();
+        }
+        var frameOrigins = string.Join(' ', _options.AllowedOrigins.Append("'self'"));
+        ctx.Response.Headers["Content-Security-Policy"] = $"frame-ancestors {frameOrigins}";
+        await resp.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
     }
 
     private bool TryAuthorize(HttpContext ctx, string runId, out IdeSession? session, out bool fromQuery)

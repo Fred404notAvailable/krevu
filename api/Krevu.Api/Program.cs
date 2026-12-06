@@ -62,6 +62,8 @@ builder.Services.AddSingleton<GitTools>();
 builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
+builder.Services.AddSingleton<ProjectFilesService>();
+builder.Services.AddSingleton<SnapshotStore>();
 builder.Services.AddSingleton<IdeSyncService>();
 builder.Services.AddSingleton<IIdeCompleter, WorkerIdeCompleter>();
 builder.Services.AddSingleton<IdeCompletionService>();
@@ -89,6 +91,28 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
+// Capture size-capped sandbox snapshots after completed agent/test/gate steps for rewind (Part C).
+{
+    var hub = app.Services.GetRequiredService<EventHub>();
+    var snaps = app.Services.GetRequiredService<SnapshotStore>();
+    hub.Stored += async (runId, ev) =>
+    {
+        var type = (string?)ev["type"];
+        if (type is "agent.finished" or "tests.passed" or "tests.failed" or "gate.opened")
+        {
+            var seq = ev["seq"]?.GetValue<int>() ?? 0;
+            var p = ev["payload"] as System.Text.Json.Nodes.JsonObject;
+            var step = type switch
+            {
+                "agent.finished" => $"agent:{p?["agent"]?.GetValue<string>() ?? "step"}",
+                "gate.opened" => $"gate:{p?["kind"]?.GetValue<string>() ?? "gate"}",
+                _ => type,
+            };
+            var at = (string?)ev["at"] ?? DateTimeOffset.UtcNow.ToString("O");
+            await snaps.CaptureFromSandboxAsync(runId, seq, step, at);
+        }
+    };
+}
 app.UseMiddleware<Guards>();
 app.UseCors();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });

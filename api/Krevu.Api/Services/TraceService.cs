@@ -39,6 +39,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         public HashSet<int> Attempts = [];
         public double Cost;
         public DateTimeOffset Start = DateTimeOffset.MaxValue, End = DateTimeOffset.MinValue;
+        /// <summary>Every attempt's first and last event: where a ToolAudit row in time belongs.</summary>
+        public DateTimeOffset AnyStart = DateTimeOffset.MaxValue, AnyEnd = DateTimeOffset.MinValue;
         public List<AgentId> Agents = [];
         public Dictionary<(string Tool, string Decision), int> Tools = [];
     }
@@ -104,6 +106,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         // The split is shown only when every cost record carries it (runs from Phase 6 on); otherwise it would be partial.
         var split = true;
         RunCounters? counters = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var e in events)
         {
@@ -117,6 +120,8 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     order.Add(key);
                 }
                 span.Attempts.Add(e.Attempt);
+                if (e.At < span.AnyStart) span.AnyStart = e.At;
+                if (e.At > span.AnyEnd) span.AnyEnd = e.At;
                 if (e.Attempt > span.Attempt)
                 {
                     // A newer attempt of the step: its times replace the older attempt's (the calls and cost add up).
@@ -206,6 +211,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     var id = (string?)e.Payload["requestId"] ?? "";
                     var tool = (string?)e.Payload["tool"] ?? "?";
                     requests[id] = (tool, span);
+                    seen.Add(id);
                     if (Agent(e.Payload["agent"]) is { } a)
                     {
                         var acc = Acc(a);
@@ -235,6 +241,29 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         // A tool call with no decision recorded (the run stopped in between) still counts, as unknown.
         foreach (var (_, req) in requests)
             if (req.Span is { } sp) sp.Tools[(req.Tool, "unknown")] = sp.Tools.GetValueOrDefault((req.Tool, "unknown")) + 1;
+
+        // In a real run the worker's tool calls go straight to the API's tool gate: they are in ToolAudit, not in the
+        // events. Each row the events did not already count goes to the step that was running at its time.
+        var audit = await db.ToolAudit.AsNoTracking().Where(a => a.RunId == runId).OrderBy(a => a.Id).ToListAsync(ct);
+        var timeline = order.Select(k => spans[k]).Where(s => s.AnyStart <= s.AnyEnd).OrderBy(s => s.AnyStart).ToList();
+        Span? SpanAt(DateTimeOffset at) =>
+            timeline.LastOrDefault(s => s.AnyStart <= at && at <= s.AnyEnd) ?? timeline.LastOrDefault(s => s.AnyStart <= at);
+        foreach (var row in audit)
+        {
+            if (seen.Contains(row.RequestId)) continue;
+            toolCalls++;
+            var decision = row.Decision is "allowed" or "denied" or "needs_approval" ? row.Decision : "unknown";
+            if (decision == "denied") denied++;
+            if (DateTimeOffset.TryParse(row.At, out var at) && SpanAt(at) is { } sp)
+                sp.Tools[(row.Tool, decision)] = sp.Tools.GetValueOrDefault((row.Tool, decision)) + 1;
+            if (TryEnum<AgentId>(row.Agent, out var agent))
+            {
+                var acc = Acc(agent);
+                acc.ToolCalls++;
+                if (row.Subagent is { } name && TryEnum<DeveloperSubagent>(name, out var subagent))
+                    (acc.Subs.TryGetValue(subagent, out var sa) ? sa : acc.Subs[subagent] = new SubAcc()).ToolCalls++;
+            }
+        }
 
         var spanList = order.Select(k => spans[k]).Select(s =>
         {

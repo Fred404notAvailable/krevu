@@ -190,6 +190,50 @@ public class TraceTests
         Assert.Equal(4000, older.Totals.Tokens);
     }
 
+    /// <summary>The first real run's trace said "0 tool calls": the worker's calls go straight to the tool gate and are in
+    /// ToolAudit, not in the events. Each row now counts, in the step that was running at its time.</summary>
+    [Fact]
+    public async Task ToolCallsRecordedOnlyInToolAuditAreCountedInTheirSteps()
+    {
+        using var f = new KrevuFactory(record: true);
+        var token = f.ActAsWorker();
+        var (_, _, runId) = await TestApi.StartRun(f, Prompt);
+        var w = TestApi.Worker(f, token);
+        foreach (var e in new[]
+        {
+            E("agent.started", runId, new() { ["agent"] = "developer", ["subagent"] = "api_backend", ["step"] = "task:store" }, "develop", 0, 1, 10),
+            E("agent.finished", runId, new() { ["agent"] = "developer", ["subagent"] = "api_backend", ["summary"] = "done" }, "develop", 0, 1, 20),
+            E("agent.started", runId, new() { ["agent"] = "qa", ["step"] = "Running the tests" }, "qa", 1, 1, 30),
+            E("agent.finished", runId, new() { ["agent"] = "qa", ["summary"] = "pass" }, "qa", 1, 1, 40),
+        })
+            Assert.True((await w.PostAsync("/internal/events", TestApi.Body(e))).IsSuccessStatusCode);
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
+            void Row(string req, int second, string agent, string? sub, string tool, string decision) => db.ToolAudit.Add(new ToolAuditRow
+            {
+                At = $"2026-12-04T10:00:{second:00}.000Z", RunId = runId, RequestId = req, Agent = agent, Subagent = sub, Tool = tool,
+                ArgumentsJson = "{}", Decision = decision, Reason = "r",
+            });
+            Row("q1", 12, "developer", "api_backend", "fs.write", "allowed");
+            Row("q2", 15, "developer", "api_backend", "fs.write", "allowed");
+            Row("q3", 18, "developer", "api_backend", "fs.write", "denied");
+            Row("q4", 35, "qa", null, "test.run", "allowed");
+            Row("q5", 45, "review", null, "sandbox.diff", "allowed");                // after the last step: the last one before it
+            await db.SaveChangesAsync();
+        }
+        var t = await TestApi.Read<RunTrace>(await f.CreateClient().GetAsync($"/api/runs/{runId}/trace"));
+        Assert.Equal(5, t.Totals.ToolCalls);
+        Assert.Equal(1, t.Totals.Denied);
+        Assert.Equal([("fs.write", TraceToolDecision.Allowed, 2), ("fs.write", TraceToolDecision.Denied, 1)],
+            t.Spans.Single(s => s.Node == "develop").Tools.Select(x => (x.Tool, x.Decision, x.Count)));
+        Assert.Equal([("sandbox.diff", 1), ("test.run", 1)], t.Spans.Single(s => s.Node == "qa").Tools.Select(x => (x.Tool, x.Count)));
+        var dev = t.Agents.Single(a => a.Agent == AgentId.Developer);
+        Assert.Equal(3, dev.ToolCalls);
+        Assert.Equal(3, Assert.Single(dev.Subagents).ToolCalls);
+        Assert.Equal(1, t.Agents.Single(a => a.Agent == AgentId.Review).ToolCalls);
+    }
+
     [Fact]
     public async Task AnUnknownRunHasNoTrace()
     {

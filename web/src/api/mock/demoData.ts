@@ -36,7 +36,7 @@ export function seedDemoData(d: { engine: MockRunEngine; chats: MockChats; proje
     engine.overrides = {};
     let at = p.at + 50 * MIN;
     for (const [role, text] of p.extra ?? []) chats.appendAt(chat.id, { role, text }, (at += 2 * MIN));
-    return chat;
+    return { chat, runId };
   };
 
   const long: Array<[role: 'user' | 'crew', text: string]> = [];
@@ -46,9 +46,14 @@ export function seedDemoData(d: { engine: MockRunEngine; chats: MockChats; proje
     long.push(['crew', `Done. ${i % 3 === 0 ? 'Tests still pass.' : 'I updated 2 files.'}`]);
   }
 
-  seed({ prompt: 'Refactor the billing module', projectId: demo.id, at: t - 9 * DAY, until: (s) => s.phase === 'done', extra: long });
-  seed({ prompt: 'Rate limit the API', projectId: old.id, at: t - 12 * DAY, until: (s) => s.phase === 'done' });
-  seed({ prompt: 'Add a webhook route', title: 'Add webhook route', projectId: demo.id, at: t - 3 * DAY, until: (s) => s.phase === 'handback', exhausted: true });
-  seed({ prompt: 'Fix the login redirect', title: 'Fix login redirect', projectId: demo.id, at: t - DAY - 2 * HOUR, until: (s) => s.phase === 'done' });
-  seed({ prompt: 'Build a REST API with auth', title: 'REST API with auth', projectId: demo.id, at: t - 25 * MIN, until: (s) => s.phase === 'plan-gate' });
+  const r1 = seed({ prompt: 'Refactor the billing module', projectId: demo.id, at: t - 9 * DAY, until: (s) => s.phase === 'done', extra: long });
+  engine.enrichTokenSplit(r1.runId);
+  const legacy = seed({ prompt: 'Rate limit the API', projectId: old.id, at: t - 12 * DAY, until: (s) => s.phase === 'done' });
+  engine.stripTokenSplit(legacy.runId);
+  const r3 = seed({ prompt: 'Add a webhook route', title: 'Add webhook route', projectId: demo.id, at: t - 3 * DAY, until: (s) => s.phase === 'handback', exhausted: true });
+  engine.enrichTokenSplit(r3.runId);
+  const r4 = seed({ prompt: 'Fix the login redirect', title: 'Fix login redirect', projectId: demo.id, at: t - DAY - 2 * HOUR, until: (s) => s.phase === 'done' });
+  engine.enrichTokenSplit(r4.runId);
+  const r5 = seed({ prompt: 'Build a REST API with auth', title: 'REST API with auth', projectId: demo.id, at: t - 25 * MIN, until: (s) => s.phase === 'plan-gate' });
+  engine.enrichTokenSplit(r5.runId);
 }

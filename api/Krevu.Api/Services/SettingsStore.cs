@@ -32,7 +32,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     public async Task<Settings> GetAsync(CancellationToken ct = default)
     {
         var row = await db.Settings.FindAsync([RowKey], ct);
-        return (row is null ? Defaults : KrevuJson.Read<Settings>(row.Json)) with { ModelGateway = null, ModelImages = null };
+        return (row is null ? Defaults : KrevuJson.Read<Settings>(row.Json)) with { ModelGateway = null, ModelImages = null, InrRate = null };
     }
 
     /// <summary>
@@ -43,6 +43,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     {
         ModelGateway = options.ModelMode == "deepseek" && options.Model.Gateway is { Length: > 0 } g ? g : null,
         ModelImages = options.Model.Images,
+        InrRate = options.Model.InrPerUsd,
     };
 
     private async Task<Settings> SaveAsync(Settings s, CancellationToken ct)

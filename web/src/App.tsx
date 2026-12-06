@@ -4,11 +4,12 @@ import { useSession, useSettings } from './api';
 import { Login } from './pages/Login';
 import { AppShell } from './features/shell/AppShell';
 import { Loading } from './components/Loading';
-import { CrewsStub, NotFound, RunDetailStub, RunsStub, SandboxStub, VaultStub } from './features/stubs/StubPage';
+import { CrewsStub, NotFound, RunDetailStub, SandboxStub, VaultStub } from './features/stubs/StubPage';
 
 const SetupPage = lazy(() => import('./features/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const WorkspacePage = lazy(() => import('./features/workspace/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
 const IdePage = lazy(() => import('./features/ide/IdePage').then((m) => ({ default: m.IdePage })));
+const CostsPage = lazy(() => import('./features/costs/CostsPage').then((m) => ({ default: m.CostsPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 /** Not signed in → /login. Signed in but setup not finished → /setup. */
@@ -71,7 +72,8 @@ export function App() {
             <Route path="chats" element={null} />
           </Route>
           <Route path="ide" element={<Lazy label="Loading the IDE"><IdePage /></Lazy>} />
-          <Route path="runs" element={<RunsStub />} />
+          <Route path="runs" element={<Lazy label="Loading runs and costs"><CostsPage /></Lazy>} />
+          <Route path="costs" element={<Lazy label="Loading runs and costs"><CostsPage /></Lazy>} />
           <Route path="runs/:id" element={<RunDetailStub />} />
           <Route path="crews" element={<CrewsStub />} />
           <Route path="vault" element={<VaultStub />} />

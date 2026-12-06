@@ -96,6 +96,11 @@
           "type": "boolean",
           "description": "Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored."
         },
+        "inrRate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored."
+        },
         "setupComplete": {
           "type": "boolean"
         },

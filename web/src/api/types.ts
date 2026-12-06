@@ -77,6 +77,8 @@ export interface Settings {
   modelGateway?: string;
   /** Whether the active model config supports image inputs (images: true). Read-only. */
   modelImages?: boolean;
+  /** Optional INR conversion rate per 1 USD from config/model.json. Read-only. */
+  inrRate?: number;
   dev: DevSwitches;
 }
 

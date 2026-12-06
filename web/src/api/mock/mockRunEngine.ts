@@ -716,6 +716,39 @@ export class MockRunEngine {
   private save(s: EngineState) {
     this.d.store.set(`run.${s.runId}.state`, s);
   }
+
+  /** Populate per-call token split (`call`) on stored cost.updated events for recent demo runs without changing golden runs. */
+  enrichTokenSplit(runId: string) {
+    const log = this.logs.get(runId);
+    if (!log) return;
+    let prevTokens = 0;
+    const enriched = log.map((e) => {
+      if (e.type !== 'cost.updated') return e;
+      const dt = Math.max(0, e.payload.tokens - prevTokens);
+      prevTokens = Math.max(prevTokens, e.payload.tokens);
+      const output = Math.round(dt * 0.25);
+      const input = Math.max(0, dt - output);
+      const cached = Math.round(input * 0.4);
+      return { ...e, payload: { ...e.payload, call: { input, cached, output } } };
+    });
+    this.logs.set(runId, enriched);
+    this.d.store.set(`run.${runId}.events`, enriched);
+    this.changed.emit();
+  }
+
+  /** Test/demo helper: remove per-call token split (`call`) from stored cost.updated events to model pre-Phase-6 runs. */
+  stripTokenSplit(runId: string) {
+    const log = this.logs.get(runId);
+    if (!log) return;
+    const stripped = log.map((e) => {
+      if (e.type !== 'cost.updated') return e;
+      const { call: _dropped, ...rest } = e.payload;
+      return { ...e, payload: rest };
+    });
+    this.logs.set(runId, stripped);
+    this.d.store.set(`run.${runId}.events`, stripped);
+    this.changed.emit();
+  }
 }
 
 function writeKey(path: string): string {

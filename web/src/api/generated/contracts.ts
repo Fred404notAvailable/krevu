@@ -1883,6 +1883,10 @@ export interface Settings {
    * Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.
    */
   modelImages?: boolean;
+  /**
+   * Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored.
+   */
+  inrRate?: number;
   setupComplete: boolean;
   /**
    * The current project, or null.

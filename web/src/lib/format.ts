@@ -3,6 +3,9 @@ export const mask = (key: string) => (key.length <= 8 ? '••••' : `${key.
 
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
 
+export const moneyWithInr = (usd: number, inrRate?: number) =>
+  inrRate && inrRate > 0 ? `${money(usd)} (₹${(usd * inrRate).toFixed(2)})` : money(usd);
+
 export function duration(ms: number): string {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;

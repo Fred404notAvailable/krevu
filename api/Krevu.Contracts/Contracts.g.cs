@@ -3150,6 +3150,10 @@ public sealed record Settings
     [JsonPropertyName("modelImages")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ModelImages { get; init; }
+    /// <summary>Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored.</summary>
+    [JsonPropertyName("inrRate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? InrRate { get; init; }
     [JsonPropertyName("setupComplete")]
     [JsonRequired]
     public required bool SetupComplete { get; init; }

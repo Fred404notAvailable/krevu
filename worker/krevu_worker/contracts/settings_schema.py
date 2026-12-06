@@ -70,6 +70,13 @@ class Settings(BaseModel):
             description='Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.'
         ),
     ] = None
+    inrRate: Annotated[
+        float | None,
+        Field(
+            description='Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored.',
+            gt=0.0,
+        ),
+    ] = None
     setupComplete: bool
     projectId: Annotated[str | None, Field(description='The current project, or null.')]
     costCap: Annotated[

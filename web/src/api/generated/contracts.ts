@@ -1738,6 +1738,17 @@ export interface Chat {
   messages: ChatMessage[];
   runIds: Id[];
 }
+export interface CrewAgentOverride {
+  agent: AgentId;
+  instructions: string;
+  allowedTools: string[];
+  skillHints: string[];
+}
+export interface CrewProfileOverride {
+  id: string;
+  version: number;
+  agents: CrewAgentOverride[];
+}
 /**
  * Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.
  */
@@ -1765,6 +1776,7 @@ export interface RunSettings {
   secondOpinion?: boolean;
   generateDocs?: boolean;
   approvalHints?: string;
+  crewProfile?: CrewProfileOverride;
 }
 export interface StartRun {
   contractVersion: ContractVersion;

@@ -4,8 +4,8 @@
  */
 
 import { buildTrace } from '../../features/runs/trace';
-import type { Api, RunsApi } from '../interfaces.ts';
-import type { Attachment, MentionRef } from '../types.ts';
+import type { Api, CrewApi, RunsApi } from '../interfaces.ts';
+import type { AgentId, Attachment, CrewDiff, CrewProfile, MentionRef } from '../types.ts';
 import { createMockAuth } from './mockAuth.ts';
 import { createMockChats } from './mockChats.ts';
 import { createMockProjects, mentionPathProblem } from './mockProjects.ts';
@@ -171,6 +171,84 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     }),
   };
 
+  const BUILTIN_TOOLS: Record<AgentId, string[]> = {
+    prompt_optimizer: ['vault.search_skills', 'vault.read_skill', 'fs.list', 'fs.read', 'files.text', 'files.image'],
+    architect: ['fs.list', 'fs.read', 'fs.search', 'vault.read_skill', 'files.text', 'files.image'],
+    developer: ['fs.list', 'fs.read', 'fs.write', 'fs.patch', 'fs.delete', 'shell.run', 'check.run', 'deps.add', 'deps.install', 'db.migrate', 'vault.read_skill', 'files.text', 'files.image'],
+    qa: ['fs.list', 'fs.read', 'test.run', 'deps.install', 'vault.read_skill', 'files.text', 'files.image', 'mcp.call', 'serve.start', 'serve.stop'],
+    security: ['fs.list', 'fs.read', 'security.scan', 'vault.read_skill'],
+    review: ['fs.list', 'fs.read', 'sandbox.diff', 'vault.read_skill', 'files.text', 'files.image'],
+    devops: ['fs.list', 'fs.read', 'sandbox.export', 'docs.write', 'git.preflight', 'git.commit', 'vault.read_skill', 'deps.install'],
+  };
+  const builtInCrew = (): CrewProfile => ({
+    id: 'builtin',
+    name: 'Built-in crew',
+    version: 1,
+    builtIn: true,
+    updatedAt: new Date(now()).toISOString(),
+    agents: Object.fromEntries(
+      (Object.keys(BUILTIN_TOOLS) as AgentId[]).map((a) => [
+        a,
+        { instructions: `Built-in ${a} instructions.`, allowedTools: [...BUILTIN_TOOLS[a]], skillHints: [] },
+      ]),
+    ) as unknown as CrewProfile['agents'],
+  });
+  let currentCrew: CrewProfile = store.get<CrewProfile>('crew.profile', builtInCrew());
+  const diffCrew = (cur: CrewProfile, base: CrewProfile): CrewDiff => {
+    const changes = (Object.keys(BUILTIN_TOOLS) as AgentId[]).flatMap((a) => {
+      const c = cur.agents[a];
+      const b = base.agents[a];
+      const removedTools = b.allowedTools.filter((t) => !c.allowedTools.includes(t));
+      const instructionsChanged = c.instructions.trim() !== b.instructions.trim();
+      const addedSkillHints = c.skillHints.filter((h) => !b.skillHints.includes(h));
+      const removedSkillHints = b.skillHints.filter((h) => !c.skillHints.includes(h));
+      return instructionsChanged || removedTools.length || addedSkillHints.length || removedSkillHints.length
+        ? [{ agent: a, instructionsChanged, removedTools, addedSkillHints, removedSkillHints }]
+        : [];
+    });
+    return { customized: changes.length > 0, changes };
+  };
+  const crew: CrewApi = {
+    async get() {
+      const base = builtInCrew();
+      return { profile: currentCrew, builtIn: base, diff: diffCrew(currentCrew, base) };
+    },
+    async save(profile) {
+      const base = builtInCrew();
+      for (const a of Object.keys(BUILTIN_TOOLS) as AgentId[]) {
+        const spec = profile.agents[a];
+        for (const t of spec.allowedTools) {
+          if (!BUILTIN_TOOLS[a].includes(t)) throw new Error(`Agent '${a}' cannot add tool '${t}'.`);
+        }
+      }
+      currentCrew = { ...profile, id: `crew_v${currentCrew.version + 1}`, version: currentCrew.version + 1, builtIn: false, updatedAt: new Date(now()).toISOString() };
+      store.set('crew.profile', currentCrew);
+      return { profile: currentCrew, builtIn: base, diff: diffCrew(currentCrew, base) };
+    },
+    async reset() {
+      const base = builtInCrew();
+      currentCrew = base;
+      store.set('crew.profile', base);
+      return { profile: base, builtIn: base, diff: diffCrew(base, base) };
+    },
+    async dryRun(prompt) {
+      return {
+        profileId: currentCrew.id,
+        version: currentCrew.version,
+        cost: 0,
+        prompt,
+        stages: (Object.keys(BUILTIN_TOOLS) as AgentId[]).map((a) => ({
+          agent: a,
+          roleSummary: currentCrew.agents[a].instructions,
+          tools: currentCrew.agents[a].allowedTools,
+          skillHints: currentCrew.agents[a].skillHints,
+          wouldWrite: a === 'developer' && currentCrew.agents[a].allowedTools.includes('fs.write'),
+          needsApproval: a === 'architect' || a === 'devops',
+        })),
+      };
+    },
+  };
+
   return {
     auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
     settings,
@@ -179,6 +257,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     runs,
     templates,
     approvalRules,
+    crew,
     engine: eng,
   };
 }

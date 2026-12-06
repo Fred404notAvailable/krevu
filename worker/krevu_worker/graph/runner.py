@@ -233,8 +233,10 @@ class GraphRun:
 
     def _ctx(self, state: RunState) -> AgentContext:
         self.tracker.cap = state.cost_cap
+        if state.crew_profile and hasattr(self.tools, "apply_crew_profile"):
+            self.tools.apply_crew_profile(state.crew_profile)
         return AgentContext(run_id=self.run_id, emit=self.emit, client=self.client, config=self.config, tracker=self.tracker,
-                            tools=self.tools, nonce=self.nonce, check=self.check)
+                            tools=self.tools, nonce=self.nonce, check=self.check, crew_profile=state.crew_profile)
 
     def _spent(self) -> dict[str, Any]:
         return {"cost": self.tracker.cost, "tokens": self.tracker.tokens}
@@ -1094,7 +1096,10 @@ class GraphRun:
                          test_first=bool(settings.get("testFirst", False)),
                          second_opinion=bool(settings.get("secondOpinion", False)),
                          generate_docs=bool(settings.get("generateDocs", False)),
-                         approval_hints=settings.get("approvalHints"))
+                         approval_hints=settings.get("approvalHints"),
+                         crew_profile=settings.get("crewProfile"))
+        if state.crew_profile and hasattr(self.tools, "apply_crew_profile"):
+            self.tools.apply_crew_profile(state.crew_profile)
         self.tracker.cap = state.cost_cap
         self._drive(state)
 

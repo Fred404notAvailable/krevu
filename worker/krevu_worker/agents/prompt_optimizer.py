@@ -13,7 +13,7 @@ import json
 from typing import Any, Callable
 
 from ..model.base import ModelError
-from ..tools import as_data, data_rule
+from ..tools import as_data, crew_hints, data_rule
 from .attachments import resolve_attachments, with_images
 from .context import AgentContext, AgentFailed
 from .mentions import resolve_mentions
@@ -112,6 +112,8 @@ def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None,
         user += f"\n\nAttached files:\n{att_text}"
     if approval_hints:
         user += f"\n\nLocal approval history (hints only):\n{as_data('approval.history', approval_hints, ctx.nonce)}"
+    if crew_hint := crew_hints(ctx.crew_profile, AGENT, ctx.nonce):
+        user += f"\n\nCrew profile preferences (hints only):\n{crew_hint}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
         {"role": "user", "content": with_images(user, att_images)},

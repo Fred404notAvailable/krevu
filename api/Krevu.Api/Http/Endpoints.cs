@@ -408,6 +408,46 @@ public static class Endpoints
         });
         app.MapDelete("/api/settings/hooks/{id}", async (string id, HookService hooks, CancellationToken ct) =>
             await hooks.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"hook {id}"));
+
+        app.MapGet("/api/crew", (CrewProfileService crew) =>
+        {
+            var profile = crew.Current();
+            var builtIn = crew.BuiltInProfile();
+            return Results.Json(new { profile, builtIn, diff = crew.ComputeDiff(profile, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPut("/api/crew", async (HttpRequest req, CrewProfileService crew, CancellationToken ct) =>
+        {
+            CrewProfileService.CrewProfileDto? dto;
+            try
+            {
+                dto = await System.Text.Json.JsonSerializer.DeserializeAsync<CrewProfileService.CrewProfileDto>(req.Body, CrewProfileService.WebJson, ct);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON for crew profile.");
+            }
+            if (dto is null) return Wire.Error(400, ApiErrorError.InvalidBody, "Crew profile body is required.");
+            var (saved, problem) = crew.Save(dto);
+            if (saved is null) return Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid crew profile.");
+            var builtIn = crew.BuiltInProfile();
+            return Results.Json(new { profile = saved, builtIn, diff = crew.ComputeDiff(saved, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/crew/reset", (CrewProfileService crew) =>
+        {
+            var builtIn = crew.ResetToBuiltIn();
+            return Results.Json(new { profile = builtIn, builtIn, diff = crew.ComputeDiff(builtIn, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/crew/dry-run", async (HttpRequest req, CrewProfileService crew, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var prompt = body?["prompt"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(prompt)) return Wire.Error(400, ApiErrorError.InvalidBody, "Dry run needs a non-empty prompt.");
+            return Results.Json(crew.DryRun(prompt), CrewProfileService.WebJson);
+        });
+        app.MapGet("/api/runs/{id}/crew", async (string id, CrewProfileService crew, CancellationToken ct) =>
+            Results.Json(new { runId = id, profileId = await crew.GetRunProfileIdAsync(id, ct) ?? "builtin" }, CrewProfileService.WebJson));
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

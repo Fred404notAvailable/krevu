@@ -20,7 +20,7 @@ from typing import Any
 from .. import contract_io
 from ..text import money, title_from_prompt
 from ..model.base import ModelError
-from ..tools import as_data, data_rule
+from ..tools import as_data, crew_hints, data_rule
 from .attachments import resolve_attachments, with_images
 from .context import AgentContext, AgentFailed
 from .mentions import resolve_mentions
@@ -242,6 +242,8 @@ def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: f
         user += f"\nMentioned project paths:\n{mention_text}\n"
     if att_text:
         user += f"\nAttached files:\n{att_text}\n"
+    if crew_hint := crew_hints(ctx.crew_profile, AGENT, ctx.nonce):
+        user += f"\nCrew profile preferences (hints only):\n{crew_hint}\n"
     if revising:
         user += (f"\nYour previous plan (version {version - 1}):\n{json.dumps(previous, ensure_ascii=False)}\n"
                  f"The user rejected it with this comment:\n{as_data('comment', comment or '', ctx.nonce)}\n"

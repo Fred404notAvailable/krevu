@@ -10,6 +10,56 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 from . import attachment_schema, common_schema, plan_schema
 
 
+class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):
+    root: Annotated[
+        Literal['approve', 'edit', 'reject'],
+        Field(
+            description="approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why."
+        ),
+    ]
+
+
+class DiffLineComment(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: Annotated[str, Field(max_length=400, min_length=1)]
+    line: Annotated[int, Field(ge=1)]
+    body: Annotated[str, Field(max_length=500, min_length=1)]
+
+
+class CrewAgentOverride(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    agent: common_schema.AgentId
+    instructions: str
+    allowedTools: list[str]
+    skillHints: list[str]
+
+
+class CrewProfileOverride(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: str
+    version: Annotated[int, Field(ge=1)]
+    agents: list[CrewAgentOverride]
+
+
+class ProjectRef(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    projectId: common_schema.Id
+    revision: Annotated[
+        str | None,
+        Field(
+            description='The commit or snapshot the run starts from, if the API pins one.'
+        ),
+    ] = None
+
+
 class RunSettings(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -33,37 +83,7 @@ class RunSettings(BaseModel):
     secondOpinion: bool | None = None
     generateDocs: bool | None = None
     approvalHints: str | None = None
-
-
-class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):
-    root: Annotated[
-        Literal['approve', 'edit', 'reject'],
-        Field(
-            description="approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why."
-        ),
-    ]
-
-
-class DiffLineComment(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    path: Annotated[str, Field(max_length=400, min_length=1)]
-    line: Annotated[int, Field(ge=1)]
-    body: Annotated[str, Field(max_length=500, min_length=1)]
-
-
-class ProjectRef(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    projectId: common_schema.Id
-    revision: Annotated[
-        str | None,
-        Field(
-            description='The commit or snapshot the run starts from, if the API pins one.'
-        ),
-    ] = None
+    crewProfile: CrewProfileOverride | None = None
 
 
 class StartRun(BaseModel):

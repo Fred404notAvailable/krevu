@@ -36,6 +36,27 @@
     "propertyName": "type"
   },
   "$defs": {
+    "CrewAgentOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "instructions", "allowedTools", "skillHints"],
+      "properties": {
+        "agent": { "$ref": "common.schema.json#/$defs/AgentId" },
+        "instructions": { "type": "string" },
+        "allowedTools": { "type": "array", "items": { "type": "string" } },
+        "skillHints": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CrewProfileOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "agents"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 },
+        "agents": { "type": "array", "items": { "$ref": "#/$defs/CrewAgentOverride" } }
+      }
+    },
     "ProjectRef": {
       "description": "Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.",
       "type": "object",
@@ -88,6 +109,9 @@
         },
         "approvalHints": {
           "type": "string"
+        },
+        "crewProfile": {
+          "$ref": "#/$defs/CrewProfileOverride"
         }
       }
     },

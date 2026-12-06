@@ -11,8 +11,8 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
+import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -622,6 +622,14 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     subscribe: (cb) => approvalRulesChanged.on(cb),
   };
 
+  const crewApi: CrewApi = {
+    get: () => call<CrewStateResponse>('GET', '/api/crew'),
+    save: (profile: CrewProfile) => call<CrewStateResponse>('PUT', '/api/crew', profile),
+    reset: () => call<CrewStateResponse>('POST', '/api/crew/reset'),
+    dryRun: (prompt: string) => call<CrewDryRunResult>('POST', '/api/crew/dry-run', { prompt }),
+    runProfile: (runId: string) => call<{ runId: string; profileId: string }>('GET', `/api/runs/${runId}/crew`),
+  };
+
   return {
     auth: realAuthApi,
     settings: settingsApi,
@@ -630,6 +638,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     runs: runsApi,
     templates: templatesApi,
     approvalRules: approvalRulesApi,
+    crew: crewApi,
     close() { for (const s of streams.values()) s.close(); },
   };
 }

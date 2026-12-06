@@ -918,6 +918,35 @@ public sealed record ChatSummary
     public required bool FolderMissing { get; init; }
 }
 
+public sealed record CrewAgentOverride
+{
+    [JsonPropertyName("agent")]
+    [JsonRequired]
+    public required AgentId Agent { get; init; }
+    [JsonPropertyName("instructions")]
+    [JsonRequired]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("allowedTools")]
+    [JsonRequired]
+    public required IReadOnlyList<string> AllowedTools { get; init; }
+    [JsonPropertyName("skillHints")]
+    [JsonRequired]
+    public required IReadOnlyList<string> SkillHints { get; init; }
+}
+
+public sealed record CrewProfileOverride
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("version")]
+    [JsonRequired]
+    public required int Version { get; init; }
+    [JsonPropertyName("agents")]
+    [JsonRequired]
+    public required IReadOnlyList<CrewAgentOverride> Agents { get; init; }
+}
+
 /// <summary>Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.</summary>
 public sealed record ProjectRef
 {
@@ -956,6 +985,9 @@ public sealed record RunSettings
     [JsonPropertyName("approvalHints")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ApprovalHints { get; init; }
+    [JsonPropertyName("crewProfile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrewProfileOverride? CrewProfile { get; init; }
 }
 
 public sealed record StartRun : WorkerCommand

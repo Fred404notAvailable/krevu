@@ -26,7 +26,8 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
 public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null,
-    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null, HookService? hooks = null)
+    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null, HookService? hooks = null,
+    CrewProfileService? crew = null)
 {
     /// <summary>Phase 7: the one MCP tool (docs/mcp-host.md). Its server, tool and arguments are inside it.</summary>
     public const string McpCall = "mcp.call";
@@ -204,7 +205,12 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         Mcp.McpGatePolicy.Checked? mcpCall = null;
         ToolDecision decision;
         string reason;
-        if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
+        if (crew is not null && !crew.IsToolAllowedForRun(req.RunId, Wire.Enum(req.Agent), req.Tool))
+        {
+            decision = ToolDecision.Denied;
+            reason = $"{req.Tool} was removed from agent '{Wire.Enum(req.Agent)}' by the active crew profile.";
+        }
+        else if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
         else (decision, reason) = Decide(req, workspace, run);
         string? appliedRuleId = null;
 

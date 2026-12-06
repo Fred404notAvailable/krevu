@@ -10,7 +10,7 @@ namespace Krevu.Api.Services;
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
     ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
     ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null,
-    ApprovalLearningService? learning = null)
+    ApprovalLearningService? learning = null, CrewProfileService? crew = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -95,6 +95,13 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (req.GenerateDocs == true) runSettings["generateDocs"] = true;
         if (s.LearnFromApprovals == true && learning is not null && await learning.BuildHintsAsync(ct) is { } hints)
             runSettings["approvalHints"] = hints;
+        var activeProfile = crew?.Current();
+        if (crew is not null && activeProfile is not null)
+        {
+            await crew.RecordRunProfileAsync(run.Id, activeProfile.Id, ct);
+            if (!activeProfile.BuiltIn)
+                runSettings["crewProfile"] = JsonNode.Parse(KrevuJson.Write(crew.ToContractOverride(activeProfile)));
+        }
         var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,

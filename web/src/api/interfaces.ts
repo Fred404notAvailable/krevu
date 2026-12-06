@@ -9,7 +9,7 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
   PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
   Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
 } from './types.ts';
@@ -174,6 +174,14 @@ export interface ApprovalRulesApi {
   subscribe(cb: () => void): Unsubscribe;
 }
 
+export interface CrewApi {
+  get(): Promise<CrewStateResponse>;
+  save(profile: CrewProfile): Promise<CrewStateResponse>;
+  reset(): Promise<CrewStateResponse>;
+  dryRun(prompt: string): Promise<CrewDryRunResult>;
+  runProfile?: (runId: string) => Promise<{ runId: string; profileId: string }>;
+}
+
 export interface Api {
   auth: AuthApi;
   settings: SettingsApi;
@@ -182,4 +190,5 @@ export interface Api {
   runs: RunsApi;
   templates: TemplatesApi;
   approvalRules: ApprovalRulesApi;
+  crew?: CrewApi;
 }

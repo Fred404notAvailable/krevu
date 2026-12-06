@@ -108,3 +108,5 @@ class RunState(BaseModel):
     second_opinion: bool = False
     generate_docs: bool = False
     approval_hints: str | None = None
+    #: Part F optional crew profile override (instructions, narrowed allowedTools, skillHints).
+    crew_profile: dict[str, Any] | None = None

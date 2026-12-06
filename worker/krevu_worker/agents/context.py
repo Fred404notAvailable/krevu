@@ -35,6 +35,7 @@ class AgentContext:
     check: Callable[[], None] = lambda: None
     #: How many times an agent may answer again after an invalid answer (2: three answers in all).
     retries: int = 2
+    crew_profile: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     # ---------------- events ----------------

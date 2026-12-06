@@ -138,6 +138,57 @@ export interface UndoRunResult {
   commitSha: string;
 }
 
+export interface AgentProfileSpec {
+  instructions: string;
+  allowedTools: string[];
+  skillHints: string[];
+}
+
+export interface CrewProfile {
+  id: string;
+  name: string;
+  version: number;
+  builtIn: boolean;
+  updatedAt: string;
+  agents: Record<AgentId, AgentProfileSpec>;
+}
+
+export interface AgentCrewDiff {
+  agent: AgentId;
+  instructionsChanged: boolean;
+  removedTools: string[];
+  addedSkillHints: string[];
+  removedSkillHints: string[];
+}
+
+export interface CrewDiff {
+  customized: boolean;
+  changes: AgentCrewDiff[];
+}
+
+export interface CrewStateResponse {
+  profile: CrewProfile;
+  builtIn: CrewProfile;
+  diff: CrewDiff;
+}
+
+export interface CrewDryRunStage {
+  agent: AgentId;
+  roleSummary: string;
+  tools: string[];
+  skillHints: string[];
+  wouldWrite: boolean;
+  needsApproval: boolean;
+}
+
+export interface CrewDryRunResult {
+  profileId: string;
+  version: number;
+  cost: number;
+  prompt: string;
+  stages: CrewDryRunStage[];
+}
+
 export const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'Local model (Ollama)'] as const;
 
 /** The status word every list shows. */

@@ -178,6 +178,16 @@ public static class Endpoints
             return body.Problem ?? await runs.RetryWithHintAsync(id, body.Value!.Hint, ct);
         });
 
+        // --- embedded IDE reverse proxy (Part A spike) ---
+        app.MapPost("/api/runs/{id}/ide/session", async (string id, RunService runs, ProjectService projects, IdeProxy ide, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            return await ide.StartSessionAsync(id, project.Folder, ct);
+        });
+        app.Map("/api/runs/{id}/ide/{**rest}", (HttpContext ctx, string id, string? rest, IdeProxy ide) =>
+            ide.HandleAsync(ctx, id, rest));
+
         // --- settings and secrets ---
         app.MapGet("/api/templates", async (TemplateService templates, CancellationToken ct) =>
             Wire.Json(await templates.ListAsync(ct)));

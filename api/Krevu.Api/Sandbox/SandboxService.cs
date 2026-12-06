@@ -84,6 +84,8 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     public static string ContainerName(string runId) => "krevu-sbx-" + runId;
     /// <summary>The run's browser sidecar (Phase 7, docs/mcp-host.md): the Playwright MCP server and one browser.</summary>
     public static string BrowserName(string runId) => "krevu-mcp-" + runId;
+    /// <summary>The run's IDE container (Part A spike, docs/ide-spike.md): code-server on --network none.</summary>
+    public static string IdeName(string runId) => "krevu-ide-" + runId;
     private string EgressName => "krevu-egress-" + options.Instance;
 
     public Task<bool> AvailableAsync(CancellationToken ct = default) => docker.AvailableAsync(ct);
@@ -185,7 +187,8 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
                 catch (Exception e) { log.LogWarning("Ending the MCP sessions of {Run} failed: {Error}", runId, e.Message); }
             }
         if (!await docker.AvailableAsync(ct)) return;
-        // The browser sidecar shares the sandbox's network namespace: it goes first, with everything running in it.
+        // The browser and IDE sidecars share the sandbox's namespace/volumes: they go first, with everything running in them.
+        await RemoveIdeAsync(runId, ct);
         await RemoveBrowserAsync(runId, ct);
         var r = await docker.RunAsync(["rm", "-f", "-v", ContainerName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
         if (r.Ok) log.LogInformation("Sandbox {Container} removed", ContainerName(runId));
@@ -238,6 +241,98 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     {
         var r = await docker.RunAsync(["rm", "-f", "-v", BrowserName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
         if (r.Ok && r.Text.Trim().Length > 0) log.LogInformation("Browser sandbox {Container} removed", BrowserName(runId));
+    }
+
+    // ---------------- the IDE sidecar (Part A spike) ----------------
+
+    private static readonly string[] IdeImageFiles =
+    [
+        Path.Combine("images", "ide", "Dockerfile"),
+        Path.Combine("images", "ide", "krevu-ide-bridge"),
+        Path.Combine("images", "ide", "krevu-ide-settings.json"),
+        Path.Combine("runner", "krevu-run"),
+        Path.Combine("runner", "krevu-fs"),
+    ];
+
+    public static string IdeImageTag(string sandboxDir) => ImageTag(sandboxDir, "krevu-sandbox-ide", IdeImageFiles);
+
+    public sealed record IdeLaunchInfo(string ContainerName, long StartupMs, long ImageSizeBytes, string MemoryUsage);
+
+    /// <summary>
+    /// Starts the run's sandboxed IDE container (--network none, non-root, read-only root, no host mounts)
+    /// sharing the run's sandbox /workspace copy, reachable ONLY via docker exec bridge on 127.0.0.1:8080.
+    /// </summary>
+    public async Task<IdeLaunchInfo> EnsureIdeAsync(string runId, string projectFolder, CancellationToken ct = default)
+    {
+        if (_closed.ContainsKey(runId)) throw new SandboxException("failed", "The run was stopped; its sandbox is gone.");
+        await EnsureAsync(runId, projectFolder, ct);
+        var name = IdeName(runId);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var state = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        var image = await EnsureBuiltAsync("krevu-sandbox-ide", IdeImageFiles, ct);
+        var sizeRes = await docker.RunAsync(["image", "inspect", image, "--format", "{{.Size}}"], timeout: TimeSpan.FromSeconds(15), ct: ct);
+        long.TryParse(sizeRes.Text.Trim(), out var imageBytes);
+
+        if (!(state.Ok && state.Text.Trim() == "true"))
+        {
+            await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+            var startCmd = "mkdir -p /home/krevu/.local/share/code-server/User && cp /opt/krevu-ide-default-settings.json /home/krevu/.local/share/code-server/User/settings.json && exec code-server --bind-addr 127.0.0.1:8080 --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --user-data-dir /home/krevu/.local/share/code-server /workspace";
+            var run = await docker.RunAsync(
+            [
+                "run", "-d", "--name", name,
+                "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+                "--label", $"krevu.datadir={options.DataDir}", "--label", "krevu.ide=1",
+                "--init", "--network", "none", "--read-only",
+                "--volumes-from", ContainerName(runId),
+                "--tmpfs", "/tmp:rw,exec,nosuid,size=256m,uid=1000,gid=1000",
+                "--tmpfs", "/home/krevu:rw,exec,nosuid,size=256m,uid=1000,gid=1000",
+                "--memory", options.Memory, "--memory-swap", options.Memory, "--cpus", options.Cpus, "--pids-limit", options.Pids.ToString(),
+                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-u", User, "-w", Ws,
+                "-e", "HOME=/home/krevu", "-e", "CI=1",
+                image, "sh", "-c", startCmd,
+            ], timeout: TimeSpan.FromSeconds(60), ct: ct);
+            if (!run.Ok) throw new SandboxException("failed", "The IDE sandbox did not start: " + Short(run.Stderr));
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+            var ready = false;
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                ct.ThrowIfCancellationRequested();
+                var probe = await docker.RunAsync(["exec", "-u", User, name, "node", "-e", "const s=require('net').connect(8080,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"], timeout: TimeSpan.FromSeconds(5), ct: ct);
+                if (probe.Ok) { ready = true; break; }
+                await Task.Delay(250, ct);
+            }
+            if (!ready)
+            {
+                await RemoveIdeAsync(runId, CancellationToken.None);
+                throw new SandboxException("failed", "The IDE server inside the sandbox did not start listening within 30 s.");
+            }
+        }
+        sw.Stop();
+        var statsRes = await docker.RunAsync(["stats", "--no-stream", "--format", "{{.MemUsage}}", name], timeout: TimeSpan.FromSeconds(15), ct: ct);
+        return new IdeLaunchInfo(name, sw.ElapsedMilliseconds, imageBytes, statsRes.Ok ? statsRes.Text.Trim() : "unknown");
+    }
+
+    public async Task RemoveIdeAsync(string runId, CancellationToken ct = default)
+    {
+        var r = await docker.RunAsync(["rm", "-f", "-v", IdeName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (r.Ok && r.Text.Trim().Length > 0) log.LogInformation("IDE sandbox {Container} removed", IdeName(runId));
+    }
+
+    /// <summary>Opens a stdio bidirectional bridge directly into the --network none IDE container's loopback 127.0.0.1:8080.</summary>
+    public static System.Diagnostics.Process StartIdeBridge(string containerName)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("docker")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[] { "exec", "-i", "-u", User, containerName, "/usr/local/bin/krevu-ide-bridge", "8080" })
+            psi.ArgumentList.Add(a);
+        return System.Diagnostics.Process.Start(psi) ?? throw new SandboxException("failed", "Could not start IDE bridge process.");
     }
 
     /// <summary>On API start: every container and network of this instance is an orphan of a crash. Returns how many containers went.</summary>

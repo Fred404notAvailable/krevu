@@ -62,6 +62,7 @@ builder.Services.AddSingleton<GitTools>();
 builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
+builder.Services.AddSingleton<IdeProxy>();
 // Phase 7: the MCP host (docs/mcp-host.md): approved servers only, run inside the sandbox, reached through the tool gate.
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpRegistry>(sp => new Krevu.Api.Mcp.McpRegistry(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMcpLauncher>();

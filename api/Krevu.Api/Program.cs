@@ -64,6 +64,7 @@ builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
 builder.Services.AddSingleton<ProjectFilesService>();
 builder.Services.AddSingleton<SnapshotStore>();
+builder.Services.AddSingleton<PasscodeService>();
 builder.Services.AddSingleton<IdeSyncService>();
 builder.Services.AddSingleton<IIdeCompleter, WorkerIdeCompleter>();
 builder.Services.AddSingleton<IdeCompletionService>();
@@ -91,6 +92,15 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
+if (args.Contains("--reset-passcode", StringComparer.OrdinalIgnoreCase))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
+    await db.Database.MigrateAsync();
+    var removed = await PasscodeService.ResetFromCliAsync(db);
+    Console.WriteLine(removed ? "Local passcode cleared." : "No local passcode was set.");
+    return;
+}
 // Capture size-capped sandbox snapshots after completed agent/test/gate steps for rewind (Part C).
 {
     var hub = app.Services.GetRequiredService<EventHub>();

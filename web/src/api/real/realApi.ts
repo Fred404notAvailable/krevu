@@ -473,11 +473,95 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   /* ---------------- start ---------------- */
 
-  await Promise.all([loadSettings(), loadProjects(), loadTemplates(), loadApprovalRules()]);
-  await loadRuns();
-  await loadChats();
-  // Runs still moving get their stream now, so lists and badges stay current.
-  for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+  const hydrate = async () => {
+    await Promise.all([loadSettings(), loadProjects(), loadTemplates(), loadApprovalRules()]);
+    await loadRuns();
+    await loadChats();
+    // Runs still moving get their stream now, so lists and badges stay current.
+    for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+  };
+
+  let passcodeState: { enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number } = {
+    enabled: false,
+    authenticated: true,
+  };
+  const passcodeChanged = new Emitter();
+  const baseAuth = createMockAuth(store, { delayMs: opts.authDelayMs });
+
+  settings = {
+    setupComplete: true,
+    projectId: null,
+    costCap: 2,
+    models: {
+      prompt_optimizer: 'claude-haiku-5-5', architect: 'claude-opus-5-5', developer: 'claude-sonnet-5-5',
+      qa: 'claude-haiku-5-5', security: 'claude-sonnet-5-5', review: 'claude-opus-5-5', devops: 'claude-haiku-5-5',
+    },
+    approvals: { gateBeforeWrite: false },
+    modelKeys: [],
+    ideCompletionEnabled: false,
+  };
+
+  const initialAuth = await call<{ enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number }>('GET', '/api/auth/status')
+    .catch(() => ({ enabled: false, authenticated: true }));
+  passcodeState = initialAuth;
+  if (!passcodeState.enabled || passcodeState.authenticated) {
+    await hydrate();
+  }
+
+  const realAuthApi = {
+    ...baseAuth,
+    signOut() {
+      baseAuth.signOut();
+      if (passcodeState.enabled) {
+        passcodeState = { ...passcodeState, authenticated: false };
+        passcodeChanged.emit();
+        quietly(call('POST', '/api/auth/logout'));
+      }
+    },
+    subscribe(cb: () => void) {
+      const u1 = baseAuth.subscribe(cb);
+      const u2 = passcodeChanged.on(cb);
+      return () => { u1(); u2(); };
+    },
+    passcodeStatus: () => passcodeState,
+    async unlockPasscode(passcode: string) {
+      try {
+        const res = await call<{ ok: boolean; enabled: boolean; authenticated: boolean }>('POST', '/api/auth/unlock', { passcode });
+        passcodeState = { enabled: res.enabled, authenticated: res.authenticated };
+        await hydrate();
+        passcodeChanged.emit();
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof ApiRequestError) {
+          const retry = (e.body as unknown as { retryAfterSeconds?: number } | null)?.retryAfterSeconds;
+          if (retry) passcodeState = { ...passcodeState, retryAfterSeconds: retry };
+          passcodeChanged.emit();
+          return { ok: false, message: e.message, retryAfterSeconds: retry };
+        }
+        return { ok: false, message: 'Could not verify passcode.' };
+      }
+    },
+    async setPasscode(currentPasscode: string | undefined, newPasscode: string) {
+      try {
+        const res = await call<{ ok: boolean; message?: string }>('PUT', '/api/auth/passcode', { currentPasscode, newPasscode });
+        passcodeState = { enabled: true, authenticated: true };
+        passcodeChanged.emit();
+        return { ok: true, message: res.message };
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : 'Could not update passcode.' };
+      }
+    },
+    async disablePasscode(currentPasscode: string) {
+      try {
+        const res = await call<{ ok: boolean; message?: string }>('POST', '/api/auth/passcode/disable', { currentPasscode });
+        passcodeState = { enabled: false, authenticated: true };
+        passcodeChanged.emit();
+        return { ok: true, message: res.message };
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : 'Could not disable passcode.' };
+      }
+    },
+  };
 
   const templatesApi: TemplatesApi = {
     list: () => templateList,
@@ -518,7 +602,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   };
 
   return {
-    auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
+    auth: realAuthApi,
     settings: settingsApi,
     projects: projectsApi,
     chats: chatsApi,

@@ -1,3 +1,4 @@
+using Krevu.Api.Services;
 using Krevu.Api.Worker;
 using Krevu.Contracts;
 
@@ -6,9 +7,11 @@ namespace Krevu.Api.Http;
 /// <summary>
 /// Runs before every endpoint. /internal needs the worker's token (checked before the
 /// body is read) and refuses browsers. Elsewhere a request from an origin not on the
-/// list is refused, and a WebSocket must come from an allowed origin.
+/// list is refused, a WebSocket must come from an allowed origin, and when local
+/// passcode auth is enabled, every /api/* endpoint (REST, WebSocket, IDE/preview proxy)
+/// requires an authenticated session.
 /// </summary>
-public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLink link)
+public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLink link, PasscodeService? passcode = null)
 {
     public async Task InvokeAsync(HttpContext ctx)
     {
@@ -31,8 +34,21 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
             await Refuse(ctx, 403, ApiErrorError.Forbidden, "This origin may not use the API.");
             return;
         }
+        else if (passcode is not null && ctx.Request.Path.StartsWithSegments("/api") && !IsPublicAuthRoute(ctx.Request.Path))
+        {
+            if (await passcode.IsEnabledAsync(ctx.RequestAborted) && !passcode.HasValidSession(ctx))
+            {
+                await Refuse(ctx, 401, ApiErrorError.Unauthorized, "Unlock Krevu with your local passcode first.");
+                return;
+            }
+        }
         await next(ctx);
     }
+
+    private static bool IsPublicAuthRoute(PathString path) =>
+        path.Equals("/api/auth/status", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase);
 
     private bool Allowed(string origin) =>
         origin.Length > 0 && options.AllowedOrigins.Any(o => string.Equals(o.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));

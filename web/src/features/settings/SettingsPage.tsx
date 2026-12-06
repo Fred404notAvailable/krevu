@@ -268,6 +268,7 @@ export function SettingsPage() {
 
         <Section id="account" title="Account" intro="You are signed in on this machine.">
           <Button onClick={() => { api.auth.signOut(); navigate('/login'); }}>Sign out</Button>
+          {api.auth.passcodeStatus && <PasscodeControl />}
         </Section>
       </div>
 
@@ -285,6 +286,52 @@ export function SettingsPage() {
           }}>Reset</Button>
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+function PasscodeControl() {
+  const { auth } = useApi();
+  const [status, setStatus] = useState(() => auth.passcodeStatus?.() ?? { enabled: false, authenticated: true });
+  const [current, setCurrent] = useState('');
+  const [nextPass, setNextPass] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => auth.subscribe(() => setStatus(auth.passcodeStatus?.() ?? { enabled: false, authenticated: true })), [auth]);
+
+  return (
+    <div className="mt-5 border-t border-line pt-4" data-testid="passcode-settings">
+      <p className="m-0 text-sm font-medium text-bone">Local passcode · <span className="text-mute">{status.enabled ? 'On' : 'Off'}</span></p>
+      <p className="m-0 mt-1 text-[13px] text-mute">
+        Optional single-user lock (PBKDF2 hash on disk). The API still listens on 127.0.0.1 only. Reset on this machine with <code className="font-mono text-bone">dotnet run --project api/Krevu.Api -- --reset-passcode</code>.
+      </p>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!auth.setPasscode) return;
+        const r = await auth.setPasscode(status.enabled ? current : undefined, nextPass);
+        setMsg(r.message ?? (r.ok ? 'Saved.' : 'Failed.'));
+        if (r.ok) { setCurrent(''); setNextPass(''); }
+      }}>
+        {status.enabled && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="pass-current" className="font-mono text-[11px] uppercase text-mute">Current</label>
+            <input id="pass-current" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className="h-9 w-40 rounded-[8px] bg-graphite px-2.5 text-sm text-bone" />
+          </div>
+        )}
+        <div className="flex flex-col gap-1">
+          <label htmlFor="pass-new" className="font-mono text-[11px] uppercase text-mute">{status.enabled ? 'New passcode' : 'Set passcode'}</label>
+          <input id="pass-new" type="password" value={nextPass} onChange={(e) => setNextPass(e.target.value)} placeholder="4+ characters" className="h-9 w-44 rounded-[8px] bg-graphite px-2.5 text-sm text-bone" />
+        </div>
+        <Button type="submit" disabled={nextPass.length < 4 || (status.enabled && !current)}>{status.enabled ? 'Change' : 'Enable passcode'}</Button>
+        {status.enabled && auth.disablePasscode && (
+          <Button type="button" disabled={!current} onClick={async () => {
+            const r = await auth.disablePasscode!(current);
+            setMsg(r.message ?? (r.ok ? 'Passcode turned off.' : 'Failed.'));
+            if (r.ok) { setCurrent(''); setNextPass(''); }
+          }}>Turn off</Button>
+        )}
+      </form>
+      {msg && <p role="status" className="m-0 mt-2 text-[12px] text-mute">{msg}</p>}
     </div>
   );
 }

@@ -38,6 +38,41 @@ public static class Endpoints
             });
         });
 
+        // --- optional local passcode authentication (Part D; off by default) ---
+        app.MapGet("/api/auth/status", async (HttpContext ctx, PasscodeService auth, CancellationToken ct) =>
+            Results.Json(await auth.StatusAsync(ctx, ct)));
+        app.MapPost("/api/auth/unlock", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var outcome = await auth.UnlockAsync(body?["passcode"]?.GetValue<string>(), ctx, ct);
+            return outcome.Ok
+                ? Results.Json(new { ok = true, enabled = outcome.Status.Enabled, authenticated = outcome.Status.Authenticated, token = outcome.RawToken })
+                : Results.Json(new { error = outcome.Code, message = outcome.Message, retryAfterSeconds = outcome.Status.RetryAfterSeconds, lockedUntil = outcome.Status.LockedUntil }, statusCode: outcome.StatusCode);
+        });
+        app.MapPost("/api/auth/logout", (HttpContext ctx, PasscodeService auth) =>
+        {
+            auth.Logout(ctx);
+            return Results.Ok(new { ok = true });
+        });
+        app.MapPut("/api/auth/passcode", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = await auth.SetPasscodeAsync(body?["currentPasscode"]?.GetValue<string>(), body?["newPasscode"]?.GetValue<string>(), ctx, ct);
+            return r.Ok ? Results.Json(new { ok = true, message = r.Message }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
+        });
+        app.MapPost("/api/auth/passcode/disable", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = await auth.DisablePasscodeAsync(body?["currentPasscode"]?.GetValue<string>(), ctx, ct);
+            return r.Ok ? Results.Json(new { ok = true, message = r.Message }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
+        });
+
         // --- projects ---
         app.MapGet("/api/projects", async (ProjectService p, CancellationToken ct) => Wire.Json(new ProjectList { Projects = await p.ListAsync(ct) }));
         app.MapGet("/api/projects/{id}", async (string id, ProjectService p, CancellationToken ct) =>

@@ -28,6 +28,10 @@ export interface AuthApi {
   signOut(): void;
   oauthRedirect(provider: 'github' | 'google'): void;
   subscribe(cb: () => void): Unsubscribe;
+  passcodeStatus?: () => { enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number };
+  unlockPasscode?: (passcode: string) => Promise<{ ok: boolean; message?: string; retryAfterSeconds?: number }>;
+  setPasscode?: (currentPasscode: string | undefined, newPasscode: string) => Promise<{ ok: boolean; message?: string }>;
+  disablePasscode?: (currentPasscode: string) => Promise<{ ok: boolean; message?: string }>;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'dev' | 'approvals' | 'models'>> & {

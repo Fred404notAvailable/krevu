@@ -57,7 +57,7 @@ public sealed record ExportResult(IReadOnlyList<string> Written, IReadOnlyList<s
 /// only by Export, after Gate 2. Every path is checked twice: here (<see cref="SandboxPath"/>)
 /// and inside the container (krevu-fs, which follows links).
 /// </summary>
-public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard guard, ILogger<SandboxService> log)
+public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard guard, ILogger<SandboxService> log, LicencePolicy? licences = null)
 {
     private const string Ws = "/workspace";
     private const string User = "1000:1000";
@@ -738,7 +738,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
             {
                 throw new SandboxException("failed", "The scanners gave no result: " + Short(scan.Stderr));
             }
-            return SecurityScan.Normalise(raw, paths);
+            return SecurityScan.Normalise(raw, paths, licences);
         }
         finally
         {

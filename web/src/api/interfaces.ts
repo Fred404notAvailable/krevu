@@ -95,7 +95,10 @@ export interface ChatsApi {
 
 export interface RunsApi {
   uploadAttachment(file: File): Promise<Attachment>;
-  start(p: { chatId: string; prompt: string; mentions?: string[]; attachments?: string[] }): Promise<StartRunResult>;
+  start(p: {
+    chatId: string; prompt: string; mentions?: string[]; attachments?: string[];
+    testFirst?: boolean; secondOpinion?: boolean; generateDocs?: boolean;
+  }): Promise<StartRunResult>;
   get(runId: string): RunSummary | undefined;
   list(): RunSummary[];
   /** Past events, oldest first. */
@@ -146,6 +149,9 @@ export interface RunsApi {
   rewind?: (runId: string, snapshotId: string) => Promise<{ ok: boolean; restored?: SnapshotSummary }>;
   /** Post-export non-force undo of a committed run on a new revert branch. */
   undoRun?: (runId: string) => Promise<UndoRunResult>;
+  /** Fetch mapped existing-project summary and optionally save it into KREVU.md. */
+  projectMap?: (runId: string) => Promise<{ exists: boolean; content: string }>;
+  saveProjectMapNotes?: (runId: string) => Promise<ProjectNotes>;
 }
 
 export interface TemplatesApi {

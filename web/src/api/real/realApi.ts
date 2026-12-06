@@ -394,12 +394,15 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (!res.ok) throw new ApiRequestError(res.status, parsed);
       return parsed as Attachment;
     },
-    async start({ chatId, prompt, mentions, attachments }) {
+    async start({ chatId, prompt, mentions, attachments, testFirst, secondOpinion, generateDocs }) {
       const r = await call<C.StartRunResult>('POST', '/api/runs', {
         chatId,
         prompt,
         ...(mentions?.length ? { mentions } : {}),
         ...(attachments?.length ? { attachments } : {}),
+        ...(testFirst ? { testFirst: true } : {}),
+        ...(secondOpinion ? { secondOpinion: true } : {}),
+        ...(generateDocs ? { generateDocs: true } : {}),
       });
       if (r.ok) {
         const c = chats.get(chatId);
@@ -467,6 +470,11 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       const r = await call<UndoRunResult>('POST', `/api/runs/${id}/undo`);
       quietly(Promise.all([loadRuns(), loadChats()]));
       return r;
+    },
+    projectMap: (id) => call<{ exists: boolean; content: string }>('GET', `/api/runs/${id}/project-map`),
+    saveProjectMapNotes: async (id) => {
+      const saved = await call<ProjectNotes>('POST', `/api/runs/${id}/project-map/save-notes`);
+      return saved;
     },
   };
   const EMPTY_EVENTS: RunEvent[] = [];

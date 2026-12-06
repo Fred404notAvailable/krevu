@@ -242,6 +242,23 @@ public static class Endpoints
             return body.Problem ?? await runs.ResolveGateAsync(id, gateId, body.Value!, ct);
         });
         app.MapPost("/api/runs/{id}/stop", async (string id, RunService runs, CancellationToken ct) => await runs.StopAsync(id, ct));
+        app.MapGet("/api/runs/{id}/project-map", async (string id, RunService runs, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            var mapPath = Path.Combine(opt.DataDir, "run-files", id, "project-map.md");
+            if (!File.Exists(mapPath)) return Results.Json(new { exists = false, content = "" });
+            return Results.Json(new { exists = true, content = await File.ReadAllTextAsync(mapPath, ct) });
+        });
+        app.MapPost("/api/runs/{id}/project-map/save-notes", async (string id, RunService runs, ProjectService projects, ProjectNotesService notes, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            var mapPath = Path.Combine(opt.DataDir, "run-files", id, "project-map.md");
+            if (!File.Exists(mapPath)) return Wire.NotFound("project-map");
+            var content = await File.ReadAllTextAsync(mapPath, ct);
+            var (saved, problem) = await notes.SaveAsync(project.Folder, content, ct);
+            return saved is not null ? Wire.Json(saved) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot save KREVU.md.");
+        });
         app.Map("/api/runs/{id}/stream", Stream);
         app.MapPost("/api/runs/{id}/pause", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, true, ct));
         app.MapPost("/api/runs/{id}/continue", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, false, ct));
@@ -417,10 +434,18 @@ public static class Endpoints
             var projectId = body?["projectId"]?.GetValue<string>();
             var tool = body?["tool"]?.GetValue<string>();
             var args = body?["arguments"] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
-            if (string.IsNullOrEmpty(projectId) || tool is not ("fs.list" or "fs.read"))
-                return Wire.Error(400, ApiErrorError.InvalidBody, "projectId and read-only fs.list/fs.read are required.");
+            if (string.IsNullOrEmpty(projectId) || tool is not ("fs.list" or "fs.read" or "fs.search"))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "projectId and read-only fs.list/fs.read/fs.search are required.");
             if (await projects.FindAsync(projectId, ct) is not { } project)
                 return Wire.NotFound($"project {projectId}");
+            if (tool == "fs.search")
+            {
+                var q = args["query"] is System.Text.Json.Nodes.JsonValue qv && qv.TryGetValue<string>(out var qs) ? qs : null;
+                var searchOutcome = ReadOnlyTools.SearchText(project.Folder, q);
+                return Wire.Json<ToolResponse>(searchOutcome.Result is not null
+                    ? new ToolResult { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Result = searchOutcome.Result }
+                    : new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = Wire.ParseEnum<ToolErrorCode>(searchOutcome.Code ?? "failed"), Message = searchOutcome.Message ?? "Failed." });
+            }
             var rel = args["path"] is System.Text.Json.Nodes.JsonValue pv && pv.TryGetValue<string>(out var ps) ? ps : ".";
             var check = guard.Check(project.Folder, rel);
             if (!check.Inside || check.FullPath is null)
@@ -435,6 +460,20 @@ public static class Endpoints
         });
         app.MapGet("/internal/runs/{id}/user-edits", (string id, IdeSyncService sync) =>
             Results.Json(new { paths = sync.TakeUserEditsForAgent(id) }));
+        app.MapPost("/internal/runs/{id}/project-map", async (string id, HttpRequest req, RunService runs, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var md = body?["markdown"]?.GetValue<string>() ?? "";
+            if (md.Length > 16 * 1024) md = md[..(16 * 1024)];
+            md = Logging.Redactor.Text(SecretMask.Text(md));
+            var dir = Path.Combine(opt.DataDir, "run-files", id);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "project-map.md"), md, ct);
+            return Results.Json(new { ok = true, bytes = Encoding.UTF8.GetByteCount(md) });
+        });
     }
 
     /// <summary>

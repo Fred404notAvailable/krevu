@@ -92,3 +92,9 @@ class Settings(BaseModel):
             description='Enable optional ghost-text inline completion in the embedded IDE (off by default).'
         ),
     ] = None
+    learnFromApprovals: Annotated[
+        bool | None,
+        Field(
+            description='Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.'
+        ),
+    ] = None

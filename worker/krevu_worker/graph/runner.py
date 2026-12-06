@@ -149,10 +149,12 @@ class GraphRun:
     def __init__(self, run_id: str, emit_event: EmitEvent, ask_tool: AskTool, client: ModelClient, config: ModelConfig,
                  checkpoints: Checkpoints, speed: float = 1.0,
                  now: Callable[[], dt.datetime] | None = None,
-                 fetch_user_edits: Callable[[str], list[str]] | None = None):
+                 fetch_user_edits: Callable[[str], list[str]] | None = None,
+                 save_project_map: Callable[[str, str], None] | None = None):
         self.run_id = run_id
         self._emit_event = emit_event
         self._fetch_user_edits = fetch_user_edits
+        self._save_project_map = save_project_map
         self.client = client
         self.config = config
         self.checkpoints = checkpoints
@@ -347,7 +349,8 @@ class GraphRun:
             revising = s.plan is not None and s.revise_comment is not None
             p = architect_agent.run(self._ctx(s), s.prompt, s.skills, version, s.cost_cap,
                                     previous=s.plan if revising else None, comment=s.revise_comment if revising else None,
-                                    mentions=s.mentions, attachments=s.attachments)
+                                    mentions=s.mentions, attachments=s.attachments,
+                                    on_project_map=(lambda md: self._save_project_map(s.run_id, md)) if self._save_project_map else None)
             return {"plan": p["plan"], "plan_version": version, "revise_comment": None,
                     "gate_detail": f"The Architect proposes {len(p['files'])} files. The crew writes no code until you approve.",
                     "gate_estimate": p["estimatedCost"], **self._spent()}
@@ -404,7 +407,42 @@ class GraphRun:
                 return END
             if s.status == "reopen":
                 return "open_gate1"
-            return "architect" if s.revise_comment is not None else "develop"
+            if s.revise_comment is not None:
+                return "architect"
+            return "test_first" if (s.test_first and not s.test_first_done) else "develop"
+
+        def test_first(s: RunState) -> dict:
+            """Part E.2: run Test Engineer tasks first and verify QA sees failing tests before implementation."""
+            self.check()
+            ctx = self._ctx(s)
+            plan = s.plan or {"tasks": []}
+            test_tasks = [t for t in plan.get("tasks", []) if t.get("subagent") == "test_engineer" and t["id"] not in s.done_tasks]
+            files, owners = dict(s.files), dict(s.file_tasks)
+            done = list(s.done_tasks)
+            if test_tasks:
+                self._install(ctx, "developer")
+                summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+                user_edits = self._pending_user_edits()
+                results = developer_agent.run_wave(
+                    ctx, test_tasks,
+                    lambda t: developer_agent.brief(ctx, t, skills, summary, extra="TEST-FIRST MODE: write failing tests for the unimplemented requirements first.",
+                                                      notes=notes, mentions_text=mentions_text, attachments_text=att_text,
+                                                      attachment_images=att_images, user_edited=user_edits),
+                )
+                for r in results:
+                    for path, content in r.files.items():
+                        files[path] = content
+                        owners[path] = r.task_id
+                    done.append(r.task_id)
+            else:
+                self._install(ctx, "qa")
+            report = qa_agent.run(ctx, 0, None)
+            first = [t["name"] for t in report.tests]
+            if report.passed:
+                raise AgentFailed("developer", "Test-first mode expected failing tests before implementation, but QA passed.")
+            ctx.emit("agent.progress", {"agent": "qa", "message": "Test-first baseline: initial tests failed before implementation as expected."})
+            return {"done_tasks": done, "files": files, "file_tasks": owners, "first_tests": first,
+                    "test_first_done": True, **self._spent()}
 
         def develop(s: RunState) -> dict:
             """One wave of the plan per run of this node: checkpointed after each wave."""
@@ -891,7 +929,7 @@ class GraphRun:
             return {"gate_id": None, "gate_kind": None, "status": "done", "exported": exported, "commit": done_commit, **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
-                         ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
+                         ("gate1", gate1), ("test_first", test_first), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
                          ("visual_check", visual_check), ("visfix", visfix),
                          ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("roundcap", roundcap),
                          ("open_review", open_review),
@@ -908,7 +946,8 @@ class GraphRun:
                 return "roundcap" if nxt in DEV_NODES and s.dev_rounds >= s.max_dev_rounds else nxt
             return guarded
 
-        g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "develop", "open_gate1", "roundcap", END])
+        g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "test_first", "develop", "open_gate1", "roundcap", END])
+        g.add_edge("test_first", "develop")
         g.add_conditional_edges("develop", capped(after_develop), ["develop", "qa", "roundcap", END])
         g.add_conditional_edges("qa", capped(after_qa), ["visual_check", "heal", "handback", "roundcap"])
         g.add_conditional_edges("visual_check", capped(after_visual), ["visfix", "security", "roundcap"])
@@ -1016,7 +1055,11 @@ class GraphRun:
         settings = cmd.get("settings", {})
         state = RunState(run_id=self.run_id, prompt=cmd["prompt"], project_id=cmd["project"]["projectId"],
                          attachments=cmd.get("attachments", []), mentions=cmd.get("mentions", []), cost_cap=float(settings["costCap"]),
-                         max_heal=int(settings.get("maxHealAttempts", 5)), max_dev_rounds=int(settings.get("maxDeveloperRounds", 12)))
+                         max_heal=int(settings.get("maxHealAttempts", 5)), max_dev_rounds=int(settings.get("maxDeveloperRounds", 12)),
+                         test_first=bool(settings.get("testFirst", False)),
+                         second_opinion=bool(settings.get("secondOpinion", False)),
+                         generate_docs=bool(settings.get("generateDocs", False)),
+                         approval_hints=settings.get("approvalHints"))
         self.tracker.cap = state.cost_cap
         self._drive(state)
 

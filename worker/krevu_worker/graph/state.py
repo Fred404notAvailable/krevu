@@ -102,3 +102,9 @@ class RunState(BaseModel):
     #: The files the person kept at Gate 2 (None: all), and what Export wrote to the project.
     approved_paths: list[str] | None = None
     exported: list[str] | None = None
+    #: Part E options configured on run start.
+    test_first: bool = False
+    test_first_done: bool = False
+    second_opinion: bool = False
+    generate_docs: bool = False
+    approval_hints: str | None = None

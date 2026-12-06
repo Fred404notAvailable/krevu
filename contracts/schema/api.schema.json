@@ -224,6 +224,18 @@
             "$ref": "common.schema.json#/$defs/Id"
           },
           "description": "Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt)."
+        },
+        "testFirst": {
+          "type": "boolean",
+          "description": "Write failing tests first before implementation (Part E.2)."
+        },
+        "secondOpinion": {
+          "type": "boolean",
+          "description": "Optional second-opinion review pass (Part E.7)."
+        },
+        "generateDocs": {
+          "type": "boolean",
+          "description": "Generate README/API notes as part of a successful run's commit (Part E.8)."
         }
       }
     },
@@ -413,6 +425,9 @@
           "$ref": "settings.schema.json#/$defs/GitAuthor"
         },
         "ideCompletionEnabled": {
+          "type": "boolean"
+        },
+        "learnFromApprovals": {
           "type": "boolean"
         }
       }

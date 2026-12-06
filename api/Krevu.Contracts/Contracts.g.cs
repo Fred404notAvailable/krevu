@@ -137,6 +137,18 @@ public sealed record StartRunRequest
     [JsonPropertyName("attachments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Attachments { get; init; }
+    /// <summary>Write failing tests first before implementation (Part E.2).</summary>
+    [JsonPropertyName("testFirst")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TestFirst { get; init; }
+    /// <summary>Optional second-opinion review pass (Part E.7).</summary>
+    [JsonPropertyName("secondOpinion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SecondOpinion { get; init; }
+    /// <summary>Generate README/API notes as part of a successful run's commit (Part E.8).</summary>
+    [JsonPropertyName("generateDocs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GenerateDocs { get; init; }
 }
 
 /// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
@@ -264,6 +276,9 @@ public sealed record SettingsPatch
     [JsonPropertyName("ideCompletionEnabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IdeCompletionEnabled { get; init; }
+    [JsonPropertyName("learnFromApprovals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LearnFromApprovals { get; init; }
 }
 
 /// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
@@ -929,6 +944,18 @@ public sealed record RunSettings
     [JsonPropertyName("maxDeveloperRounds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxDeveloperRounds { get; init; }
+    [JsonPropertyName("testFirst")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TestFirst { get; init; }
+    [JsonPropertyName("secondOpinion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SecondOpinion { get; init; }
+    [JsonPropertyName("generateDocs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GenerateDocs { get; init; }
+    [JsonPropertyName("approvalHints")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApprovalHints { get; init; }
 }
 
 public sealed record StartRun : WorkerCommand
@@ -3205,6 +3232,10 @@ public sealed record Settings
     [JsonPropertyName("ideCompletionEnabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IdeCompletionEnabled { get; init; }
+    /// <summary>Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.</summary>
+    [JsonPropertyName("learnFromApprovals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LearnFromApprovals { get; init; }
 }
 
 /// <summary>The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.</summary>

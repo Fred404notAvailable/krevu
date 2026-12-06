@@ -4,6 +4,9 @@ import { useWorkspace } from './store';
 export interface StartPromptExtras {
   mentions?: string[];
   attachments?: string[];
+  testFirst?: boolean;
+  secondOpinion?: boolean;
+  generateDocs?: boolean;
 }
 
 /** Start a run in a new chat, or a follow-up run in an existing one. Blocked starts say why. */
@@ -24,6 +27,9 @@ export function useStartRun() {
         prompt,
         ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}),
         ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}),
+        ...(extras?.testFirst ? { testFirst: true } : {}),
+        ...(extras?.secondOpinion ? { secondOpinion: true } : {}),
+        ...(extras?.generateDocs ? { generateDocs: true } : {}),
       });
       if (!r.ok) {
         // Nothing ran: drop the empty chat and keep the prompt as a draft.
@@ -48,6 +54,9 @@ export function useStartRun() {
       prompt,
       ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}),
       ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}),
+      ...(extras?.testFirst ? { testFirst: true } : {}),
+      ...(extras?.secondOpinion ? { secondOpinion: true } : {}),
+      ...(extras?.generateDocs ? { generateDocs: true } : {}),
     });
     if (!r.ok) { setBlocked(r.reason); return false; }
     api.chats.append(chatId, { role: 'user', text: prompt });

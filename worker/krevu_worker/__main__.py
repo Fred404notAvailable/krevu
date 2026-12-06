@@ -58,7 +58,7 @@ class Worker:
         from .model import make_client, mode_from_env
         client = self._shared_client or (make_client(config=self.config) if mode_from_env() == "scripted" else self.client)
         return GraphRun(run_id, self.api.post_event, self.api.post_tool, client, self.config, self.checkpoints,
-                        speed=self.speed, fetch_user_edits=self.api.get_user_edits)
+                        speed=self.speed, fetch_user_edits=self.api.get_user_edits, save_project_map=self.api.post_project_map)
 
     def on_command(self, cmd: dict) -> bool:
         """True: accepted (202). False: no such run here (404)."""

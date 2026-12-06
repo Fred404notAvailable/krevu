@@ -169,7 +169,8 @@ def markdown(prompt: str, plan: dict, version: int, files: list[tuple[str, bool]
     packages = [(t["id"], p) for t in plan["tasks"] for p in t.get("packages", []) or []]
     if packages:
         lines += ["", "## Packages to install", "Approving the plan approves these, at these exact versions; nothing else can be installed."]
-        lines += [f"- `{p['name']}@{p['version']}` ({p['manager']}, task {tid}): {p['reason']}" for tid, p in packages]
+        lines += [f"- `{p['name']}@{p['version']}` ({p['manager']}, task {tid}): {p['reason']} · licence pending offline Gate 2 scan" for tid, p in packages]
+        lines += ["", "> **Licence notice:** Unknown or copyleft licences found during the Gate 2 scan are flagged for your decision."]
     if plan["risks"]:
         lines += ["", "## Risks"] + [f"- {r}" for r in plan["risks"]]
     lines += ["", "## Estimate", f"About {tokens:,} tokens, ${money(cost)}. Your cap is ${money(cap)} per run.", ""]
@@ -178,14 +179,56 @@ def markdown(prompt: str, plan: dict, version: int, files: list[tuple[str, bool]
 
 # ---------------- the agent ----------------
 
+MAP_DIRS = ("src", "api", "app", "lib", "web", "server")
+MAX_MAP_CHARS = 4000
+
+
+def map_existing_project(ctx: AgentContext, top: set[str], max_chars: int = MAX_MAP_CHARS) -> str | None:
+    """Read-only existing-code mapping pass (Part E.1): lists code dirs and reads entry snippets, size-capped."""
+    if ctx.tracker.cost >= ctx.tracker.cap:
+        return None
+    dirs = [d for d in MAP_DIRS if d in top]
+    if not dirs:
+        return None
+    lines = ["# Existing Project Map", ""]
+    snippets: list[str] = []
+    for d in dirs[:3]:
+        ctx.check()
+        res = ctx.tools.fs_list(AGENT, d)
+        if not res.ok:
+            continue
+        entries = res.result.get("entries", [])
+        shown = ", ".join(e["name"] + ("/" if e.get("type") == "dir" else "") for e in entries[:15])
+        lines.append(f"- `{d}/`: {shown or '(empty)'}")
+        for e in entries:
+            if len(snippets) >= 3 or e.get("type") != "file":
+                continue
+            rel = f"{d}/{e['name']}"
+            r = ctx.tools.fs_read(AGENT, rel, 1, 30)
+            if r.ok:
+                text = str(r.result.get("text", ""))[:600]
+                snippets.append(f"## {rel}\n\n```text\n{text}\n```")
+    if snippets:
+        lines += ["", *snippets]
+    out = "\n".join(lines)
+    return out[:max_chars]
+
+
 def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: float,
         previous: dict | None = None, comment: str | None = None,
-        mentions: list[dict] | None = None, attachments: list[dict] | None = None) -> dict[str, Any]:
+        mentions: list[dict] | None = None, attachments: list[dict] | None = None,
+        on_project_map=None) -> dict[str, Any]:
     """Proposes plan `version`. Returns the plan.proposed payload."""
     revising = previous is not None
     ctx.started(AGENT, "Revising the plan" if revising else "Reading the project")
     ctx.log(f'$ krevu plan {"--revise " if revising else ""}"{prompt}"', AGENT, "system")
     summary, top = project_summary(ctx)
+    if not revising:
+        mapped = map_existing_project(ctx, top)
+        if mapped:
+            summary += "\n\nExisting code overview (read-only):\n" + as_data("project.map", mapped, ctx.nonce)
+            if on_project_map is not None:
+                on_project_map(mapped)
     skills_text = skill_texts(ctx, skills)
     notes = read_notes(ctx, AGENT, listing=top)
     mention_text = resolve_mentions(ctx, AGENT, mentions)

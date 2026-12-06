@@ -134,6 +134,10 @@
         "ideCompletionEnabled": {
           "type": "boolean",
           "description": "Enable optional ghost-text inline completion in the embedded IDE (off by default)."
+        },
+        "learnFromApprovals": {
+          "type": "boolean",
+          "description": "Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection."
         }
       }
     },

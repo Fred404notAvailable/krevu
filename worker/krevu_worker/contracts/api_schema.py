@@ -335,6 +335,22 @@ class StartRunRequest(BaseModel):
             max_length=10,
         ),
     ] = None
+    testFirst: Annotated[
+        bool | None,
+        Field(
+            description='Write failing tests first before implementation (Part E.2).'
+        ),
+    ] = None
+    secondOpinion: Annotated[
+        bool | None,
+        Field(description='Optional second-opinion review pass (Part E.7).'),
+    ] = None
+    generateDocs: Annotated[
+        bool | None,
+        Field(
+            description="Generate README/API notes as part of a successful run's commit (Part E.8)."
+        ),
+    ] = None
 
 
 class RunList(BaseModel):
@@ -355,6 +371,7 @@ class SettingsPatch(BaseModel):
     approvals: settings_schema.Approvals | None = None
     gitAuthor: settings_schema.GitAuthor | None = None
     ideCompletionEnabled: bool | None = None
+    learnFromApprovals: bool | None = None
 
 
 class TraceSubagent(BaseModel):

@@ -88,11 +88,15 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
             await hub.AppendAsync(hub.Make("attachment.added", run.Id, new JsonObject { ["attachment"] = JsonNode.Parse(KrevuJson.Write(att)) }), ct);
 
         var attachedArray = attached.Count > 0 ? JsonNode.Parse(KrevuJson.Write(attached))!.AsArray() : new JsonArray();
+        var runSettings = new JsonObject { ["costCap"] = s.CostCap };
+        if (req.TestFirst == true) runSettings["testFirst"] = true;
+        if (req.SecondOpinion == true) runSettings["secondOpinion"] = true;
+        if (req.GenerateDocs == true) runSettings["generateDocs"] = true;
         var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
             ["attachments"] = attachedArray, ["project"] = new JsonObject { ["projectId"] = project.Id },
-            ["settings"] = new JsonObject { ["costCap"] = s.CostCap },
+            ["settings"] = runSettings,
         };
         if (mentionsArray is not null)
             cmdObj["mentions"] = mentionsArray.DeepClone();

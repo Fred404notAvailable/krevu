@@ -289,6 +289,18 @@ export interface StartRunRequest {
     | [Id, Id, Id, Id, Id, Id, Id, Id]
     | [Id, Id, Id, Id, Id, Id, Id, Id, Id]
     | [Id, Id, Id, Id, Id, Id, Id, Id, Id, Id];
+  /**
+   * Write failing tests first before implementation (Part E.2).
+   */
+  testFirst?: boolean;
+  /**
+   * Optional second-opinion review pass (Part E.7).
+   */
+  secondOpinion?: boolean;
+  /**
+   * Generate README/API notes as part of a successful run's commit (Part E.8).
+   */
+  generateDocs?: boolean;
 }
 /**
  * POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.
@@ -1401,6 +1413,7 @@ export interface SettingsPatch {
   approvals?: Approvals;
   gitAuthor?: GitAuthor1;
   ideCompletionEnabled?: boolean;
+  learnFromApprovals?: boolean;
 }
 export interface Approvals {
   /**
@@ -1748,6 +1761,10 @@ export interface RunSettings {
    * Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12.
    */
   maxDeveloperRounds?: number;
+  testFirst?: boolean;
+  secondOpinion?: boolean;
+  generateDocs?: boolean;
+  approvalHints?: string;
 }
 export interface StartRun {
   contractVersion: ContractVersion;
@@ -1922,6 +1939,10 @@ export interface Settings {
    * Enable optional ghost-text inline completion in the embedded IDE (off by default).
    */
   ideCompletionEnabled?: boolean;
+  /**
+   * Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.
+   */
+  learnFromApprovals?: boolean;
 }
 export interface ToolRequest {
   contractVersion: ContractVersion;

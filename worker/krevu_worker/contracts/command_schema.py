@@ -29,6 +29,10 @@ class RunSettings(BaseModel):
             ge=1,
         ),
     ] = 12
+    testFirst: bool | None = None
+    secondOpinion: bool | None = None
+    generateDocs: bool | None = None
+    approvalHints: str | None = None
 
 
 class GateDecision(RootModel[Literal['approve', 'edit', 'reject']]):

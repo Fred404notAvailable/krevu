@@ -47,6 +47,8 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   const [slashIdx, setSlashIdx] = useState(0);
   const [staged, setStaged] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [testFirst, setTestFirst] = useState(false);
+  const [generateDocs, setGenerateDocs] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -146,10 +148,12 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
       if (bad) { setError(bad); return; }
     }
     const extras: StartPromptExtras | undefined =
-      mentions.length || staged.length
+      mentions.length || staged.length || testFirst || generateDocs
         ? {
             ...(mentions.length ? { mentions } : {}),
             ...(staged.length ? { attachments: staged.map((a) => a.id) } : {}),
+            ...(testFirst ? { testFirst: true } : {}),
+            ...(generateDocs ? { generateDocs: true } : {}),
           }
         : undefined;
     setError(null);
@@ -161,6 +165,8 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
         setMentionAt(null);
         setCandidates([]);
         setStaged([]);
+        setTestFirst(false);
+        setGenerateDocs(false);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -331,7 +337,21 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
           {error}
         </p>
       )}
-      <p id={`${id}-hint`} className={`relative m-0 px-4 pb-2 text-[12px] leading-4 text-mute ${open ? '' : 'sr-only'}`}>Enter to send · Shift+Enter for a new line · @ to mention a file · / for templates</p>
+      <div id={`${id}-hint`} className={`relative flex flex-wrap items-center gap-3 px-4 pb-2 text-[12px] leading-4 text-mute ${open ? '' : 'sr-only'}`}>
+        <span>Enter to send · Shift+Enter for a new line · @ to mention a file · / for templates</span>
+        {allowAttachments && (
+          <div className="ml-auto flex items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-1 text-bone">
+              <input type="checkbox" checked={testFirst} onChange={(e) => setTestFirst(e.target.checked)} />
+              <span>Test-first</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 text-bone">
+              <input type="checkbox" checked={generateDocs} onChange={(e) => setGenerateDocs(e.target.checked)} />
+              <span>Docs</span>
+            </label>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

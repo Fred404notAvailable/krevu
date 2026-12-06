@@ -63,6 +63,7 @@ builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
 builder.Services.AddSingleton<ProjectFilesService>();
+builder.Services.AddSingleton<LicencePolicy>();
 builder.Services.AddSingleton<SnapshotStore>();
 builder.Services.AddSingleton<PasscodeService>();
 builder.Services.AddSingleton<IdeSyncService>();

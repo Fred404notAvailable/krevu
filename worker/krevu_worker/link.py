@@ -64,6 +64,12 @@ class ApiClient:
         except Exception:
             return []
 
+    def post_project_map(self, run_id: str, markdown: str) -> None:
+        try:
+            self._post(f"/internal/runs/{run_id}/project-map", {"markdown": markdown})
+        except Exception:
+            pass
+
 
 class CommandServer(ThreadingHTTPServer):
     daemon_threads = True

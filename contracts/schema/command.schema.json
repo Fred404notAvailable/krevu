@@ -76,6 +76,18 @@
           "minimum": 1,
           "default": 12,
           "description": "Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12."
+        },
+        "testFirst": {
+          "type": "boolean"
+        },
+        "secondOpinion": {
+          "type": "boolean"
+        },
+        "generateDocs": {
+          "type": "boolean"
+        },
+        "approvalHints": {
+          "type": "string"
         }
       }
     },

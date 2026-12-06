@@ -3,9 +3,14 @@
 Ten fixed evaluation tasks now run through the real API, the worker and the Docker sandbox, and
 every one gets the result its pass rule expects. Every run has a trace and an audit export that
 leak nothing. A CI workflow is written, with every action pinned. The live scripts cannot run by
-accident. `scripts\test-all.ps1` is green with the Docker and git tests run. No API key was used:
-`live-test.ps1`, `eval.ps1 -Live` and `first-real-run.ps1` were not run, and no run used
-`KREVU_MODEL=deepseek`.
+accident. `scripts\test-all.ps1` is green with the Docker and git tests run.
+
+The phase itself used no API key. After it, at your request, **the first real run** went through
+with your AICredits key: a to-do API, all 17 tests passing, Review approving, **$0.0216**. Getting
+there found six problems, all fixed (see "After the phase").
+
+*Updated 2026-12-06, after the phase: the token split, CI by hand only, the first real runs and
+the fixes they led to. Everything is on `main` (last commit cbba0b0).*
 
 ## Steps
 
@@ -15,29 +20,30 @@ accident. `scripts\test-all.ps1` is green with the Docker and git tests run. No 
 | 0 | `docs/eval-plan.md`: ten runnable, automatically checkable tasks | Done (see "Unexpected") | 06c198c |
 | 1 | `eval/` harness (Python), the ten tasks, scripted and live modes, results and compare, the eval flag (403 unless `KREVU_EVAL=1` on an evaluation data folder) | Done | 371fd85 |
 | 2 | `GET /api/runs/{id}/trace`, `GET /api/runs/{id}/audit`, `scripts\trace.ps1`, the Trace tab | Done | d2791ff |
-| 3 | `.github/workflows/ci.yml`, `docs/ci.md`, the workflow check | Done (not yet run on GitHub) | 3791c08 |
-| 4 | `scripts\first-real-run.ps1` | Done, not run | fa86827 |
+| 3 | `.github/workflows/ci.yml`, `docs/ci.md`, the workflow check | Done; run once on GitHub, then made manual (see "Decisions") | 3791c08 |
+| 4 | `scripts\first-real-run.ps1` | Done; run after the phase, at your request (see "After the phase") | fa86827 |
 | 5 | Tests 1 to 12 in `test-all` | Done; each test went in with the step it covers | in each commit above |
 
 ## Test counts
 
-| Suite | End of Phase 5 | End of Phase 6 |
-|---|---|---|
-| Vault (pytest) | 101 | 101 |
-| Contracts schema | 182 | 195 |
-| CI workflow check (new) | — | 7 |
-| C# contracts | 169 | 182 |
-| C# API | 284 | 310 |
-| Python worker | 362 (+6 live, deselected) | 377 (+6 live, deselected) |
-| Eval harness (new) | — | 43 |
-| Vitest | 105 | 115 |
-| Playwright, mock | 23 | 24 |
-| Playwright, real API | 6 | 6 (test 1 now also checks the Trace tab) |
-| Evaluation batch, scripted (new) | — | 10 tasks |
+| Suite | End of Phase 5 | End of Phase 6 | Now (2026-12-06) |
+|---|---|---|---|
+| Vault (pytest) | 101 | 101 | 101 |
+| Contracts schema | 182 | 195 | 196 |
+| CI workflow check (new) | — | 7 | 7 |
+| C# contracts | 169 | 182 | 183 |
+| C# API | 284 | 310 | 312 |
+| Python worker | 362 (+6 live, deselected) | 377 (+6 live) | 386 (+6 live) |
+| Eval harness (new) | — | 43 | 43 |
+| Vitest | 105 | 115 | 116 |
+| Playwright, mock | 23 | 24 | 24 |
+| Playwright, real API | 6 | 6 (test 1 also checks the Trace tab) | 6 (and the token split) |
+| Evaluation batch, scripted (new) | — | 10 tasks | 10 tasks, same results |
 
-Docker Desktop and git were available for the final run, so every Docker and git test ran,
-along with the real-API Playwright tests and the batch: `ALL PASSED in 786.9 s`. The suites also
-pass on a fresh clone (no test depends on an untracked file).
+Docker Desktop and git were available, so every Docker and git test ran, along with the real-API
+Playwright tests and the batch. The suites also pass on a fresh clone (no test depends on an
+untracked file). The last full run passed every stage; two waits that were too tight under the
+whole suite's load were then widened and their stages run again, green (see "After the phase").
 
 ## The ten tasks, scripted
 
@@ -88,6 +94,8 @@ when any did not pass.
 `RunTrace` (`contracts/schema/api.schema.json`, `docs/tracing.md`):
 
 - **Totals:** model calls, tokens (and input, cached and output), cost, tool calls, refused tool calls.
+  Tool calls are counted from the events and, for real runs, from ToolAudit (the worker's calls go
+  straight to the tool gate and are recorded only there).
 - **Per agent:** start, end, time, model calls, tokens, cost, tool calls, and the Developer's
   sub-agents (start, end, time, tool calls, tasks).
 - **Per graph step:** node, step, latest attempt and number of attempts, agents, start, end,
@@ -114,6 +122,42 @@ unmasked row and in a failed call's error. None of them appears in the trace or 
   so the Workspace now opens `/?chat=<id>`.
 - The EF migration tool wrote byte-order marks, which the encoding check caught; they are removed.
 
+## After the phase
+
+### Decided, and done
+
+- **Tokens split** into input, cached and output (7e13436). Each `cost.updated` carries its call's
+  own counts; the trace shows them per step, per agent and in total. Older runs show one count.
+- **CI by hand only** (07f5679). Its one run on GitHub found three real problems, all fixed: an
+  undeclared `jsonschema` in `vault-tools/requirements.txt`, a key-handoff test racing a worker
+  restart, and three mock Playwright tests falling behind on the slower runner
+  (`KREVU_E2E_SLOWDOWN=3` there). It now runs only from the Actions tab or `gh workflow run CI`.
+
+### The first real runs (AICredits, 2026-12-06)
+
+Your key came from **aicredits.in**, a reseller: it works only against AICredits' gateway, not
+DeepSeek's own API, which answered 401. `config/model.aicredits.json` (c3dea71) points Krevu at
+`https://aicredits.in/v1`, model `deepseek/deepseek-v4.1-flash`, with AICredits' flat prices
+($0.30 in, $0.0044 cached, $1.20 out per million tokens, no off-peak discount, so the cost caps never
+under-count). `config/model.json` is unchanged. `docs/model.md` says how to start Krevu with it.
+
+| Attempt | What happened | Cost | Fix |
+|---|---|---|---|
+| 1, 2 | "The run did not start: docker" | $0 | Docker Desktop was off, then the API kept its first "not running" answer until restarted. It now asks again after 5 s (78b9182) |
+| 3 | Failed at the first model call: 403 | $0 | AICredits' Cloudflare blocks Python's default User-Agent (error 1010); the key test passed because the API sends it from C#. The worker now names itself, `Krevu-worker/1` (78b9182) |
+| 4 | Plan, code, 9 of 9 tests, Security clean; then Review asked for changes only because 2 checks were *unclear* (they concerned `package.json`, which the diff cannot show), and the review fix ran out of its 10 model calls: the run failed | $0.052 | Review's verdict is now Krevu's rule: changes only for a *not met* check or a blocker or major comment. Fix tasks get 16 calls; one that runs out has its edits undone and hands back instead of failing the run (110b753) |
+| 5 | **Done.** 3 files, **17 of 17 tests pass**, no heal, Security clean, Review approved 13 of 13 checks; commit skipped at Gate 2 (the folder was not a repository, and Skip was chosen) | **$0.0216** | Its trace said "0 tool calls": real runs record them in ToolAudit, not as events. The trace now counts both (bc9b5dd) |
+
+The successful run, by agent: Developer 10 calls, $0.016 (75%); Review 1 call, $0.0026; Architect 1,
+$0.0022; Prompt Optimizer 1, $0.0007; Security, QA and DevOps made no model calls. 52,138 tokens
+(45,528 in, **0 cached**, 6,610 out), 3 min 11 s.
+
+### Tests widened, not weakened
+
+Two waits were too short under the whole suite's load, not wrong (cbba0b0): the API-restart test
+waits up to 180 s for Gate 2 (alone it takes 45 to 62 s), and the real-API Playwright test 1 gives
+the commit a minute instead of 15 s. Both had passed in every earlier full run.
+
 ## Decisions for you
 
 1. **Tokens per kind: decided, done.** You chose to split them. Each `cost.updated` now carries its
@@ -128,6 +172,15 @@ unmasked row and in a failed call's error. None of them appears in the trace or 
    (`workflow_dispatch`), since `test-all` is the real gate on a one-person project.
 3. **Docker tests in CI.** Do you want a self-hosted Windows runner with Docker Desktop, so the
    Docker tests, the real-API Playwright tests and the scripted batch run in CI too?
-4. **The first real run** is ready (`scripts\first-real-run.ps1 -Confirm`, cap $0.25), as is
-   `scripts\eval.ps1 -Live -Confirm` (total cap $2.00). In Phase 4 your key was refused with a 401;
-   the script will say so again, without spending anything, if it still is.
+4. **The first real run: done** ($0.0216, see "After the phase"). The live evaluation batch
+   (`scripts\eval.ps1 -Live -Confirm`, total cap $2.00) is ready and not run. With AICredits, the
+   API must be started with `Krevu__Model__Config` set to `config\model.aicredits.json`.
+5. **No prompt caching through AICredits.** Every call reported 0 cached tokens, so repeated
+   context is paid in full (DeepSeek directly charges about a fiftieth for cached input). Worth a
+   look before larger runs: DeepSeek directly, another gateway, or shorter Developer prompts.
+6. **A LangGraph warning to act on later.** The worker log says LangGraph reads Krevu's
+   `GateDecision` from checkpoints without it being on an allow-list, and a future version will
+   block that. The pinned version works; registering the type is a one-line change.
+7. **Your old key in the environment.** `KREVU_DEEPSEEK_API_KEY` in your Windows user environment
+   still holds the key refused in Phase 4. Krevu does not use it (the AICredits key is in Windows
+   Credential Manager); remove it or replace it when convenient.

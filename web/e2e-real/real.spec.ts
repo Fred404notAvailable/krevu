@@ -89,7 +89,9 @@ test('1. setup goes through the API and a run plays the whole story (15: through
   await gate(page).getByLabel('Email').fill('e2e@example.test');
   await approve.click();
   const done = page.getByTestId('finished-card');
-  await expect(done).toContainText('Done');
+  // Export, git init, the preflight, the commit message and the commit: under the whole suite's load this took over
+  // 15 s once (2026-12-06), so it gets a minute.
+  await expect(done).toContainText('Done', { timeout: 60_000 });
   await expect(done).toContainText('5 of 5');
   await expect(page.getByTestId('commit-result')).toContainText(/Committed [0-9a-f]{7} to krevu\/run-[0-9a-z]{8} in the new repository/);
   await expect(page.getByTestId('status-chip')).toContainText('Done');

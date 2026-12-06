@@ -45,7 +45,7 @@ public sealed class GraphRunTests : IDisposable
 
     private static string Type(JsonObject e) => (string)e["type"]!;
 
-    private static async Task<JsonObject> WaitFor(KrevuFactory f, HttpClient c, string runId, string type, int count = 1)
+    private static async Task<JsonObject> WaitFor(KrevuFactory f, HttpClient c, string runId, string type, int count = 1, int seconds = 60)
     {
         List<JsonObject> events = [];
         // The run has ended when its last event is run.stopped, or run.failed for any reason but a restart
@@ -53,7 +53,7 @@ public sealed class GraphRunTests : IDisposable
         static bool Ended(List<JsonObject> ev) => ev.Count > 0 && (Type(ev[^1]) == "run.stopped"
             || (Type(ev[^1]) == "run.failed" && (string?)ev[^1]["payload"]!["reason"] != "interrupted"));
         await Wait.Until(async () => (events = await Events(c, runId)).Count(e => Type(e) == type) >= count || Ended(events),
-            $"{type} #{count}", f, async () => string.Join(", ", (await Events(c, runId)).Select(Type)));
+            $"{type} #{count}", f, async () => string.Join(", ", (await Events(c, runId)).Select(Type)), seconds);
         var hit = events.Where(e => Type(e) == type).Skip(count - 1).FirstOrDefault();
         Assert.True(hit is not null, $"the run ended first: {string.Join(", ", events.Select(Type))} :: {events[^1].ToJsonString()}");
         return hit!;
@@ -351,7 +351,9 @@ public sealed class GraphRunTests : IDisposable
         {
             // The old container is gone (removed at shutdown, and as an orphan on start).
             var c = await Ready(second);
-            var review = await WaitFor(second, c, runId, "gate.opened", 2);
+            // A new container, the files written back, the rest of the Developer, QA, Security and Review: alone this takes
+            // 45 to 62 s, so under the whole suite's load 60 s was too tight (it failed once on 2026-12-06).
+            var review = await WaitFor(second, c, runId, "gate.opened", 2, seconds: 180);
             var events = await Events(c, runId);
             Assert.Contains(events, e => Type(e) == "log.line" && ((string)e["payload"]!["text"]!).StartsWith("Sandbox ready with the run's 2 saved files"));
             // Every file is in the rebuilt sandbox's diff, wave 1's included, and wave 1 did not run again.

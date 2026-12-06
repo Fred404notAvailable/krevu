@@ -116,7 +116,12 @@ A coordinator and four sub-agents: `db`, `api_backend`, `frontend` and `test_eng
   `finish`. Each is a tool request to the API's gate with the task's `taskId` and the
   sub-agent; the gate writes only the task's `filesAllowed`, in the sandbox
   (docs/tool-policy.md). A refused write comes back to the model with the reason and the files
-  it may write. At most 10 model calls per round.
+  it may write. At most 10 model calls per round for a plan task, and 16 for a fix task (a heal
+  attempt `fix-<n>`, a security round `fix-sec-<n>`, a review round `changes-rev-<n>`, the
+  person's changes `changes-<n>`), which reads more before it edits. A plan task that runs out
+  fails the run. A fix task that runs out hands back instead: its unfinished edits are undone
+  (the sandbox goes back to what the tests last saw); a heal attempt then hands back as when
+  healing runs out (Retry with a hint, or Stop), and the other fixes open Gate 2 with a note.
 - **Packages.** A task may list `packages` (name, exact version, manager, reason) in the plan;
   Gate 1 shows them under "Packages to install", so approving the plan approves them. Only a
   task that lists packages gets the `deps_add` tool, and the gate installs only those exact
@@ -207,7 +212,8 @@ skills, all fenced as data, and answers in JSON: a status per check (`met`, `not
 verdict. Krevu checks every citation against the diff's hunks: a `met` check, and a comment that
 names a place, must point at a file the run changed and a line the diff shows. An answer that
 does not is refused with the exact problem, at most twice; then the run fails. A `not_met`
-check or a `blocker` comment means changes are requested, whatever the model's verdict. Requested
+check or a `blocker` or `major` comment means changes are requested; otherwise Krevu approves, whatever the
+model's verdict (unclear checks and minor comments go to Gate 2, not to a fix round). Requested
 changes go to the Developer (`changes-rev-<n>`), at most 2 review rounds; QA, Security and Review
 run again after each. After that, Gate 2 shows the open comments.
 

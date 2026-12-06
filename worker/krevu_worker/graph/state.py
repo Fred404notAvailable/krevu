@@ -77,6 +77,8 @@ class RunState(BaseModel):
     dev_rounds: int = 0
     dev_history: list[dict[str, Any]] = Field(default_factory=list)
     max_dev_rounds: int = 12
+    #: A fix task that used its model calls without finishing (its edits undone): why Gate 2 opens now.
+    fix_stalled: str | None = None
 
     @field_validator("acknowledged", mode="before")
     @classmethod

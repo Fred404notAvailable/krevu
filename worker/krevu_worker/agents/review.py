@@ -6,8 +6,11 @@ for every acceptance check with the file and line that show it, review comments,
 
 Citations are checked against the real diff: a check marked met, and a comment that names a place, must
 point at a file the run changed and a line the diff shows. An answer that cites something that is not
-there is refused and fed back, at most twice. Krevu also turns a not_met check, or a blocker comment, into
-a request for changes, whatever the model's verdict. Thinking is on for this agent only.
+there is refused and fed back, at most twice. Krevu then decides the verdict itself, whatever the model said
+(Phase 6): changes are requested only for a not_met check or a blocker or major comment. An unclear check
+(often one about a file the run did not change, which the diff cannot show) and minor comments or nits never
+start a fix round on their own; they are shown at Gate 2 for the person to judge. Thinking is on for this
+agent only.
 """
 
 from __future__ import annotations
@@ -126,11 +129,17 @@ def validate(text: str, want: list[dict], cite: dict[str, set[int]]) -> tuple[di
     return (data, []) if not problems else (None, problems)
 
 
+#: Comment severities that are worth a Developer round on their own.
+FIX_SEVERITIES = ("blocker", "major")
+
+
 def decide(data: dict) -> str:
-    """Krevu's rule, whatever the model said: a not_met check or a blocker means changes are requested."""
-    if any(a.get("status") == "not_met" for a in data["acceptance"]) or any(c.get("severity") == "blocker" for c in data.get("comments", [])):
+    """Krevu's rule, whatever the model said: changes are requested for a not_met check or a blocker or major
+    comment, and only then. Unclear checks and minor comments go to the person at Gate 2 instead of a fix round
+    that could not settle them (a check about a file outside the diff stays unclear however the code changes)."""
+    if any(a.get("status") == "not_met" for a in data["acceptance"]) or any(c.get("severity") in FIX_SEVERITIES for c in data.get("comments", [])):
         return "changes_requested"
-    return data["verdict"]
+    return "approve"
 
 
 def run(ctx: AgentContext, plan: dict, qa: dict | None, findings: list[dict], skills_text: str, round_: int) -> dict[str, Any]:
@@ -195,6 +204,12 @@ def run(ctx: AgentContext, plan: dict, qa: dict | None, findings: list[dict], sk
     verdict = decide(data)
     summary = str(data.get("summary") or "").strip()[:400] or (
         "Every acceptance check is met." if verdict == "approve" else "Some acceptance checks are not met yet.")
+    if verdict == "approve" and data.get("verdict") != "approve":
+        # The model asked for changes for reasons Krevu does not send back to the Developer: say so first.
+        unclear = sum(a["status"] == "unclear" for a in acceptance)
+        summary = (f"No check is unmet and no comment is above minor, so no fix round"
+                   + (f"; {unclear} check{'s are' if unclear != 1 else ' is'} unclear, for you to judge at the gate" if unclear else "")
+                   + ". The reviewer wrote: " + summary)[:600]
     ctx.emit("review.verdict", {"verdict": "approve" if verdict == "approve" else "request_changes", "summary": summary,
                                 "comments": comments, "acceptance": acceptance, "round": round_})
     met = sum(a["status"] == "met" for a in acceptance)

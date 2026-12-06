@@ -56,7 +56,8 @@ severity**: it only groups duplicates, explains each finding in plain words and 
   in `gate.resolved`, shown in the run's report and in the audit export. Open high findings are
   shown as unresolved but do not disable Approve.
 - **The vulnerability database's age** is shown at Gate 2. Past 30 days Gate 2 warns, with the
-  command that rebuilds the scan image (`scriptsebuild-scan-image.ps1`); the warning never
+  command that rebuilds the scan image (`scripts
+ebuild-scan-image.ps1`); the warning never
   blocks, and nothing rebuilds the image on a schedule.
 - Medium and low findings are shown; they never block.
 - Every finding has a state: `open`, `fixed` (gone in a later scan) or `acknowledged`.
@@ -81,9 +82,12 @@ The Review agent runs after Security. Thinking mode is on for this agent only.
   file and line must cite them too. An answer that cites something that is not there is
   rejected, and the exact problem is fed back. At most 2 retries; then the run fails with
   `agent-failed`.
-- **The verdict:** `approve` when every check is `met` and no comment is a `blocker`;
-  otherwise the model may ask for changes. Krevu also turns any `not_met` check into
-  `changes_requested`, whatever the model says.
+- **The verdict** is Krevu's, whatever the model says (since the first real run, 2026-12-06):
+  `changes_requested` when a check is `not_met` or a comment is a `blocker` or `major`, and
+  `approve` otherwise. An `unclear` check (often one about a file the run did not change, which
+  the diff cannot show) and `minor` comments or `nit`s never start a review round on their own:
+  no Developer change could settle them. They are shown at Gate 2 for the person to judge, and
+  the summary says that Krevu, not the reviewer, decided to approve.
 - `changes_requested` goes to the Developer once, as a **review round**; then QA, Security and
   Review run again. At most **2 review rounds**; after that Gate 2 shows the open comments.
 - The model's verdict never changes a scanner's severity, and nothing in the files or the diff

@@ -32,6 +32,29 @@ AGENT = "developer"
 SUBAGENTS = ("db", "api_backend", "frontend", "test_engineer")
 #: Model calls per attempt of a task (a turn may make several tool calls).
 MAX_TURNS = 10
+#: A fix task (a heal attempt fix-N, a security round fix-sec-N, a review round changes-rev-N, the person's changes
+#: changes-N) reads more before it edits: it gets more calls. When it still does not finish, the run hands back
+#: (OutOfTurns) instead of failing.
+FIX_MAX_TURNS = 16
+FIX_PREFIXES = ("fix-", "changes-")
+
+
+def is_fix(task_id: str) -> bool:
+    return task_id.startswith(FIX_PREFIXES)
+
+
+def turns_for(task_id: str) -> int:
+    return FIX_MAX_TURNS if is_fix(task_id) else MAX_TURNS
+
+
+class OutOfTurns(AgentFailed):
+    """A task used its model calls without finishing. For a fix task the graph undoes what it wrote (result.before)
+    and hands back to the person; any other task fails the run, as before."""
+
+    def __init__(self, message: str, task_id: str, result: "TaskResult"):
+        super().__init__(AGENT, message)
+        self.task_id = task_id
+        self.result = result
 #: Times a task may answer again after its quick check fails.
 CHECK_RETRIES = 2
 SKILL_TOKEN_BUDGET = 1500
@@ -182,7 +205,8 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
               packages: bool = False) -> str:
     """Model turns until the sub-agent calls finish (or answers without a tool call). Returns its summary."""
     tools = tool_specs(writes=True, packages=packages)
-    for _ in range(MAX_TURNS):
+    limit = turns_for(tid)
+    for _ in range(limit):
         completion: Completion = ctx.call_tools(AGENT, step, messages, tools)
         if not completion.tool_calls:
             return completion.text.strip()[:300]
@@ -200,7 +224,7 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
                 summary = finished
         if summary is not None:
             return summary
-    raise AgentFailed(AGENT, f"The {LABELS[sub]} did not finish task {tid} within {MAX_TURNS} model calls.")
+    raise OutOfTurns(f"The {LABELS[sub]} did not finish task {tid} within {limit} model calls.", tid, result)
 
 
 def run_call(ctx: AgentContext, sub: str, tid: str, name: str, raw_args: str, result: TaskResult) -> tuple[str, str | None]:

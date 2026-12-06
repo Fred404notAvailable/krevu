@@ -274,6 +274,25 @@ class GraphRun:
                 raise RebuildFailed(f"The sandbox could not be rebuilt after a restart ({path}: {a.message}).")
         ctx.emit("log.line", {"agent": "developer", "stream": "system", "text": f"Sandbox ready with the run's {len(s.files)} saved files."})
 
+    def _undo(self, ctx: AgentContext, stalled: "developer_agent.OutOfTurns") -> list[str]:
+        """A fix task used its model calls without finishing: put back what it wrote, so the sandbox is the last state
+        the tests and the scanners saw. Returns the paths restored."""
+        r = stalled.result
+        restored = []
+        for path, before in r.before.items():
+            if before is None:
+                a = self.tools.call("developer", "fs.delete", {"path": path, "taskId": r.task_id}, r.subagent)
+                ok = a.ok or a.code == "not_found"
+            else:
+                a = self.tools.call("developer", "fs.write", {"path": path, "content": before, "taskId": r.task_id}, r.subagent)
+                ok = a.ok
+            if not ok:
+                raise AgentFailed("developer", f"{stalled} Its unfinished edits could not be undone ({path}: {a.message}).")
+            restored.append(path)
+        ctx.emit("log.line", {"agent": "developer", "stream": "stderr",
+                              "text": f"{stalled} Its unfinished edits were undone ({len(restored)} file{'s' if len(restored) != 1 else ''})."})
+        return restored
+
     def _build(self) -> StateGraph:
         g = StateGraph(RunState)
 
@@ -461,7 +480,18 @@ class GraphRun:
                 self._brief_cache = (summary_text, skills)
             summary_text, skills = self._brief_cache
             messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra)
-            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="fix", title=task["title"])
+            try:
+                result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="fix", title=task["title"])
+            except developer_agent.OutOfTurns as stalled:
+                # The attempt did not finish: undo it and hand back, as when healing runs out.
+                self._undo(ctx, stalled)
+                failing = [t["name"] for t in report.get("tests", []) if t["outcome"] == "failed"]
+                detail = (f"Heal attempt {attempt} used its {developer_agent.FIX_MAX_TURNS} model calls without finishing, so its "
+                          "edits were undone. Retry with a hint, or stop the run.")
+                self.emit("heal.exhausted", {"attempts": attempt, "path": failing_files[0] if failing_files else "", "lastDiff": "(no change)",
+                                             "reason": "limit", "detail": detail, "failing": failing, "log": str(report.get("log", ""))[-3000:]})
+                ctx.finished("developer", detail)
+                return {"heal_attempt": attempt, "status": "handback", "handback_reason": "limit", "heal_hint": None, **self._spent()}
             changed = sorted(result.files)
             diff = "".join(_unified(p, result.before.get(p), result.files[p]) for p in changed)
             path = changed[0] if changed else (failing_files[0] if failing_files else "")
@@ -523,7 +553,14 @@ class GraphRun:
                 self._brief_cache = (summary_text, skills)
             summary_text, skills = self._brief_cache
             messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce))
-            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="revfix", title=task["title"])
+            try:
+                result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="revfix", title=task["title"])
+            except developer_agent.OutOfTurns as stalled:
+                self._undo(ctx, stalled)
+                note = (f"The Developer could not finish the Review agent's changes within {developer_agent.FIX_MAX_TURNS} model calls; "
+                        "its edits were undone, so this is the change as the tests last passed. Approve, ask for changes in your own words, or reject.")
+                ctx.finished("developer", note)
+                return {"review_rounds": n, "fix_stalled": note, **self._spent()}
             files_now, owners = dict(s.files), dict(s.file_tasks)
             for p, content in result.files.items():
                 files_now[p] = content
@@ -551,7 +588,14 @@ class GraphRun:
                 self._brief_cache = (summary_text, skills)
             summary_text, skills = self._brief_cache
             messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce))
-            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="secfix", title=task["title"])
+            try:
+                result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="secfix", title=task["title"])
+            except developer_agent.OutOfTurns as stalled:
+                self._undo(ctx, stalled)
+                note = (f"The Developer could not finish fixing the security findings within {developer_agent.FIX_MAX_TURNS} model calls; "
+                        "its edits were undone, and the findings are still open. Leave their files out, acknowledge them, ask for changes, or reject.")
+                ctx.finished("developer", note)
+                return {"security_rounds": n, "fix_stalled": note, **self._spent()}
             files_now, owners = dict(s.files), dict(s.file_tasks)
             for p, content in result.files.items():
                 files_now[p] = content
@@ -595,6 +639,8 @@ class GraphRun:
                        + (f" after {s.heal_attempt} heal attempt{'s' if s.heal_attempt != 1 else ''}" if s.heal_attempt else "") + ".")
             if s.flagged_tests:
                 summary += f" {len(s.flagged_tests)} test{'s were' if len(s.flagged_tests) != 1 else ' was'} removed or skipped: check them."
+            if s.fix_stalled:
+                summary = f"{s.fix_stalled} {summary}"
             payload: dict[str, Any] = {"files": [d["path"] for d in diff], "summary": summary, "diff": diff,
                                        "tests": {"passed": bool(report.get("passed")), "total": total, "failed": failed, "skipped": skipped},
                                        "healAttempts": s.heal_attempt, "flaggedTests": list(s.flagged_tests), "round": s.change_rounds + 1,
@@ -611,7 +657,7 @@ class GraphRun:
             detail = (f"{why}{summary} Approving copies the changed files into your project; nothing is committed yet. "
                       "Rejecting keeps your project as it is." + more)
             self.emit("gate.opened", {"gateId": gate_id, "kind": "review", "title": "Approve the changes?", "detail": detail, "estimatedCost": 0})
-            return {"gate_id": gate_id, "gate_kind": "review", "gate_detail": detail, "status": "waiting", **self._spent()}
+            return {"gate_id": gate_id, "gate_kind": "review", "gate_detail": detail, "status": "waiting", "fix_stalled": None, **self._spent()}
 
         def review_gate(s: RunState) -> dict:
             cmd = interrupt({"gateId": s.gate_id, "kind": "review"})
@@ -681,7 +727,14 @@ class GraphRun:
                 self._brief_cache = (summary_text, skills)
             summary_text, skills = self._brief_cache
             messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra)
-            result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="changes", title=task["title"])
+            try:
+                result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="changes", title=task["title"])
+            except developer_agent.OutOfTurns as stalled:
+                self._undo(ctx, stalled)
+                note = (f"The Developer could not finish the changes you asked for within {developer_agent.FIX_MAX_TURNS} model calls; "
+                        "its edits were undone, so this is the change as the tests last passed. Ask again in other words, approve, or reject.")
+                ctx.finished("developer", note)
+                return {"change_comment": None, "fix_stalled": note, **self._spent()}
             files, owners = dict(s.files), dict(s.file_tasks)
             for p, content in result.files.items():
                 files[p] = content
@@ -780,12 +833,13 @@ class GraphRun:
         g.add_conditional_edges("security", capped(after_security), ["secfix", "review", "roundcap"])
         g.add_conditional_edges("review", capped(after_review), ["revfix", "open_review", "roundcap"])
         g.add_edge("roundcap", END)
-        g.add_edge("revfix", "qa")
-        g.add_edge("secfix", "qa")
+        stalled_or_qa = lambda s: "open_review" if s.fix_stalled else "qa"  # noqa: E731
+        g.add_conditional_edges("revfix", stalled_or_qa, ["qa", "open_review"])
+        g.add_conditional_edges("secfix", stalled_or_qa, ["qa", "open_review"])
         g.add_edge("open_review", "review_gate")
         g.add_conditional_edges("review_gate", capped(after_review_gate), ["export", "changes", "open_review", "roundcap", END])
         g.add_conditional_edges("export", lambda s: END if s.status == "failed" else "commit", ["commit", END])
-        g.add_edge("changes", "qa")
+        g.add_conditional_edges("changes", stalled_or_qa, ["qa", "open_review"])
         g.add_edge("commit", END)
         return g
 

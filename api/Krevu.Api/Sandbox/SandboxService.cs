@@ -82,6 +82,8 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     public DockerCli Docker => docker;
 
     public static string ContainerName(string runId) => "krevu-sbx-" + runId;
+    /// <summary>The run's browser sidecar (Phase 7, docs/mcp-host.md): the Playwright MCP server and one browser.</summary>
+    public static string BrowserName(string runId) => "krevu-mcp-" + runId;
     private string EgressName => "krevu-egress-" + options.Instance;
 
     public Task<bool> AvailableAsync(CancellationToken ct = default) => docker.AvailableAsync(ct);
@@ -169,13 +171,73 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         return DestroyAsync(runId, ct);
     }
 
+    /// <summary>Raised when a run's sandbox is destroyed (the MCP host ends that run's sessions).</summary>
+    public event Func<string, Task>? Destroyed;
+
     /// <summary>Removes the run's container and its volumes. Always safe to call.</summary>
     public async Task DestroyAsync(string runId, CancellationToken ct = default)
     {
         _boxes.TryRemove(runId, out _);
+        if (Destroyed is { } destroyed)
+            foreach (var h in destroyed.GetInvocationList().Cast<Func<string, Task>>())
+            {
+                try { await h(runId); }
+                catch (Exception e) { log.LogWarning("Ending the MCP sessions of {Run} failed: {Error}", runId, e.Message); }
+            }
         if (!await docker.AvailableAsync(ct)) return;
+        // The browser sidecar shares the sandbox's network namespace: it goes first, with everything running in it.
+        await RemoveBrowserAsync(runId, ct);
         var r = await docker.RunAsync(["rm", "-f", "-v", ContainerName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
         if (r.Ok) log.LogInformation("Sandbox {Container} removed", ContainerName(runId));
+    }
+
+    // ---------------- the browser sidecar (Phase 7) ----------------
+
+    /// <summary>The browser image's files: its Dockerfile, the locked MCP server, and the runner scripts.</summary>
+    private static readonly string[] BrowserImageFiles =
+    [
+        Path.Combine("images", "browser", "Dockerfile"), Path.Combine("images", "browser", "package.json"),
+        Path.Combine("images", "browser", "package-lock.json"), Path.Combine("runner", "krevu-run"), Path.Combine("runner", "krevu-fs"),
+    ];
+
+    public static string BrowserImageTag(string sandboxDir) => ImageTag(sandboxDir, "krevu-sandbox-browser", BrowserImageFiles);
+
+    /// <summary>
+    /// The run's browser sidecar, started when the run first needs it: the browser image, in the sandbox's network
+    /// namespace (the sandbox has no network, so only its own localhost is reachable), with the sandbox's policy:
+    /// non-root, read-only root, no capabilities, the same limits, and the same labels (so orphan cleanup finds it).
+    /// Returns the container's name.
+    /// </summary>
+    public async Task<string> EnsureBrowserAsync(string runId, CancellationToken ct = default)
+    {
+        if (_closed.ContainsKey(runId)) throw new SandboxException("failed", "The run was stopped; its sandbox is gone.");
+        if (!_boxes.ContainsKey(runId)) throw new SandboxException("not_found", "The run has no sandbox yet, so there is no page to look at.");
+        var name = BrowserName(runId);
+        var state = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        if (state.Ok && state.Text.Trim() == "true") return name;
+        var image = await EnsureBuiltAsync("krevu-sandbox-browser", BrowserImageFiles, ct);
+        await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        var run = await docker.RunAsync(
+        [
+            "run", "-d", "--name", name,
+            "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--label", $"krevu.datadir={options.DataDir}", "--label", "krevu.mcp=playwright",
+            "--init", "--network", $"container:{ContainerName(runId)}", "--read-only",
+            "--tmpfs", $"/tmp:rw,exec,nosuid,size={options.TmpSize}", "--tmpfs", "/home/krevu:rw,nosuid,size=64m,uid=1000,gid=1000", "--shm-size", "256m",
+            "--memory", options.Memory, "--memory-swap", options.Memory, "--cpus", options.Cpus, "--pids-limit", options.Pids.ToString(),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-u", User,
+            image, "sleep", "infinity",
+        ], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (!run.Ok) throw new SandboxException("failed", "The browser sandbox did not start: " + Short(run.Stderr));
+        log.LogInformation("Browser sandbox {Container} started for {Run}", name, runId);
+        return name;
+    }
+
+    /// <summary>Removes the run's browser sidecar and everything running in it. Always safe to call.</summary>
+    public async Task RemoveBrowserAsync(string runId, CancellationToken ct = default)
+    {
+        var r = await docker.RunAsync(["rm", "-f", "-v", BrowserName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (r.Ok && r.Text.Trim().Length > 0) log.LogInformation("Browser sandbox {Container} removed", BrowserName(runId));
     }
 
     /// <summary>On API start: every container and network of this instance is an orphan of a crash. Returns how many containers went.</summary>

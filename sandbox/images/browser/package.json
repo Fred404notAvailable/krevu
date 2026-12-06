@@ -1,0 +1,8 @@
+{
+  "name": "krevu-sandbox-browser",
+  "private": true,
+  "description": "The Playwright MCP server for Krevu's visual check (docs/mcp-host.md). Installed when the image is built, from package-lock.json; nothing is installed at run time.",
+  "dependencies": {
+    "@playwright/mcp": "0.0.84"
+  }
+}

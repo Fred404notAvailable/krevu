@@ -18,6 +18,9 @@ public sealed record DockerResult(int ExitCode, byte[] Stdout, string Stderr, bo
 /// </summary>
 public class DockerCli(string exe = "docker")
 {
+    /// <summary>The docker client's executable (the MCP host starts a server through `docker exec -i` with it).</summary>
+    public string Exe => exe;
+
     /// <summary>What a caller sees of stdout at most; the rest is read and dropped.</summary>
     public const int MaxStdout = 32 * 1024 * 1024;
 

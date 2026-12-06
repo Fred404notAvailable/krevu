@@ -55,12 +55,17 @@ used; enabling says Krevu uses it, and for what.
 - **Never on the host.** A server runs as a process inside a container, over stdio, started with
   `docker exec -i`. The API talks to it through the exec stream with the official C# MCP SDK's
   stdio client.
-- **Playwright** runs in a sidecar container from `krevu-sandbox-browser` (Node, `@playwright/mcp`
-  0.0.84 and one browser, installed when the image is built, never at run time; base image pinned by
-  digest). The sidecar joins the run sandbox's network namespace (`--network container:<sandbox>`), so
+- **Playwright** runs in a sidecar container from `krevu-sandbox-browser` (Node 24 on Debian
+  bookworm-slim, pinned by digest; `@playwright/mcp` 0.0.84 and the Playwright build it pins,
+  1.65.0-alpha-2026-10-30, from the committed `package-lock.json`; Playwright's full Chromium build
+  1252, which the server drives, installed when the image is built, never at run time). The image is
+  1.84 GB; Debian, not Alpine, because Playwright's browsers are built for glibc. The API builds
+  it on first use and tags it by a hash of its files, like the other sandbox images. The sidecar joins the run sandbox's network namespace (`--network container:<sandbox>`), so
   `http://localhost:<port>` is the project's dev server in that sandbox and nothing else is
   reachable: the sandbox's network is internal, with no route out. Same policy as the sandbox:
   non-root, read-only root, `--cap-drop ALL`, `no-new-privileges`, memory, CPU and process limits.
+  Chromium runs with `--no-sandbox`: the container is its sandbox (Chromium's own needs capabilities
+  the container does not have). Its home is a tmpfs owned by the sandbox user.
 - **Lifecycle.** A server starts on its first use in a run and stops when the run ends, is stopped,
   or its sandbox is destroyed. A crash, or a call that passes its time limit, returns a clear error to
   the agent and is audited. The sidecar is labelled like the sandbox (`krevu.sandbox=1`,

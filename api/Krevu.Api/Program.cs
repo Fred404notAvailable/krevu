@@ -57,6 +57,10 @@ builder.Services.AddSingleton<GitTools>();
 builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
+// Phase 7: the MCP host (docs/mcp-host.md): approved servers only, run inside the sandbox, reached through the tool gate.
+builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpRegistry>(sp => new Krevu.Api.Mcp.McpRegistry(sp.GetRequiredService<KrevuOptions>().Vault));
+builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMcpLauncher>();
+builder.Services.AddSingleton<Krevu.Api.Mcp.McpHost>();
 
 builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
 // The key test's one tiny call; its own timeout comes from config/model.json.
@@ -103,6 +107,12 @@ namespace Krevu.Api
 
             // Sandbox containers this API left behind (a crash, a stop) are orphans: no run owns them now.
             await RemoveOrphanSandboxes(ct);
+
+            // Which MCP servers load (approved by a person in the vault's registry, enabled by Krevu), and why not the others.
+            var mcp = services.GetRequiredService<Krevu.Api.Mcp.McpHost>();
+            mcp.CheckAll();
+            // A sandbox that goes (finish, stop, cost cap, a restart) takes the run's MCP sessions with it.
+            services.GetRequiredService<Krevu.Api.Sandbox.SandboxService>().Destroyed += runId => mcp.StopRunAsync(runId);
 
             // The crew's chat messages follow the events.
             var hub = services.GetRequiredService<EventHub>();

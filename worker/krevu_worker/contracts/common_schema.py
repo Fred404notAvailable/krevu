@@ -196,3 +196,17 @@ class ProjectNotesSummary(BaseModel):
     sizeBytes: Annotated[int, Field(ge=0)]
     preview: str
     truncated: bool
+
+
+class MentionRef(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: Annotated[str, Field(min_length=1)]
+    kind: Literal['file', 'folder']
+    sha256: Annotated[
+        str | None,
+        Field(
+            description='SHA-256 hex digest of the file at mention time; absent for folders.'
+        ),
+    ] = None

@@ -59,6 +59,8 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         {
             var check = paths.Check(workspace, path);
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
+            if (tool == "fs.read" && MentionService.IsSecretPath(path))
+                return (ToolDecision.Denied, $"{path}: reading secret-like files is not allowed");
         }
         if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
         return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names).Concat(GitTools.Names).Append(McpCall))}.");

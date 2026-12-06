@@ -5,9 +5,10 @@
 
 import { buildTrace } from '../../features/runs/trace';
 import type { Api, RunsApi } from '../interfaces.ts';
+import type { MentionRef } from '../types.ts';
 import { createMockAuth } from './mockAuth.ts';
 import { createMockChats } from './mockChats.ts';
-import { createMockProjects } from './mockProjects.ts';
+import { createMockProjects, mentionPathProblem } from './mockProjects.ts';
 import { MockRunEngine } from './mockRunEngine.ts';
 import { createMockSettings } from './mockSettings.ts';
 import { localStore, type KeyValueStore } from './storage.ts';
@@ -59,14 +60,37 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
   };
 
   const runs: RunsApi = {
-    async start({ chatId, prompt }) {
+    async start({ chatId, prompt, mentions }) {
       const st = settings.get();
       const chat = chats.get(chatId);
       if (st.dev.dockerDown) return { ok: false, reason: 'docker' };
       if (st.dev.noModelKey || st.modelKeys.length === 0) return { ok: false, reason: 'no-key' };
       if (st.dev.modelApiOffline) return { ok: false, reason: 'offline' };
       if (!chat || chat.folderMissing) return { ok: false, reason: 'folder-missing' };
-      const runId = eng.start({ chatId, projectId: chat.projectId, prompt });
+      const mentionRefs: MentionRef[] = [];
+      if (mentions?.length) {
+        const files = projects.files(chat.projectId);
+        for (const raw of mentions) {
+          const bad = mentionPathProblem(raw);
+          if (bad) throw new Error(bad);
+          const norm = raw.trim().replace(/^\/+|\/+$/g, '');
+          const file = files.find((f) => f.path === norm);
+          if (file) {
+            const bytes = new TextEncoder().encode(file.content);
+            let hash = 'mock';
+            if (globalThis.crypto?.subtle) {
+              const buf = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+              hash = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+            }
+            mentionRefs.push({ path: norm, kind: 'file', sha256: hash });
+          } else if (files.some((f) => f.path.startsWith(`${norm}/`))) {
+            mentionRefs.push({ path: norm, kind: 'folder' });
+          } else {
+            throw new Error(`Mention '${norm}' does not exist in this project.`);
+          }
+        }
+      }
+      const runId = eng.start({ chatId, projectId: chat.projectId, prompt, mentions: mentionRefs.length ? mentionRefs : undefined });
       chats.addRun(chatId, runId);
       return { ok: true, runId };
     },

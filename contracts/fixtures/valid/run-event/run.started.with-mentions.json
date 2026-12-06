@@ -1,0 +1,22 @@
+{
+  "contractVersion": 1,
+  "type": "run.started",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T09:30:00.000Z",
+  "payload": {
+    "chatId": "chat_1",
+    "projectId": "prj_1",
+    "prompt": "Update @src/server.ts",
+    "mentions": [
+      {
+        "path": "src/server.ts",
+        "kind": "file",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "src",
+        "kind": "folder"
+      }
+    ]
+  }
+}

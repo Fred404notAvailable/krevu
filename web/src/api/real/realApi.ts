@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
-import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectNotes, RunSummary, Settings } from '../types.ts';
+import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, Settings } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -255,6 +255,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       const edits = fileEdits.get(id);
       return edits ? mergeEdits(have, edits) : have;
     },
+    searchFiles: (id, query) => call<ProjectMentionList>('GET', `/api/projects/${id}/files?query=${encodeURIComponent(query)}`),
     writeFile(id, path, content) {
       // Phase 2 does not write to project folders; the edit lives in this tab.
       const edits = fileEdits.get(id) ?? new Map<string, string>();
@@ -374,8 +375,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   const notSupported = (what: string) => () => console.warn(`[krevu api] ${what} is not available with the real backend yet.`);
   const runsApi: RunsApi = {
-    async start({ chatId, prompt }) {
-      const r = await call<C.StartRunResult>('POST', '/api/runs', { chatId, prompt });
+    async start({ chatId, prompt, mentions }) {
+      const r = await call<C.StartRunResult>('POST', '/api/runs', { chatId, prompt, ...(mentions?.length ? { mentions } : {}) });
       if (r.ok) {
         const c = chats.get(chatId);
         if (c) local(chatId, { runIds: [...c.runIds, r.runId] });

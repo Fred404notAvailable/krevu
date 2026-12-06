@@ -115,6 +115,12 @@
         },
         "settings": {
           "$ref": "#/$defs/RunSettings"
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/MentionRef"
+          }
         }
       }
     },

@@ -303,6 +303,31 @@
           "type": "boolean"
         }
       }
+    },
+    "MentionRef": {
+      "description": "A @-mentioned project file or folder reference stored with a run (path and file hash only, never content).",
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "folder"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the file at mention time; absent for folders."
+        }
+      }
     }
   }
 }

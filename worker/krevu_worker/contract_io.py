@@ -45,7 +45,8 @@ ROOTS.update({f"api.{name}": getattr(api_schema, name) for name in (
     "AppendMessageRequest", "StartRunRequest", "RunList", "ResolveGateRequest", "SequencedEvent", "EventList", "EventAck",
     "AgentModelsPatch", "SettingsPatch", "StoreModelKeyRequest", "ChatPatch", "TestModelKeyRequest", "TestModelKeyResult", "RaiseCapRequest", "RetryWithHintRequest",
     "RunTrace", "TraceTotals", "TraceAgent", "TraceSubagent", "TraceMcpTool", "TraceSpan", "TraceTool", "AuditExport", "AuditEntry",
-    "ProjectNotes", "SaveProjectNotesRequest", "DraftProjectNotesResponse")})
+    "ProjectNotes", "SaveProjectNotesRequest", "DraftProjectNotesResponse",
+    "ProjectMentionEntry", "ProjectMentionList")})
 
 
 def _plans(node: Any) -> list[Plan]:

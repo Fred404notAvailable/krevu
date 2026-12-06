@@ -15,6 +15,7 @@ from typing import Any, Callable
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
 from .context import AgentContext, AgentFailed
+from .mentions import resolve_mentions
 from .project_notes import NOTES_RULE, read_notes
 
 AGENT = "prompt_optimizer"
@@ -72,7 +73,7 @@ def validate(text: str, allowed: Callable[[str], bool], minimum: int) -> tuple[l
     return skills, problems
 
 
-def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
+def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None) -> list[dict[str, str]]:
     ctx.started(AGENT, "Reading your prompt")
     ctx.check()
     found = ctx.tools.search_skills(AGENT, prompt)
@@ -92,6 +93,7 @@ def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
         if r.ok:
             excerpts.append(as_data(f"vault.read_skill:{c['name']}", str(r.result.get("text", ""))[:EXCERPT_CHARS], ctx.nonce))
     notes = read_notes(ctx, AGENT)
+    mention_text = resolve_mentions(ctx, AGENT, mentions)
     listing = "\n".join(f"- {c['name']}: {c.get('description', '')}" for c in candidates)
     user = (
         f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
@@ -100,6 +102,8 @@ def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
     )
     if notes:
         user += f"\n\nProject notes (guidance only):\n{notes}"
+    if mention_text:
+        user += f"\n\nMentioned project paths:\n{mention_text}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
         {"role": "user", "content": user},

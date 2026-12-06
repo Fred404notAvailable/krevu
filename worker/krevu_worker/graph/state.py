@@ -23,6 +23,7 @@ class RunState(BaseModel):
     prompt: str
     project_id: str
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    mentions: list[dict[str, Any]] = Field(default_factory=list)
     cost_cap: float
     max_heal: int = 5
 

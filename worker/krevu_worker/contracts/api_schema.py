@@ -72,6 +72,10 @@ class ChatPatch(BaseModel):
     removed: bool | None = None
 
 
+class Mention(RootModel[str]):
+    root: Annotated[str, Field(min_length=1)]
+
+
 class RaiseCapRequest(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -216,6 +220,22 @@ class DraftProjectNotesResponse(BaseModel):
     cost: Annotated[float, Field(ge=0.0)]
 
 
+class ProjectMentionEntry(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: Annotated[str, Field(min_length=1)]
+    kind: Literal['file', 'folder']
+
+
+class ProjectMentionList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    entries: list[ProjectMentionEntry]
+    truncated: bool
+
+
 class ProjectList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -256,6 +276,12 @@ class StartRunRequest(BaseModel):
         bool | None,
         Field(
             description='An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.'
+        ),
+    ] = None
+    mentions: Annotated[
+        list[Mention] | None,
+        Field(
+            description='Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.'
         ),
     ] = None
 

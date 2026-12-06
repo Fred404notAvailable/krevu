@@ -22,6 +22,7 @@ from ..text import money, title_from_prompt
 from ..model.base import ModelError
 from ..tools import as_data, data_rule
 from .context import AgentContext, AgentFailed
+from .mentions import resolve_mentions
 from .project_notes import NOTES_RULE, read_notes
 
 AGENT = "architect"
@@ -177,7 +178,8 @@ def markdown(prompt: str, plan: dict, version: int, files: list[tuple[str, bool]
 # ---------------- the agent ----------------
 
 def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: float,
-        previous: dict | None = None, comment: str | None = None) -> dict[str, Any]:
+        previous: dict | None = None, comment: str | None = None,
+        mentions: list[dict] | None = None) -> dict[str, Any]:
     """Proposes plan `version`. Returns the plan.proposed payload."""
     revising = previous is not None
     ctx.started(AGENT, "Revising the plan" if revising else "Reading the project")
@@ -185,11 +187,14 @@ def run(ctx: AgentContext, prompt: str, skills: list[dict], version: int, cap: f
     summary, top = project_summary(ctx)
     skills_text = skill_texts(ctx, skills)
     notes = read_notes(ctx, AGENT, listing=top)
+    mention_text = resolve_mentions(ctx, AGENT, mentions)
     user = (f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
             f"Skills the Prompt Optimizer selected:\n{skills_text}\n\n"
             f"The project:\n{summary}\n")
     if notes:
         user += f"\nProject notes (guidance only):\n{notes}\n"
+    if mention_text:
+        user += f"\nMentioned project paths:\n{mention_text}\n"
     if revising:
         user += (f"\nYour previous plan (version {version - 1}):\n{json.dumps(previous, ensure_ascii=False)}\n"
                  f"The user rejected it with this comment:\n{as_data('comment', comment or '', ctx.nonce)}\n"

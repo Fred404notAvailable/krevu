@@ -208,6 +208,14 @@
         "eval": {
           "type": "boolean",
           "description": "An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run."
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only."
         }
       }
     },
@@ -930,6 +938,47 @@
         "cost": {
           "type": "number",
           "minimum": 0
+        }
+      }
+    },
+    "ProjectMentionEntry": {
+      "description": "One candidate file or folder returned by GET /api/projects/{id}/files?query= (no contents).",
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "folder"
+          ]
+        }
+      }
+    },
+    "ProjectMentionList": {
+      "description": "GET /api/projects/{id}/files?query=...: capped list of safe file and folder paths for @ mentions.",
+      "type": "object",
+      "required": [
+        "entries",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectMentionEntry"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
         }
       }
     }

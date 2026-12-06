@@ -129,6 +129,10 @@ public sealed record StartRunRequest
     [JsonPropertyName("eval")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Eval { get; init; }
+    /// <summary>Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.</summary>
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Mentions { get; init; }
 }
 
 /// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
@@ -607,6 +611,28 @@ public sealed record DraftProjectNotesResponse
     public required double Cost { get; init; }
 }
 
+/// <summary>One candidate file or folder returned by GET /api/projects/{id}/files?query= (no contents).</summary>
+public sealed record ProjectMentionEntry
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("kind")]
+    [JsonRequired]
+    public required ProjectMentionEntryKind Kind { get; init; }
+}
+
+/// <summary>GET /api/projects/{id}/files?query=...: capped list of safe file and folder paths for @ mentions.</summary>
+public sealed record ProjectMentionList
+{
+    [JsonPropertyName("entries")]
+    [JsonRequired]
+    public required IReadOnlyList<ProjectMentionEntry> Entries { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]
@@ -781,6 +807,9 @@ public sealed record StartRun : WorkerCommand
     [JsonPropertyName("settings")]
     [JsonRequired]
     public required RunSettings Settings { get; init; }
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MentionRef>? Mentions { get; init; }
 }
 
 /// <summary>approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why.</summary>
@@ -1115,6 +1144,21 @@ public sealed record ProjectNotesSummary
     public required bool Truncated { get; init; }
 }
 
+/// <summary>A @-mentioned project file or folder reference stored with a run (path and file hash only, never content).</summary>
+public sealed record MentionRef
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("kind")]
+    [JsonRequired]
+    public required MentionRefKind Kind { get; init; }
+    /// <summary>SHA-256 hex digest of the file at mention time; absent for folders.</summary>
+    [JsonPropertyName("sha256")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sha256 { get; init; }
+}
+
 public sealed record Plan
 {
     /// <summary>What will be built, in a few plain sentences.</summary>
@@ -1333,6 +1377,9 @@ public sealed record RunStartedPayload
     [JsonPropertyName("projectNotes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProjectNotesSummary? ProjectNotes { get; init; }
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MentionRef>? Mentions { get; init; }
 }
 
 public sealed record PlanProposedEvent : RunEvent
@@ -3153,6 +3200,13 @@ public enum AuditEntryDecision
     [JsonStringEnumMemberName("needs_approval")] NeedsApproval,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ProjectMentionEntryKind>))]
+public enum ProjectMentionEntryKind
+{
+    [JsonStringEnumMemberName("file")] File,
+    [JsonStringEnumMemberName("folder")] Folder,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<ResumeRunCommit>))]
 public enum ResumeRunCommit
 {
@@ -3176,6 +3230,13 @@ public enum DeveloperRoundKind
     [JsonStringEnumMemberName("security")] Security,
     [JsonStringEnumMemberName("review")] Review,
     [JsonStringEnumMemberName("changes")] Changes,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<MentionRefKind>))]
+public enum MentionRefKind
+{
+    [JsonStringEnumMemberName("file")] File,
+    [JsonStringEnumMemberName("folder")] Folder,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PlanPackageManager>))]

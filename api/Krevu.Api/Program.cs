@@ -40,6 +40,7 @@ builder.Services.AddSingleton<ISecretStore>(sp =>
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ProjectNotesService>();
+builder.Services.AddSingleton<MentionService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<TraceService>();

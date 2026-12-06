@@ -1,7 +1,34 @@
 import type { ProjectsApi } from '../interfaces.ts';
-import type { DraftProjectNotesResponse, Project, ProjectFile, ProjectNotes } from '../types.ts';
+import type { DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionEntry, ProjectMentionList, ProjectNotes } from '../types.ts';
 import { DEMO_FILES, DEMO_PROJECT } from './script.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
+
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'bin', 'obj', '.venv', 'venv', 'dist', 'build', 'target', 'out', '.next']);
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|ico|bmp|pdf|docx?|xlsx?|pptx?|zip|tar|gz|7z|exe|dll|so|dylib|db|sqlite)$/i;
+
+export function isSecretPath(rel: string): boolean {
+  const norm = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+  const segs = norm.split('/').filter(Boolean);
+  for (const s of segs) {
+    const low = s.toLowerCase();
+    if (low === '.env' || low.startsWith('.env.')) return true;
+    if (low.includes('credential') || low.includes('secret')) return true;
+  }
+  const name = segs.at(-1)?.toLowerCase() ?? '';
+  return /\.(key|pem|p12|pfx|jks|keystore|crt|cer|der)$/i.test(name)
+    || /^(id_(rsa|ed25519|dsa|ecdsa).*|service-account.*\.json|firebase-adminsdk.*\.json|\.npmrc|\.pypirc|\.netrc|\.htpasswd)$/i.test(name);
+}
+
+export function mentionPathProblem(raw: string): string | null {
+  const p = raw.trim();
+  if (!p) return 'Empty mention path.';
+  if (p.includes('\\')) return `Mention '${p}' must use forward slashes.`;
+  if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return `Mention '${p}' is outside the workspace.`;
+  const segs = p.split('/');
+  if (segs.includes('..')) return `Mention '${p}' moves outside the workspace ('..' is not allowed).`;
+  if (isSecretPath(p)) return `Mention '${p}' is refused: secret-like files cannot be mentioned.`;
+  return null;
+}
 
 const MAX_NOTES_CHARS = 12_000;
 
@@ -70,6 +97,30 @@ export function createMockProjects(store: KeyValueStore): MockProjects {
       save();
     },
     files: filesOf,
+    async searchFiles(id, query): Promise<ProjectMentionList> {
+      const q = query.trim().replace(/\\/g, '/').toLowerCase();
+      const raw = filesOf(id);
+      const seen = new Set<string>();
+      const entries: ProjectMentionEntry[] = [];
+      for (const f of raw) {
+        const parts = f.path.replace(/\\/g, '/').split('/').filter(Boolean);
+        if (parts.some((s) => SKIP_DIRS.has(s.toLowerCase()))) continue;
+        for (let i = 1; i < parts.length; i++) {
+          const dir = parts.slice(0, i).join('/');
+          if (!seen.has(`d:${dir}`) && (!q || dir.toLowerCase().includes(q))) {
+            seen.add(`d:${dir}`);
+            entries.push({ path: dir, kind: 'folder' });
+          }
+        }
+        if (isSecretPath(f.path) || BINARY_EXT.test(f.path)) continue;
+        if (!seen.has(`f:${f.path}`) && (!q || f.path.toLowerCase().includes(q))) {
+          seen.add(`f:${f.path}`);
+          entries.push({ path: f.path, kind: 'file' });
+        }
+      }
+      entries.sort((a, b) => (a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === 'folder' ? -1 : 1));
+      return { entries: entries.slice(0, 50), truncated: entries.length > 50 };
+    },
     writeFile(id, path, content) {
       const files = filesOf(id);
       const i = files.findIndex((f) => f.path === path);

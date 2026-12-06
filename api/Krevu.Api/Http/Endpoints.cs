@@ -50,10 +50,16 @@ public static class Endpoints
             return project is not null ? Wire.Json(project) : Wire.Error(403, ApiErrorError.Forbidden, "This folder cannot be a project: " + problem);
         });
         app.MapPost("/api/projects/demo", async (ProjectService p, CancellationToken ct) => Wire.Json(await p.AddDemoAsync(ct)));
-        app.MapGet("/api/projects/{id}/files", async (string id, ProjectService p, CancellationToken ct) =>
-            await p.FindAsync(id, ct) is { } row
-                ? Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) })
-                : Wire.NotFound($"project {id}"));
+        app.MapGet("/api/projects/{id}/files", async (string id, HttpRequest req, ProjectService p, MentionService mentions, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            if (req.Query.TryGetValue("query", out var q))
+            {
+                var limit = int.TryParse(req.Query["limit"], out var lim) ? lim : MentionService.DefaultSearchLimit;
+                return Wire.Json(mentions.Search(row.Folder, q.ToString(), limit));
+            }
+            return Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) });
+        });
         app.MapGet("/api/projects/{id}/notes", async (string id, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
         {
             if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");

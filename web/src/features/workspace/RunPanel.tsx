@@ -292,14 +292,14 @@ export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?:
   const running = isOpen(v);
 
   // The next message steers a run that is still going, or starts a follow-up run in this chat.
-  const send = async (text: string) => {
+  const send = async (text: string, extras?: { mentions?: string[] }) => {
     if (!cur.chat) return false;
     if (v && cur.runId && running) {
       chats.append(cur.chat.id, { role: 'user', text });
       runs.steer(cur.runId, text);
       return true;
     }
-    return followUp(cur.chat.id, text);
+    return followUp(cur.chat.id, text, extras);
   };
 
   return (
@@ -318,6 +318,18 @@ export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?:
             {v.projectNotes.preview && (
               <pre className="m-0 mt-1.5 whitespace-pre-wrap font-mono text-[11px] leading-4 text-mute">{v.projectNotes.preview}</pre>
             )}
+          </section>
+        )}
+        {v && v.mentions.length > 0 && (
+          <section className="shrink-0 rounded-[10px] bg-graphite px-3.5 py-2 text-[12px] leading-4 text-bone" data-testid="run-mentions">
+            <span className="font-semibold text-bone">Mentioned paths</span>
+            <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-1.5 p-0">
+              {v.mentions.map((m) => (
+                <li key={m.path} className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] text-bone">
+                  @{m.path}{m.kind === 'folder' ? '/' : ''}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         {v && <StateCards cur={cur} />}

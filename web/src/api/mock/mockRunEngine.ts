@@ -16,7 +16,7 @@
 
 import { CONTRACT_VERSION, type GateKind, type RunEvent } from '../events.ts';
 import { agentLabel } from '../types.ts';
-import type { AgentId, DeveloperSubagent, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
+import type { AgentId, DeveloperSubagent, MentionRef, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
   BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt, planWaves,
@@ -168,11 +168,11 @@ export class MockRunEngine {
   /* ---------------- lifecycle ---------------- */
 
   /** `at` back-dates the run (demo data). */
-  start(p: { chatId: string; projectId: string; prompt: string }, at?: number): string {
+  start(p: { chatId: string; projectId: string; prompt: string; mentions?: MentionRef[] }, at?: number): string {
     const runId = uid('run');
     if (at !== undefined) this.virtualNow = at;
     const s: EngineState = {
-      runId, ...p, phase: 'planning', pc: 0, planVersion: 1, rejects: 0, healAttempt: 0, fixPending: null,
+      runId, chatId: p.chatId, projectId: p.projectId, prompt: p.prompt, phase: 'planning', pc: 0, planVersion: 1, rejects: 0, healAttempt: 0, fixPending: null,
       paused: false, pauseRequested: null, gate: null, approvedWrites: [], skippedWrites: [], editedPaths: [],
       files: {}, cost: 0, tokens: 0, extraCap: 0, startedAt: this.now(),
     };
@@ -186,6 +186,7 @@ export class MockRunEngine {
       projectId: p.projectId,
       prompt: p.prompt,
       ...(notes?.exists ? { projectNotes: { sizeBytes: notes.sizeBytes, preview: notes.preview, truncated: notes.truncated } } : {}),
+      ...(p.mentions?.length ? { mentions: p.mentions } : {}),
     });
     if (at !== undefined) { this.virtualNow = null; return runId; }
     this.next(runId, 200);

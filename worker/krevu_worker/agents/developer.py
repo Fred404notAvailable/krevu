@@ -287,7 +287,7 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 # ---------------- the brief each sub-agent gets ----------------
 
 def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None,
-          notes: str | None = None) -> list[dict]:
+          notes: str | None = None, mentions_text: str | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
     pkgs = task.get("packages") or []
     if pkgs:
@@ -300,6 +300,8 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
             f"Skills to follow:\n{skills_text or '(none)'}")
     if notes:
         user += f"\n\nProject notes (guidance only):\n{notes}"
+    if mentions_text:
+        user += f"\n\nMentioned project paths:\n{mentions_text}"
     if extra:
         user += "\n\n" + extra
     return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)}, {"role": "user", "content": user}]

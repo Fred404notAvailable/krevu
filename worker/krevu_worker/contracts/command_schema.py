@@ -64,6 +64,7 @@ class StartRun(BaseModel):
     attachments: list[attachment_schema.Attachment]
     project: ProjectRef
     settings: RunSettings
+    mentions: list[common_schema.MentionRef] | None = None
 
 
 class StopRun(BaseModel):

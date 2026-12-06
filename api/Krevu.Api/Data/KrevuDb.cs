@@ -60,6 +60,8 @@ public sealed class RunRow
     /// A heal attempt (task fix-n) may write these as well as the plan's files (docs/tool-policy.md).
     /// </summary>
     public string? FailingFilesJson { get; set; }
+    /// <summary>@-mentioned file/folder references (path, kind, sha256 only; never content).</summary>
+    public string? MentionsJson { get; set; }
 }
 
 /// <summary>Append-only: rows are never changed or removed (SaveChanges refuses, and so do SQLite triggers).</summary>

@@ -268,6 +268,10 @@ export interface StartRunRequest {
    * An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.
    */
   eval?: boolean;
+  /**
+   * Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.
+   */
+  mentions?: string[];
 }
 /**
  * POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.
@@ -412,6 +416,7 @@ export interface RunStartedPayload {
   projectId: Id;
   prompt: string;
   projectNotes?: ProjectNotesSummary;
+  mentions?: MentionRef[];
 }
 /**
  * Metadata about KREVU.md shown when a run uses project notes.
@@ -420,6 +425,17 @@ export interface ProjectNotesSummary {
   sizeBytes: number;
   preview: string;
   truncated: boolean;
+}
+/**
+ * A @-mentioned project file or folder reference stored with a run (path and file hash only, never content).
+ */
+export interface MentionRef {
+  path: string;
+  kind: 'file' | 'folder';
+  /**
+   * SHA-256 hex digest of the file at mention time; absent for folders.
+   */
+  sha256?: string;
 }
 /**
  * Which worker step emitted the event: the graph node, its step number in the run, and the attempt. A node that did not finish (a worker or API restart) runs again from its start as a new attempt of the same step; screens show only the latest attempt's events, the stored history keeps all of them.
@@ -1568,6 +1584,20 @@ export interface DraftProjectNotesResponse {
   content: string;
   cost: number;
 }
+/**
+ * One candidate file or folder returned by GET /api/projects/{id}/files?query= (no contents).
+ */
+export interface ProjectMentionEntry {
+  path: string;
+  kind: 'file' | 'folder';
+}
+/**
+ * GET /api/projects/{id}/files?query=...: capped list of safe file and folder paths for @ mentions.
+ */
+export interface ProjectMentionList {
+  entries: ProjectMentionEntry[];
+  truncated: boolean;
+}
 export interface ChatMessage {
   id: Id;
   role: ChatRole;
@@ -1617,6 +1647,7 @@ export interface StartRun {
   attachments: Attachment[];
   project: ProjectRef;
   settings: RunSettings;
+  mentions?: MentionRef[];
 }
 export interface ResumeRun {
   contractVersion: ContractVersion;

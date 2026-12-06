@@ -1,6 +1,10 @@
 import { useApi, useSettings } from '../../api';
 import { useWorkspace } from './store';
 
+export interface StartPromptExtras {
+  mentions?: string[];
+}
+
 /** Start a run in a new chat, or a follow-up run in an existing one. Blocked starts say why. */
 export function useStartRun() {
   const api = useApi();
@@ -9,17 +13,22 @@ export function useStartRun() {
   const setBlocked = useWorkspace((s) => s.setBlocked);
   const setDraft = useWorkspace((s) => s.setDraft);
 
-  const startNew = async (prompt: string): Promise<boolean> => {
+  const startNew = async (prompt: string, extras?: StartPromptExtras): Promise<boolean> => {
     const projectId = settings.projectId;
     if (!projectId || !prompt.trim()) return false;
     const chat = await api.chats.create({ projectId, prompt });
-    const r = await api.runs.start({ chatId: chat.id, prompt });
-    if (!r.ok) {
-      // Nothing ran: drop the empty chat and keep the prompt as a draft.
+    try {
+      const r = await api.runs.start({ chatId: chat.id, prompt, ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}) });
+      if (!r.ok) {
+        // Nothing ran: drop the empty chat and keep the prompt as a draft.
+        api.chats.remove(chat.id);
+        setBlocked(r.reason);
+        setDraft(prompt);
+        return false;
+      }
+    } catch (e) {
       api.chats.remove(chat.id);
-      setBlocked(r.reason);
-      setDraft(prompt);
-      return false;
+      throw e;
     }
     setBlocked(null);
     setDraft('');
@@ -27,10 +36,10 @@ export function useStartRun() {
     return true;
   };
 
-  const followUp = async (chatId: string, prompt: string): Promise<boolean> => {
-    api.chats.append(chatId, { role: 'user', text: prompt });
-    const r = await api.runs.start({ chatId, prompt });
+  const followUp = async (chatId: string, prompt: string, extras?: StartPromptExtras): Promise<boolean> => {
+    const r = await api.runs.start({ chatId, prompt, ...(extras?.mentions?.length ? { mentions: extras.mentions } : {}) });
     if (!r.ok) { setBlocked(r.reason); return false; }
+    api.chats.append(chatId, { role: 'user', text: prompt });
     setBlocked(null);
     useWorkspace.getState().resetRunUi();
     return true;

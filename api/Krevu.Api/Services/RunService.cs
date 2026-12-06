@@ -9,7 +9,7 @@ namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
     ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
-    ProjectNotesService? projectNotes = null)
+    ProjectNotesService? projectNotes = null, MentionService? mentions = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -43,6 +43,13 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (await chats.FindAsync(req.ChatId, ct) is not { } chat) return (null, Wire.NotFound($"chat {req.ChatId}"));
         if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
         if (req.Eval == true && EvalRefusal(project.Folder) is { } refusal) return (null, Wire.Error(403, ApiErrorError.Forbidden, refusal));
+        List<MentionRef> mentionRefs = [];
+        if (req.Mentions is { Count: > 0 } && mentions is not null)
+        {
+            var (resolved, mentionProblem) = mentions.Resolve(project.Folder, req.Mentions);
+            if (resolved is null) return (null, Wire.Error(403, ApiErrorError.Forbidden, mentionProblem ?? "Mention refused."));
+            mentionRefs = resolved;
+        }
         if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
         if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
         // The graph engine's Developer and QA work in Docker (docs/sandbox.md); the Phase 2 script does not.
@@ -52,10 +59,12 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
             return (Blocked(StartBlock.NoKey), null);
 
         var s = await settings.GetAsync(ct);
+        var mentionsArray = mentionRefs.Count > 0 ? JsonNode.Parse(KrevuJson.Write(mentionRefs))!.AsArray() : null;
         var run = new RunRow
         {
             Id = Wire.NewId("run"), ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
             StartedAt = Clock.Now(time), CostCap = s.CostCap, Eval = req.Eval == true,
+            MentionsJson = mentionsArray?.ToJsonString(),
         };
         db.Runs.Add(run);
         await db.SaveChangesAsync(ct);
@@ -63,14 +72,19 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         var startedPayload = new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt };
         if (projectNotes?.Summary(project.Folder) is { } notesSummary)
             startedPayload["projectNotes"] = JsonNode.Parse(KrevuJson.Write(notesSummary));
+        if (mentionsArray is not null)
+            startedPayload["mentions"] = mentionsArray.DeepClone();
         await hub.AppendAsync(hub.Make("run.started", run.Id, startedPayload), ct);
 
-        var command = KrevuJson.Read<WorkerCommand>(new JsonObject
+        var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
             ["attachments"] = new JsonArray(), ["project"] = new JsonObject { ["projectId"] = project.Id },
             ["settings"] = new JsonObject { ["costCap"] = s.CostCap },
-        }.ToJsonString());
+        };
+        if (mentionsArray is not null)
+            cmdObj["mentions"] = mentionsArray.DeepClone();
+        var command = KrevuJson.Read<WorkerCommand>(cmdObj.ToJsonString());
         if (!await worker.SendAsync(command, ct))
             await FailAsync(run.Id, "interrupted", "Could not reach the worker. Start the run again.", ct);
         return (new StartRunResult { Ok = true, RunId = run.Id }, null);

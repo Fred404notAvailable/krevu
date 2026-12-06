@@ -9,8 +9,8 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectNotes, RunSummary, Session,
-  Settings, StartRunResult,
+  Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes,
+  RunSummary, Session, Settings, StartRunResult,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -54,6 +54,7 @@ export interface ProjectsApi {
   addDemo(): Promise<Project>;
   locate(id: string, folder: string): void;
   files(id: string): ProjectFile[];
+  searchFiles(id: string, query: string): Promise<ProjectMentionList>;
   writeFile(id: string, path: string, content: string): void;
   notes(id: string): Promise<ProjectNotes>;
   saveNotes(id: string, content: string): Promise<ProjectNotes>;
@@ -88,7 +89,7 @@ export interface ChatsApi {
 
 
 export interface RunsApi {
-  start(p: { chatId: string; prompt: string }): Promise<StartRunResult>;
+  start(p: { chatId: string; prompt: string; mentions?: string[] }): Promise<StartRunResult>;
   get(runId: string): RunSummary | undefined;
   list(): RunSummary[];
   /** Past events, oldest first. */

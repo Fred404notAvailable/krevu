@@ -535,6 +535,10 @@ public sealed record TraceTool
     [JsonPropertyName("count")]
     [JsonRequired]
     public required int Count { get; init; }
+    /// <summary>Approval rule IDs that auto-allowed matching calls.</summary>
+    [JsonPropertyName("ruleIds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? RuleIds { get; init; }
 }
 
 /// <summary>GET /api/runs/{id}/audit: the run's ToolAudit as JSON, with the trace's redaction rules: every argument that could hold content (file text, a patch, a command, a query) is replaced by its size, the rest is checked for secrets. Also the critical findings accepted at Gate 2, with their reasons.</summary>
@@ -589,6 +593,10 @@ public sealed record AuditEntry
     [JsonPropertyName("error")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
+    /// <summary>Approval rule ID that allowed this call when it would otherwise need approval.</summary>
+    [JsonPropertyName("ruleId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RuleId { get; init; }
 }
 
 /// <summary>GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.</summary>
@@ -707,6 +715,48 @@ public sealed record SaveTaskTemplateRequest
     [JsonPropertyName("hidden")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Hidden { get; init; }
+}
+
+/// <summary>Per-project approval rule created in Settings for calls that otherwise return needs_approval. Can never override deny, enable network, or widen workspace paths.</summary>
+public sealed record ApprovalRule
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("pattern")]
+    [JsonRequired]
+    public required string Pattern { get; init; }
+    [JsonPropertyName("createdAt")]
+    [JsonRequired]
+    public required string CreatedAt { get; init; }
+}
+
+/// <summary>GET /api/approval-rules: approval rules for one project or all projects.</summary>
+public sealed record ApprovalRuleList
+{
+    [JsonPropertyName("rules")]
+    [JsonRequired]
+    public required IReadOnlyList<ApprovalRule> Rules { get; init; }
+}
+
+/// <summary>POST /api/approval-rules or PUT /api/approval-rules/{id}.</summary>
+public sealed record SaveApprovalRuleRequest
+{
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("pattern")]
+    [JsonRequired]
+    public required string Pattern { get; init; }
 }
 
 public sealed record Attachment

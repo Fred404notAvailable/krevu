@@ -46,6 +46,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         public DateTimeOffset AnyStart = DateTimeOffset.MaxValue, AnyEnd = DateTimeOffset.MinValue;
         public List<AgentId> Agents = [];
         public Dictionary<(string Tool, string Decision), int> Tools = [];
+        public Dictionary<(string Tool, string Decision), HashSet<string>> ToolRuleIds = [];
     }
 
     private sealed class AgentAcc
@@ -267,7 +268,15 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
             var decision = row.Decision is "allowed" or "denied" or "needs_approval" ? row.Decision : "unknown";
             if (decision == "denied") denied++;
             if (DateTimeOffset.TryParse(row.At, out var at) && SpanAt(at) is { } sp)
+            {
                 sp.Tools[(row.Tool, decision)] = sp.Tools.GetValueOrDefault((row.Tool, decision)) + 1;
+                if (!string.IsNullOrEmpty(row.RuleId))
+                {
+                    if (!sp.ToolRuleIds.TryGetValue((row.Tool, decision), out var rset))
+                        sp.ToolRuleIds[(row.Tool, decision)] = rset = new HashSet<string>(StringComparer.Ordinal);
+                    rset.Add(row.RuleId);
+                }
+            }
             if (TryEnum<AgentId>(row.Agent, out var agent))
             {
                 var acc = Acc(agent);
@@ -291,7 +300,13 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 InputTokens = split ? s.In : null, CachedTokens = split ? s.Cached : null, OutputTokens = split ? s.Out : null,
                 Cost = Math.Round(s.Cost, 6), Heal = s.Heal > 0 ? s.Heal : null, Skipped = s.Skipped,
                 Tools = [.. s.Tools.OrderBy(t => t.Key.Tool, StringComparer.Ordinal).ThenBy(t => t.Key.Decision, StringComparer.Ordinal)
-                    .Select(t => new TraceTool { Tool = t.Key.Tool, Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision), Count = t.Value })],
+                    .Select(t => new TraceTool
+                    {
+                        Tool = t.Key.Tool,
+                        Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision),
+                        Count = t.Value,
+                        RuleIds = s.ToolRuleIds.TryGetValue(t.Key, out var rids) && rids.Count > 0 ? [.. rids.Order(StringComparer.Ordinal)] : null,
+                    })],
             };
         }).ToList();
 
@@ -411,6 +426,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     At = r.At, RequestId = r.RequestId, Agent = r.Agent, Subagent = r.Subagent, Tool = r.Tool,
                     Decision = Wire.ParseEnum<AuditEntryDecision>(r.Decision), Reason = Short(r.Reason), Arguments = args,
                     Ok = has ? res.Ok : null, Error = has && res.Error is { Length: > 0 } err ? Short(err) : null,
+                    RuleId = r.RuleId,
                 };
             })],
             Acknowledged = [.. (acknowledged ?? []).OfType<JsonObject>().Select(a => new Acknowledgement

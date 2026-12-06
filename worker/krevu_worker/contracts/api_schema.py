@@ -200,6 +200,10 @@ class TraceTool(BaseModel):
     tool: str
     decision: Literal['allowed', 'denied', 'needs_approval', 'unknown']
     count: Annotated[int, Field(ge=1)]
+    ruleIds: Annotated[
+        list[str] | None,
+        Field(description='Approval rule IDs that auto-allowed matching calls.'),
+    ] = None
 
 
 class ProjectNotes(BaseModel):
@@ -433,6 +437,39 @@ class AuditEntry(BaseModel):
     error: Annotated[
         str | None, Field(description="The error's code, when it failed.")
     ] = None
+    ruleId: Annotated[
+        str | None,
+        Field(
+            description='Approval rule ID that allowed this call when it would otherwise need approval.'
+        ),
+    ] = None
+
+
+class ApprovalRule(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Annotated[str, Field(min_length=1)]
+    projectId: common_schema.Id
+    tool: Annotated[str, Field(min_length=1)]
+    pattern: Annotated[str, Field(max_length=240, min_length=1)]
+    createdAt: common_schema.Timestamp
+
+
+class ApprovalRuleList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    rules: list[ApprovalRule]
+
+
+class SaveApprovalRuleRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    projectId: common_schema.Id
+    tool: Annotated[str, Field(min_length=1)]
+    pattern: Annotated[str, Field(max_length=240, min_length=1)]
 
 
 class ChatList(BaseModel):

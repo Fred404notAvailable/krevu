@@ -26,7 +26,7 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
 public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null,
-    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null)
+    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null)
 {
     /// <summary>Phase 7: the one MCP tool (docs/mcp-host.md). Its server, tool and arguments are inside it.</summary>
     public const string McpCall = "mcp.call";
@@ -206,6 +206,31 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         string reason;
         if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
         else (decision, reason) = Decide(req, workspace, run);
+        string? appliedRuleId = null;
+
+        // If Settings "Approve each file write" is on, allowed writes pause for approval unless a project rule matches.
+        if (decision == ToolDecision.Allowed && WorkTools.Writes.Contains(req.Tool))
+        {
+            var settingsRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "settings", ct);
+            if (settingsRow is not null && KrevuJson.Read<Settings>(settingsRow.Json).Approvals.GateBeforeWrite)
+            {
+                decision = ToolDecision.NeedsApproval;
+                reason = $"{req.Tool} requires approval before writing when GateBeforeWrite is enabled.";
+            }
+        }
+
+        // Security invariant: approval rules ONLY apply when the base decision is NeedsApproval (never override Denied).
+        if (decision == ToolDecision.NeedsApproval && approvalRules is not null)
+        {
+            var projectId = await db.Runs.AsNoTracking().Where(r => r.Id == req.RunId).Select(r => r.ProjectId).FirstOrDefaultAsync(ct);
+            if (projectId is not null && await approvalRules.MatchAsync(projectId, req.Tool, req.Arguments, ct) is { } matched)
+            {
+                decision = ToolDecision.Allowed;
+                appliedRuleId = matched.Id;
+                reason = $"{reason} Auto-approved by rule {matched.Id}.";
+            }
+        }
+
         var now = Clock.Now(time);
         var audit = new ToolAuditRow
         {
@@ -213,6 +238,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
             Tool = req.Tool, ArgumentsJson = Redactor.Json(req.Arguments.ToJsonString()),
             Decision = decision switch { ToolDecision.Allowed => "allowed", ToolDecision.Denied => "denied", _ => "needs_approval" },
             Reason = Redactor.Text(reason),
+            RuleId = appliedRuleId,
         };
         db.ToolAudit.Add(audit);
         ToolResponse answer;

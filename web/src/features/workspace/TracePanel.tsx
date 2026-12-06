@@ -96,6 +96,10 @@ export function TracePanel({ view }: { view: RunView | null }) {
               </span>
               <span className="font-mono text-mute">
                 {duration(s.durationMs)}{s.modelCalls ? ` · ${money(s.cost)}` : ''}{s.tools.length ? ` · ${s.tools.reduce((n, t) => n + t.count, 0)} tools` : ''}
+                {(() => {
+                  const rids = [...new Set(s.tools.flatMap((t) => t.ruleIds ?? []))];
+                  return rids.length > 0 ? <span data-testid="trace-rule-ids"> · rules: {rids.join(', ')}</span> : null;
+                })()}
               </span>
             </li>
           ))}

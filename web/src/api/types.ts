@@ -9,9 +9,10 @@
 import type { AgentId, DeveloperSubagent } from './generated/contracts.ts';
 
 export type {
-  AgentId, Attachment, DeveloperSubagent, DraftProjectNotesResponse, MentionRef, Plan, PlanTask, Project, ProjectFile,
-  ProjectMentionEntry, ProjectMentionList, ProjectNotes, ProjectNotesSummary, RunPhase, RunSummary, SaveTaskTemplateRequest,
-  StartBlock, StartRunResult, TaskTemplate, TaskTemplateList, TestResult, TraceAttachment,
+  AgentId, ApprovalRule, ApprovalRuleList, Attachment, DeveloperSubagent, DraftProjectNotesResponse, MentionRef, Plan,
+  PlanTask, Project, ProjectFile, ProjectMentionEntry, ProjectMentionList, ProjectNotes, ProjectNotesSummary, RunPhase,
+  RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, StartBlock, StartRunResult, TaskTemplate, TaskTemplateList,
+  TestResult, TraceAttachment,
 } from './generated/contracts.ts';
 
 /** The crew, in the order a run reaches them. Healing is a loop QA and the Developer run, not an agent. */

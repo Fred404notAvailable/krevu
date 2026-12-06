@@ -11,8 +11,8 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
-import type { Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
+import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -85,6 +85,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const hidden = new Set<string>();
   const runs = new Map<string, RunSummary>();
   let templateList: TaskTemplate[] = [];
+  let approvalRuleList: ApprovalRule[] = [];
   const events = new Map<string, RunEvent[]>();
   const streams = new Map<string, RunStream>();
 
@@ -93,6 +94,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const chatsChanged = new Emitter();
   const runsChanged = new Emitter();
   const templatesChanged = new Emitter();
+  const approvalRulesChanged = new Emitter();
   const perRun = new Map<string, Emitter<[RunEvent]>>();
 
   const toChat = (c: C.Chat): Chat => ({
@@ -103,6 +105,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   async function loadSettings() { settings = await call<C.Settings>('GET', '/api/settings'); settingsChanged.emit(); }
   async function loadTemplates() { templateList = (await call<TaskTemplateList>('GET', '/api/templates')).templates; templatesChanged.emit(); }
+  async function loadApprovalRules() { approvalRuleList = (await call<ApprovalRuleList>('GET', '/api/approval-rules')).rules; approvalRulesChanged.emit(); }
   async function loadProjects() {
     const list = await call<C.ProjectList>('GET', '/api/projects');
     projects.clear();
@@ -452,7 +455,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   /* ---------------- start ---------------- */
 
-  await Promise.all([loadSettings(), loadProjects(), loadTemplates()]);
+  await Promise.all([loadSettings(), loadProjects(), loadTemplates(), loadApprovalRules()]);
   await loadRuns();
   await loadChats();
   // Runs still moving get their stream now, so lists and badges stay current.
@@ -477,6 +480,25 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     subscribe: (cb) => templatesChanged.on(cb),
   };
 
+  const approvalRulesApi: ApprovalRulesApi = {
+    list: (projectId?: string) => (projectId ? approvalRuleList.filter((r) => r.projectId === projectId) : approvalRuleList),
+    async create(req: SaveApprovalRuleRequest) {
+      const created = await call<ApprovalRule>('POST', '/api/approval-rules', req);
+      await loadApprovalRules();
+      return created;
+    },
+    async update(id: string, req: SaveApprovalRuleRequest) {
+      const updated = await call<ApprovalRule>('PUT', `/api/approval-rules/${encodeURIComponent(id)}`, req);
+      await loadApprovalRules();
+      return updated;
+    },
+    async remove(id: string) {
+      await call('DELETE', `/api/approval-rules/${encodeURIComponent(id)}`);
+      await loadApprovalRules();
+    },
+    subscribe: (cb) => approvalRulesChanged.on(cb),
+  };
+
   return {
     auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
     settings: settingsApi,
@@ -484,6 +506,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     chats: chatsApi,
     runs: runsApi,
     templates: templatesApi,
+    approvalRules: approvalRulesApi,
     close() { for (const s of streams.values()) s.close(); },
   };
 }

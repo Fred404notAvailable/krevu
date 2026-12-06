@@ -1557,6 +1557,10 @@ export interface TraceTool {
   tool: string;
   decision: 'allowed' | 'denied' | 'needs_approval' | 'unknown';
   count: number;
+  /**
+   * Approval rule IDs that auto-allowed matching calls.
+   */
+  ruleIds?: string[];
 }
 /**
  * Attachment summary in a run trace (name and size only).
@@ -1591,6 +1595,10 @@ export interface AuditEntry {
    * The error's code, when it failed.
    */
   error?: string;
+  /**
+   * Approval rule ID that allowed this call when it would otherwise need approval.
+   */
+  ruleId?: string;
 }
 /**
  * Any JSON object.
@@ -1663,6 +1671,30 @@ export interface SaveTaskTemplateRequest {
   description?: string;
   body?: string;
   hidden?: boolean;
+}
+/**
+ * Per-project approval rule created in Settings for calls that otherwise return needs_approval. Can never override deny, enable network, or widen workspace paths.
+ */
+export interface ApprovalRule {
+  id: string;
+  projectId: Id;
+  tool: string;
+  pattern: string;
+  createdAt: Timestamp;
+}
+/**
+ * GET /api/approval-rules: approval rules for one project or all projects.
+ */
+export interface ApprovalRuleList {
+  rules: ApprovalRule[];
+}
+/**
+ * POST /api/approval-rules or PUT /api/approval-rules/{id}.
+ */
+export interface SaveApprovalRuleRequest {
+  projectId: Id;
+  tool: string;
+  pattern: string;
 }
 export interface ChatMessage {
   id: Id;

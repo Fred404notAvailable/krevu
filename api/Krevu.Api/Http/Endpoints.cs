@@ -203,6 +203,27 @@ public static class Endpoints
             return removed ? Results.NoContent() : Wire.NotFound($"template {id}");
         });
 
+        // Approval rules are managed ONLY through Settings endpoints (never from worker/internal calls).
+        app.MapGet("/api/approval-rules", async (string? projectId, ApprovalRuleService rules, CancellationToken ct) =>
+            Wire.Json(await rules.ListAsync(projectId, ct)));
+        app.MapPost("/api/approval-rules", async (HttpRequest req, ApprovalRuleService rules, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveApprovalRuleRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (created, problem) = await rules.CreateAsync(body.Value!, ct);
+            return created is not null ? Wire.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid approval rule.");
+        });
+        app.MapPut("/api/approval-rules/{id}", async (string id, HttpRequest req, ApprovalRuleService rules, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveApprovalRuleRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (updated, problem, notFound) = await rules.UpdateAsync(id, body.Value!, ct);
+            if (notFound) return Wire.NotFound($"approval rule {id}");
+            return updated is not null ? Wire.Json(updated) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid approval rule.");
+        });
+        app.MapDelete("/api/approval-rules/{id}", async (string id, ApprovalRuleService rules, CancellationToken ct) =>
+            await rules.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"approval rule {id}"));
+
         app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(s.View(await s.GetAsync(ct))));
         app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

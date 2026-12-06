@@ -9,8 +9,8 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList,
-  ProjectNotes, RunSummary, SaveTaskTemplateRequest, Session, Settings, StartRunResult, TaskTemplate,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList,
+  ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Session, Settings, StartRunResult, TaskTemplate,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -139,6 +139,14 @@ export interface TemplatesApi {
   subscribe(cb: () => void): Unsubscribe;
 }
 
+export interface ApprovalRulesApi {
+  list(projectId?: string): ApprovalRule[];
+  create(req: SaveApprovalRuleRequest): Promise<ApprovalRule>;
+  update(id: string, req: SaveApprovalRuleRequest): Promise<ApprovalRule>;
+  remove(id: string): Promise<void>;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
 export interface Api {
   auth: AuthApi;
   settings: SettingsApi;
@@ -146,4 +154,5 @@ export interface Api {
   chats: ChatsApi;
   runs: RunsApi;
   templates: TemplatesApi;
+  approvalRules: ApprovalRulesApi;
 }

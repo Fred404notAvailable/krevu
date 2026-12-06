@@ -11,6 +11,7 @@ import { mask, money } from '../../lib/format';
 import { TopBarContent } from '../shell/TopBar';
 import { ProviderNote } from './ProviderNote';
 import { TemplatesSection } from './TemplatesSection';
+import { ApprovalRulesSection } from './ApprovalRulesSection';
 import { useWorkspace } from '../workspace/store';
 
 const CodeEditor = lazy(() => import('../editor/CodeEditor').then((m) => ({ default: m.CodeEditor })));
@@ -220,6 +221,7 @@ export function SettingsPage() {
         <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">
           <Toggle id="appr-plan" label="Approve every plan" detail="Always on. The crew writes no code until you approve the plan." checked disabled onChange={() => {}} />
           <Toggle id="appr-write" label="Approve each file write" detail="The crew asks before it creates or changes each file. Switch off once you trust it." checked={s.approvals.gateBeforeWrite} onChange={(v) => api.settings.update({ approvals: { gateBeforeWrite: v } })} />
+          <ApprovalRulesSection />
         </Section>
 
         <Section id="cost" title="Cost cap" intro="A run pauses when it reaches this cost, so you can raise the cap or stop.">

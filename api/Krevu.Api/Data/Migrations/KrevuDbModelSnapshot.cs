@@ -297,6 +297,9 @@ namespace Krevu.Api.Data.Migrations
                     b.Property<string>("ResultSummary")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RuleId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RunId")
                         .IsRequired()
                         .HasColumnType("TEXT");

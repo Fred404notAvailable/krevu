@@ -827,6 +827,13 @@
         "count": {
           "type": "integer",
           "minimum": 1
+        },
+        "ruleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Approval rule IDs that auto-allowed matching calls."
         }
       }
     },
@@ -910,6 +917,10 @@
         "error": {
           "type": "string",
           "description": "The error's code, when it failed."
+        },
+        "ruleId": {
+          "type": "string",
+          "description": "Approval rule ID that allowed this call when it would otherwise need approval."
         }
       }
     },
@@ -1106,6 +1117,79 @@
         },
         "hidden": {
           "type": "boolean"
+        }
+      }
+    },
+    "ApprovalRule": {
+      "description": "Per-project approval rule created in Settings for calls that otherwise return needs_approval. Can never override deny, enable network, or widen workspace paths.",
+      "type": "object",
+      "required": [
+        "id",
+        "projectId",
+        "tool",
+        "pattern",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "ApprovalRuleList": {
+      "description": "GET /api/approval-rules: approval rules for one project or all projects.",
+      "type": "object",
+      "required": [
+        "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApprovalRule"
+          }
+        }
+      }
+    },
+    "SaveApprovalRuleRequest": {
+      "description": "POST /api/approval-rules or PUT /api/approval-rules/{id}.",
+      "type": "object",
+      "required": [
+        "projectId",
+        "tool",
+        "pattern"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
         }
       }
     }

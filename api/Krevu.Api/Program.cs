@@ -42,6 +42,7 @@ builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ProjectNotesService>();
 builder.Services.AddSingleton<MentionService>();
 builder.Services.AddSingleton<TemplateService>();
+builder.Services.AddSingleton<ApprovalRuleService>();
 builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();

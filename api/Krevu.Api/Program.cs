@@ -67,6 +67,7 @@ builder.Services.AddSingleton<LicencePolicy>();
 builder.Services.AddSingleton<ApprovalLearningService>();
 builder.Services.AddSingleton<HookService>();
 builder.Services.AddSingleton<CrewProfileService>();
+builder.Services.AddSingleton<DataSafetyService>();
 builder.Services.AddSingleton<SnapshotStore>();
 builder.Services.AddSingleton<PasscodeService>();
 builder.Services.AddSingleton<IdeSyncService>();

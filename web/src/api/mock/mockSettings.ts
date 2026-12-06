@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvals: { gateBeforeWrite: false },
   ideCompletionEnabled: false,
   learnFromApprovals: false,
+  retentionDays: 30,
   dev: { dockerDown: false, noModelKey: false, healingExhausted: false, slowMode: false, modelApiOffline: false },
 };
 

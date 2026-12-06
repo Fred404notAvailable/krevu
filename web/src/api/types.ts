@@ -83,6 +83,8 @@ export interface Settings {
   ideCompletionEnabled?: boolean;
   /** Optional local approval history hints for Prompt Optimizer (off by default). */
   learnFromApprovals?: boolean;
+  /** Days to retain finished run artifacts, screenshots, and rewind snapshots (0 = keep forever). */
+  retentionDays?: number;
   dev: DevSwitches;
 }
 

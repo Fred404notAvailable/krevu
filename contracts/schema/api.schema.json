@@ -429,6 +429,10 @@
         },
         "learnFromApprovals": {
           "type": "boolean"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

@@ -279,6 +279,9 @@ public sealed record SettingsPatch
     [JsonPropertyName("learnFromApprovals")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LearnFromApprovals { get; init; }
+    [JsonPropertyName("retentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RetentionDays { get; init; }
 }
 
 /// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
@@ -3268,6 +3271,10 @@ public sealed record Settings
     [JsonPropertyName("learnFromApprovals")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LearnFromApprovals { get; init; }
+    /// <summary>Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever).</summary>
+    [JsonPropertyName("retentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RetentionDays { get; init; }
 }
 
 /// <summary>The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.</summary>

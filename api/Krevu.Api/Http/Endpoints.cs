@@ -448,6 +448,26 @@ public static class Endpoints
         });
         app.MapGet("/api/runs/{id}/crew", async (string id, CrewProfileService crew, CancellationToken ct) =>
             Results.Json(new { runId = id, profileId = await crew.GetRunProfileIdAsync(id, ct) ?? "builtin" }, CrewProfileService.WebJson));
+
+        app.MapPost("/api/data/prune", async (HttpRequest req, SettingsStore store, DataSafetyService dataSafety, CancellationToken ct) =>
+        {
+            var s = await store.GetAsync(ct);
+            int? overrideDays = null;
+            if (req.ContentLength is > 0)
+            {
+                try
+                {
+                    var node = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject;
+                    if (node?["retentionDays"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<int>(out var d) && d >= 0)
+                        overrideDays = d;
+                }
+                catch { }
+            }
+            var days = overrideDays ?? s.RetentionDays ?? 30;
+            return Results.Json(await dataSafety.PruneOldRunsAsync(days, ct), CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/data/backup", (DataSafetyService dataSafety) =>
+            Results.Json(dataSafety.CreateBackup(), CrewProfileService.WebJson));
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

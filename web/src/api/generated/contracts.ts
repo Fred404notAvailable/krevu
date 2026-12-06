@@ -1414,6 +1414,7 @@ export interface SettingsPatch {
   gitAuthor?: GitAuthor1;
   ideCompletionEnabled?: boolean;
   learnFromApprovals?: boolean;
+  retentionDays?: number;
 }
 export interface Approvals {
   /**
@@ -1955,6 +1956,10 @@ export interface Settings {
    * Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.
    */
   learnFromApprovals?: boolean;
+  /**
+   * Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever).
+   */
+  retentionDays?: number;
 }
 export interface ToolRequest {
   contractVersion: ContractVersion;

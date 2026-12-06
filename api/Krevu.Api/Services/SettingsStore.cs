@@ -27,6 +27,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
         ModelKeys = [],
         IdeCompletionEnabled = false,
         LearnFromApprovals = false,
+        RetentionDays = 30,
     };
 
     public static string SecretName(string keyId) => $"Krevu/model-key/{keyId}";
@@ -39,6 +40,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
         {
             IdeCompletionEnabled = s.IdeCompletionEnabled ?? false,
             LearnFromApprovals = s.LearnFromApprovals ?? false,
+            RetentionDays = s.RetentionDays ?? 30,
             ModelGateway = null,
             ModelImages = null,
             InrRate = null,
@@ -86,6 +88,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
             GitAuthor = p.GitAuthor ?? s.GitAuthor,
             IdeCompletionEnabled = p.IdeCompletionEnabled ?? s.IdeCompletionEnabled ?? false,
             LearnFromApprovals = p.LearnFromApprovals ?? s.LearnFromApprovals ?? false,
+            RetentionDays = p.RetentionDays ?? s.RetentionDays ?? 30,
             Models = m,
         }, ct);
     }

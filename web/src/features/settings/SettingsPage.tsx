@@ -290,6 +290,25 @@ export function SettingsPage() {
         <Section id="account" title="Account" intro="You are signed in on this machine.">
           <Button onClick={() => { api.auth.signOut(); navigate('/login'); }}>Sign out</Button>
           {api.auth.passcodeStatus && <PasscodeControl />}
+          <div className="mt-5 border-t border-line pt-4" data-testid="retention-settings">
+            <label htmlFor="retention-days" className="block font-mono text-[11px] uppercase text-mute">
+              Data retention (days · 0 keeps forever)
+            </label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                id="retention-days"
+                type="number"
+                min={0}
+                value={s.retentionDays ?? 30}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 0) api.settings.update({ retentionDays: n });
+                }}
+                className="h-9 w-28 rounded-[8px] bg-graphite px-3 font-mono text-sm text-bone"
+              />
+              <span className="text-xs text-mute">Controls pruning of old run screenshots and rewind snapshots.</span>
+            </div>
+          </div>
         </Section>
       </div>
 

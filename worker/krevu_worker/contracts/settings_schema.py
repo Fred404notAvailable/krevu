@@ -98,3 +98,10 @@ class Settings(BaseModel):
             description='Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.'
         ),
     ] = None
+    retentionDays: Annotated[
+        int | None,
+        Field(
+            description='Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever).',
+            ge=0,
+        ),
+    ] = None

@@ -17,3 +17,6 @@ Recorded licences of dependencies and container artifacts added or verified from
 | `coder/code-server` | `4.146.0` | MIT | GitHub `coder/code-server` `LICENSE` (`sandbox/images/ide/Dockerfile`) |
 | `nromanov.dotrush` (C# LSP) | `26.11.307` | MIT | Open VSX `nromanov/dotrush` / GitHub `JaneySprings/DotRush` `LICENSE` (`sandbox/images/ide/Dockerfile`) |
 | `detachhead.basedpyright` (Python LSP) | `1.40.2` | MIT | Open VSX `detachhead/basedpyright` / GitHub `DetachHead/basedpyright` (`sandbox/images/ide/Dockerfile`) |
+| `semgrep` | `1.188.0` | LGPL-2.1 (CLI tool inside isolated scan image) | PyPI (`sandbox/images/scan/Dockerfile`) |
+| `gitleaks` | `8.30.1` | MIT | GitHub `gitleaks/gitleaks` (`sandbox/images/scan/Dockerfile`) |
+| `osv-scanner` | `2.7.1` | Apache-2.0 | GitHub `google/osv-scanner` (`sandbox/images/scan/Dockerfile`) |

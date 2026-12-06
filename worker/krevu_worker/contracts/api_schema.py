@@ -372,6 +372,7 @@ class SettingsPatch(BaseModel):
     gitAuthor: settings_schema.GitAuthor | None = None
     ideCompletionEnabled: bool | None = None
     learnFromApprovals: bool | None = None
+    retentionDays: Annotated[int | None, Field(ge=0)] = None
 
 
 class TraceSubagent(BaseModel):

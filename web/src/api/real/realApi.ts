@@ -195,6 +195,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     ...(settings.inrRate !== undefined ? { inrRate: settings.inrRate } : {}),
     ideCompletionEnabled: settings.ideCompletionEnabled ?? false,
     learnFromApprovals: settings.learnFromApprovals ?? false,
+    retentionDays: settings.retentionDays ?? 30,
     dev,
   });
   let settingsView = (): Settings => webSettings();
@@ -214,6 +215,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (p.approvals) patch.approvals = { ...settings.approvals, ...p.approvals };
       if (p.ideCompletionEnabled !== undefined) patch.ideCompletionEnabled = p.ideCompletionEnabled;
       if (p.learnFromApprovals !== undefined) patch.learnFromApprovals = p.learnFromApprovals;
+      if (p.retentionDays !== undefined) patch.retentionDays = p.retentionDays;
       // Shown at once; the API's answer replaces it.
       settings = {
         ...settings, ...(patch as Partial<C.Settings>),

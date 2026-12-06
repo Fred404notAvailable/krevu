@@ -99,6 +99,35 @@ export interface IdeSyncState {
   agentEdited: string[];
 }
 
+export interface DiffLineComment {
+  path: string;
+  line: number;
+  body: string;
+}
+
+export interface PreviewSessionInfo {
+  url: string;
+  previewToken: string;
+  port: number;
+  containerName: string;
+}
+
+export interface SnapshotSummary {
+  id: string;
+  seq: number;
+  step: string;
+  at: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface UndoRunResult {
+  ok: boolean;
+  runId: string;
+  branch: string;
+  commitSha: string;
+}
+
 export const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'Local model (Ollama)'] as const;
 
 /** The status word every list shows. */

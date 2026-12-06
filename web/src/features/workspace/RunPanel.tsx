@@ -14,6 +14,7 @@ import { buildFeed, type FeedEntry } from './feed';
 import { GateCard } from './GateCard';
 import { OpenFolderDialog } from './OpenFolderDialog';
 import { PromptBox, StartBlocked } from './PromptBox';
+import { ReplayRewindSection } from './ReplayRewindSection';
 import { CANNOT_VIEW_IMAGE_MESSAGE, formatAttachmentSize } from './attachments';
 import { download, runReport, slug } from './report';
 import { useWorkspace } from './store';
@@ -162,6 +163,13 @@ function StateCards({ cur }: { cur: Current }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>
           <Button size="md" variant="ghost" onClick={() => { if (cur.chat) { download(`krevu-${slug(cur.chat.title)}.md`, runReport(cur.chat, v)); toast({ tone: 'pass', text: 'Report exported.', detail: 'Saved as a Markdown file.' }); } }}>Export</Button>
+          {runs.undoRun && v.commit?.sha && cur.runId && (
+            <Button size="md" variant="ghost" onClick={() => {
+              runs.undoRun!(cur.runId as string)
+                .then((r) => toast({ tone: 'pass', text: `Created undo branch ${r.branch}.` }))
+                .catch((e: unknown) => toast({ tone: 'fail', text: e instanceof Error ? e.message : 'Undo failed.' }));
+            }}>Undo run</Button>
+          )}
           <Button size="md" variant="ghost" onClick={() => { if (cur.project) ws.setChat(cur.project.id, null); }}>New run</Button>
         </div>
       </Card>
@@ -357,6 +365,7 @@ export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?:
           </section>
         )}
         {v && <StateCards cur={cur} />}
+        {cur.runId && (v || runs.snapshots) && <ReplayRewindSection cur={cur} />}
         <Feed cur={cur} />
       </div>
       <div className="shrink-0 border-t border-line/60 p-3">

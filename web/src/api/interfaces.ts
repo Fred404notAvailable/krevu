@@ -9,9 +9,9 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState,
-  Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
-  Session, Settings, StartRunResult, TaskTemplate,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, DiffLineComment, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState,
+  PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
+  Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -106,7 +106,7 @@ export interface RunsApi {
     commit?: { choice?: 'create_repository' | 'skip'; author?: { name: string; email: string } }): void;
   reject(runId: string, gateId: string, reason: string): void;
   /** Gate 2: ask the crew for changes (at most 3 rounds). Only the real backend has it. */
-  requestChanges?: (runId: string, gateId: string, comment: string) => void;
+  requestChanges?: (runId: string, gateId: string, comment: string, lineComments?: DiffLineComment[]) => void;
   pause(runId: string): void;
   resume(runId: string): void;
   stop(runId: string): void;
@@ -134,6 +134,14 @@ export interface RunsApi {
   startIdeSession?: (runId: string) => Promise<IdeSessionInfo>;
   /** Current dirty/saved user edits and agent-edited paths in the run's sandboxed IDE. */
   ideState?: (runId: string) => Promise<IdeSyncState>;
+  /** Start or attach to a live web preview inside the run's sandbox. Only the real backend has it. */
+  startPreviewSession?: (runId: string) => Promise<PreviewSessionInfo>;
+  /** List size-capped per-step workspace snapshots for rewind. */
+  snapshots?: (runId: string) => Promise<SnapshotSummary[]>;
+  /** Restore sandbox workspace to a chosen completed-step snapshot and pause. */
+  rewind?: (runId: string, snapshotId: string) => Promise<{ ok: boolean; restored?: SnapshotSummary }>;
+  /** Post-export non-force undo of a committed run on a new revert branch. */
+  undoRun?: (runId: string) => Promise<UndoRunResult>;
 }
 
 export interface TemplatesApi {

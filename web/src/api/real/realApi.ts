@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DiffLineComment, DraftProjectNotesResponse, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -438,8 +438,12 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     audit: (id) => call('GET', `/api/runs/${id}/audit`),
     // The endpoint serves only this run's files, and only with this header (a bare <img src> is refused).
     file: (id, fileId) => fetchRunFile(doFetch, base, id, fileId),
-    requestChanges(id, gateId, comment) {
-      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'edit', comment }));
+    requestChanges(id, gateId, comment, lineComments?: DiffLineComment[]) {
+      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, {
+        decision: 'edit',
+        comment,
+        ...(lineComments?.length ? { lineComments } : {}),
+      }));
     },
     reject(id, gateId, reason) {
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'reject', comment: reason }));
@@ -456,6 +460,14 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     raiseCap(id, by) { quietly(call('POST', `/api/runs/${id}/cap`, { by })); },
     startIdeSession: (id) => call<IdeSessionInfo>('POST', `/api/runs/${id}/ide/session`),
     ideState: (id) => call<IdeSyncState>('GET', `/api/runs/${id}/ide/state`),
+    startPreviewSession: (id) => call<PreviewSessionInfo>('POST', `/api/runs/${id}/preview/session`),
+    snapshots: async (id) => (await call<{ snapshots: SnapshotSummary[] }>('GET', `/api/runs/${id}/snapshots`)).snapshots,
+    rewind: (id, snapshotId) => call<{ ok: boolean; restored?: SnapshotSummary }>('POST', `/api/runs/${id}/rewind`, { snapshotId }),
+    undoRun: async (id) => {
+      const r = await call<UndoRunResult>('POST', `/api/runs/${id}/undo`);
+      quietly(Promise.all([loadRuns(), loadChats()]));
+      return r;
+    },
   };
   const EMPTY_EVENTS: RunEvent[] = [];
 

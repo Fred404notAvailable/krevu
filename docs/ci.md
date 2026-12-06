@@ -1,7 +1,7 @@
 # Continuous integration (Phase 6)
 
 `.github/workflows/ci.yml` runs **by hand only** (the Actions tab's Run workflow, or `gh workflow run CI`).
-This was your decision after its first run: on a one-person project `scripts	est-all.ps1` is the
+This was your decision after its first run: on a one-person project `scripts\test-all.ps1` is the
 real gate and runs more than CI can, so CI is kept correct for a release or a new contributor
 without spending Actions minutes on every push. It needs
 no secret and uses none, it has read-only permissions (`contents: read`), every action is pinned

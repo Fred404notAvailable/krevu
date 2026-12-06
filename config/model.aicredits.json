@@ -4,6 +4,8 @@
   "baseUrl": "https://aicredits.in/v1",
   "model": "deepseek/deepseek-v4.1-flash",
   "thinkingParam": "none",
+  "gateway": "AICredits",
+  "images": false,
   "reasoningTokensInCompletion": true,
   "timeoutSeconds": 120,
   "testTimeoutSeconds": 20,

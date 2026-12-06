@@ -58,6 +58,12 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
+    modelGateway: Annotated[
+        str | None,
+        Field(
+            description="Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored."
+        ),
+    ] = None
     setupComplete: bool
     projectId: Annotated[str | None, Field(description='The current project, or null.')]
     costCap: Annotated[

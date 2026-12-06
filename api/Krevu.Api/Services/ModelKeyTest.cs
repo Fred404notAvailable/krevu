@@ -8,14 +8,18 @@ using Krevu.Contracts;
 namespace Krevu.Api.Services;
 
 /// <summary>The parts of config/model.json the API needs (docs/model.md).</summary>
-public sealed record ModelConfig(string Provider, string BaseUrl, string Model, string ThinkingParam, double TestTimeoutSeconds)
+/// <param name="Gateway">The gateway prompts pass through ("AICredits"), or null for the provider's own API.</param>
+/// <param name="Images">The model takes image parts (Phase 7's optional look at screenshots). False unless the config says so.</param>
+public sealed record ModelConfig(string Provider, string BaseUrl, string Model, string ThinkingParam, double TestTimeoutSeconds,
+    string? Gateway = null, bool Images = false)
 {
     public static ModelConfig Load(string path)
     {
         var j = JsonNode.Parse(File.ReadAllText(path))!;
         return new ModelConfig(
             (string)j["provider"]!, ((string)j["baseUrl"]!).TrimEnd('/'), (string)j["model"]!,
-            (string?)j["thinkingParam"] ?? "deepseek", (double?)j["testTimeoutSeconds"] ?? 20);
+            (string?)j["thinkingParam"] ?? "deepseek", (double?)j["testTimeoutSeconds"] ?? 20,
+            (string?)j["gateway"] is { Length: > 0 } gw ? gw : null, (bool?)j["images"] ?? false);
     }
 }
 

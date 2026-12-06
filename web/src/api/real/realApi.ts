@@ -177,6 +177,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     approvals: { ...settings.approvals },
     // The API never returns a key; the list shows that one is stored.
     modelKeys: settings.modelKeys.map((k) => ({ id: k.id, provider: k.provider, key: '', addedAt: ms(k.addedAt) })),
+    ...(settings.modelGateway ? { modelGateway: settings.modelGateway } : {}),
     dev,
   });
   let settingsView = (): Settings => webSettings();

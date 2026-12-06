@@ -108,6 +108,21 @@ there; the shipped `config/model.json` stays on DeepSeek's own API.
 The model ID and prices were read from `https://aicredits.in/v1/models` (public, no key) on
 2026-12-06. The key is still filed under the provider `DeepSeek`.
 
+Still **unconfirmed** for the gateway (no call was made to check; the first real run worked without
+needing to know):
+
+- **Unconfirmed:** JSON mode. Whether AICredits passes `response_format: {"type": "json_object"}`
+  through to the model. Krevu validates every JSON answer itself and asks again when one is wrong, so
+  a gateway that drops it costs retries, not correctness.
+- **Unconfirmed:** image input. AICredits' model list names `text` and `image` as input modalities for
+  this model, but nothing shows the gateway accepting image parts in a chat completion. Both configs
+  say `"images": false`, so Krevu never sends images (Phase 7's optional look at screenshots stays off).
+- **Unconfirmed:** the thinking switch. Whether the gateway accepts DeepSeek's `thinking` parameter,
+  or another name for it, and whether thinking is on by default through it. The config sends none
+  (`thinkingParam: none`); the cost caps assume every allowed output token is used, so they hold
+  either way.
+- **Unconfirmed:** prompt caching. The first real run reported 0 cached tokens on every call.
+
 Start Krevu with it (the API passes the file to the worker):
 
 ```
@@ -222,6 +237,8 @@ read **`config/model.json`**:
 | `provider` | The provider name a stored key is filed under. The API passes the newest key with this provider, or else the newest key. |
 | `baseUrl`, `model` | Where calls go and which model answers: `POST {baseUrl}/chat/completions` with `model`. To use a router, change both (see "Choosing the provider"). |
 | `thinkingParam` | `deepseek` sends `"thinking": {"type": "enabled" or "disabled"}` (and `reasoning_effort`). `none` sends nothing, for routers that do not know the switch. |
+| `gateway` | The gateway prompts pass through (`AICredits`), absent for the provider's own API. Settings shows one line when it is set. |
+| `images` | `true` only when the model is known to take image parts through this route. Default and current value: `false`. |
 | `timeoutSeconds` | The limit for one call. A call that runs over is cancelled and counts as a timeout. |
 | `testTimeoutSeconds` | The limit for the "Test key" call. |
 | `retry` | 429 and 5xx answers, and timeouts, are retried. There are at most `maxAttempts` attempts in all. The wait is `baseDelaySeconds × 2^n`, capped at `maxDelaySeconds`, plus jitter, or the server's `Retry-After`. Other 4xx answers are not retried. |

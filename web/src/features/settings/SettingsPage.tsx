@@ -8,6 +8,7 @@ import { toast } from '../../components/toast';
 import { ParticleRim } from '../../particles/ParticleSurface';
 import { mask, money } from '../../lib/format';
 import { TopBarContent } from '../shell/TopBar';
+import { ProviderNote } from './ProviderNote';
 import { useWorkspace } from '../workspace/store';
 
 function Section({ id, title, intro, children }: { id: string; title: string; intro: string; children: ReactNode }) {
@@ -90,6 +91,7 @@ export function SettingsPage() {
               </div>
             ))}
           </div>
+          <ProviderNote gateway={s.modelGateway} />
           <h3 className="mb-2 mt-6 font-sans text-sm font-semibold tracking-normal">Keys</h3>
           <ul className="m-0 list-none space-y-2 p-0">
             {s.modelKeys.map((k) => (

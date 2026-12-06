@@ -2745,6 +2745,10 @@ public sealed record Approvals
 
 public sealed record Settings
 {
+    /// <summary>Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored.</summary>
+    [JsonPropertyName("modelGateway")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelGateway { get; init; }
     [JsonPropertyName("setupComplete")]
     [JsonRequired]
     public required bool SetupComplete { get; init; }

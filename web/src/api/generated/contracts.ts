@@ -1599,6 +1599,10 @@ export interface AgentModels {
   devops: string;
 }
 export interface Settings {
+  /**
+   * Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored.
+   */
+  modelGateway?: string;
   setupComplete: boolean;
   /**
    * The current project, or null.

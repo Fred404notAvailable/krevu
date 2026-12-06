@@ -71,6 +71,8 @@ export interface Settings {
   costCap: number;
   models: Record<AgentId, string>;
   approvals: { gateBeforeWrite: boolean };
+  /** The gateway the real model's prompts pass through (from the API's model config), or none. Read-only. */
+  modelGateway?: string;
   dev: DevSwitches;
 }
 

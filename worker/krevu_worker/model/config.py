@@ -52,6 +52,9 @@ class ModelConfig:
     off_peak: Rates
     peak_days: frozenset[int]
     peak_windows: tuple[tuple[dt.time, dt.time], ...]
+    #: The gateway prompts pass through (None: the provider's own API), and whether the model takes image parts.
+    gateway: str | None = None
+    images: bool = False
 
     def agent(self, name: str) -> AgentSettings:
         return self.agents.get(name) or AgentSettings(thinking=False, max_tokens=1000)
@@ -106,4 +109,5 @@ def load(path: str | os.PathLike | None = None) -> ModelConfig:
         peak=rates(j["prices"]["peak"]), off_peak=rates(j["prices"]["offPeak"]),
         peak_days=frozenset(DAYS.index(d) for d in j["peakHoursUtc"]["days"]),
         peak_windows=tuple((_time(a), _time(b)) for a, b in j["peakHoursUtc"]["windows"]),
+        gateway=(j.get("gateway") or None), images=bool(j.get("images", False)),
     )

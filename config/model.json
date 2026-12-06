@@ -4,6 +4,7 @@
   "baseUrl": "https://api.deepseek.com",
   "model": "deepseek-flash",
   "thinkingParam": "deepseek",
+  "images": false,
   "reasoningTokensInCompletion": true,
   "timeoutSeconds": 120,
   "testTimeoutSeconds": 20,

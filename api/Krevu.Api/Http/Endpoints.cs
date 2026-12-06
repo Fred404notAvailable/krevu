@@ -128,11 +128,11 @@ public static class Endpoints
         });
 
         // --- settings and secrets ---
-        app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(await s.GetAsync(ct)));
+        app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(s.View(await s.GetAsync(ct))));
         app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {
             var body = await Wire.ReadAsync<SettingsPatch>(req);
-            return body.Problem ?? Wire.Json(await s.PatchAsync(body.Value!, ct));
+            return body.Problem ?? Wire.Json(s.View(await s.PatchAsync(body.Value!, ct)));
         });
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>

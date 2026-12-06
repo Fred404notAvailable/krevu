@@ -42,6 +42,7 @@ import traceback
 from typing import Any, Callable
 
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
@@ -81,6 +82,20 @@ def now_iso() -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
+#: Krevu's own types that a checkpoint may hold (Phase 7). LangGraph reads only these and its own safe types back;
+#: anything else in a checkpoint is refused, not rebuilt. Add a type here when the run state starts storing it.
+CHECKPOINT_TYPES: tuple[tuple[str, str], ...] = (
+    ("krevu_worker.graph.state", "GateDecision"),
+    ("krevu_worker.graph.state", "RunState"),
+)
+
+
+def checkpoint_serde() -> JsonPlusSerializer:
+    """The checkpoint serializer with an explicit allow-list (strict): no "unregistered type" warning, and no
+    type outside the list is ever deserialized from a checkpoint file."""
+    return JsonPlusSerializer(allowed_msgpack_modules=list(CHECKPOINT_TYPES))
+
+
 class Checkpoints:
     """The worker's SQLite checkpointer and cost ledger: one file, shared by all runs."""
 
@@ -88,7 +103,7 @@ class Checkpoints:
         self.path = path
         self.conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.conn.execute("PRAGMA journal_mode=WAL")
-        self.saver = SqliteSaver(self.conn)
+        self.saver = SqliteSaver(self.conn, serde=checkpoint_serde())
         # The ledger has its own connection: the checkpointer runs its own transactions on the other one.
         self._ledger = sqlite3.connect(path, check_same_thread=False, timeout=30, isolation_level=None)
         self.lock = threading.Lock()

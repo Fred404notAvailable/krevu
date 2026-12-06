@@ -11,6 +11,7 @@ import { createMockChats } from './mockChats.ts';
 import { createMockProjects, mentionPathProblem } from './mockProjects.ts';
 import { MockRunEngine } from './mockRunEngine.ts';
 import { createMockSettings } from './mockSettings.ts';
+import { createMockTemplates } from './mockTemplates.ts';
 import { localStore, uid, type KeyValueStore } from './storage.ts';
 import { seedDemoData } from './demoData.ts';
 
@@ -45,6 +46,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
   // The engine and the chats need each other: chats show a run's status, runs post crew messages.
   let engine: MockRunEngine | null = null;
   const chats = createMockChats(store, { run: (id) => engine?.summary(id), project: (id) => projects.get(id), now });
+  const templates = createMockTemplates(store);
   const settings = createMockSettings(store, {
     dockerDelayMs: opts.dockerDelayMs,
     onReset: () => seedDemoData({ engine: engine as MockRunEngine, chats, projects, settings, now }),
@@ -173,6 +175,7 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     projects,
     chats,
     runs,
+    templates,
     engine: eng,
   };
 }

@@ -10,7 +10,7 @@ import type { Acknowledgement, AuditExport, RunTrace } from './generated/contrac
 import type { RunEvent } from './events.ts';
 import type {
   Attachment, Chat, ChatMessage, ChatSummary, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList,
-  ProjectNotes, RunSummary, Session, Settings, StartRunResult,
+  ProjectNotes, RunSummary, SaveTaskTemplateRequest, Session, Settings, StartRunResult, TaskTemplate,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -131,10 +131,19 @@ export interface RunsApi {
   file(runId: string, fileId: string): Promise<string>;
 }
 
+export interface TemplatesApi {
+  list(): TaskTemplate[];
+  create(req: SaveTaskTemplateRequest): Promise<TaskTemplate>;
+  update(id: string, req: SaveTaskTemplateRequest): Promise<TaskTemplate>;
+  remove(id: string): Promise<void>;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
 export interface Api {
   auth: AuthApi;
   settings: SettingsApi;
   projects: ProjectsApi;
   chats: ChatsApi;
   runs: RunsApi;
+  templates: TemplatesApi;
 }

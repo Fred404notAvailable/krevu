@@ -10,6 +10,7 @@ import { ParticleRim } from '../../particles/ParticleSurface';
 import { mask, money } from '../../lib/format';
 import { TopBarContent } from '../shell/TopBar';
 import { ProviderNote } from './ProviderNote';
+import { TemplatesSection } from './TemplatesSection';
 import { useWorkspace } from '../workspace/store';
 
 const CodeEditor = lazy(() => import('../editor/CodeEditor').then((m) => ({ default: m.CodeEditor })));
@@ -210,6 +211,10 @@ export function SettingsPage() {
               </div>
             </div>
           )}
+        </Section>
+
+        <Section id="templates" title="Task templates" intro="Plain-text prompts listed when you type / in the prompt box. Templates fill the box for you to edit; they never run on their own.">
+          <TemplatesSection />
         </Section>
 
         <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">

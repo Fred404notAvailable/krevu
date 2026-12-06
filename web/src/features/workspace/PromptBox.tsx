@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useApi, useSettings, type Attachment, type ProjectMentionEntry, type StartBlock } from '../../api';
+import { useApi, useLive, useSettings, type Attachment, type ProjectMentionEntry, type StartBlock, type TaskTemplate } from '../../api';
 import { mentionPathProblem } from '../../api/mock/mockProjects';
 import { Button } from '../../components/Button';
 import { ParticleRim, StatusDot } from '../../particles/ParticleSurface';
 import { useWorkspace } from './store';
 import { ALLOWED_ATTACHMENT_ACCEPT, attachmentValidationProblem, formatAttachmentSize } from './attachments';
 import { activeMentionQuery, extractMentions } from './mentions';
+import { activeSlashQuery } from './templates';
 import type { StartPromptExtras } from './useStartRun';
 
 interface PromptBoxProps {
@@ -41,10 +42,21 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   const [mentionEnd, setMentionEnd] = useState(0);
   const [candidates, setCandidates] = useState<ProjectMentionEntry[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [slashAt, setSlashAt] = useState<{ start: number; query: string } | null>(null);
+  const [slashEnd, setSlashEnd] = useState(0);
+  const [slashIdx, setSlashIdx] = useState(0);
   const [staged, setStaged] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const visibleTemplates = useLive(api.templates.subscribe, () => api.templates.list().filter((t) => !t.hidden), [api]);
+  const slashMatches = slashAt
+    ? visibleTemplates.filter((t) => {
+        const q = slashAt.query.toLowerCase();
+        return !q || t.slash.toLowerCase().includes(q) || t.title.toLowerCase().includes(q);
+      })
+    : [];
 
   const open = focused || text.includes('\n');
   const lines = text.split('\n').length;
@@ -62,6 +74,26 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   }, [api, settings.projectId, mentionAt]);
 
   const showMenu = focused && mentionAt !== null && candidates.length > 0;
+  const showSlashMenu = !showMenu && focused && slashAt !== null && slashMatches.length > 0;
+
+  const pickTemplate = (tpl: TaskTemplate) => {
+    if (!slashAt) return;
+    const prefix = text.slice(0, slashAt.start);
+    const suffix = text.slice(slashEnd);
+    const inserted = tpl.body;
+    const next = `${prefix}${inserted}${suffix}`;
+    setText(next);
+    setSlashAt(null);
+    setSlashIdx(0);
+    setError(null);
+    const ph = /\{[a-zA-Z_][a-zA-Z0-9_]{0,31}\}/.exec(inserted);
+    const selStart = ph ? prefix.length + ph.index : prefix.length + inserted.length;
+    const selEnd = ph ? selStart + ph[0].length : selStart;
+    requestAnimationFrame(() => {
+      areaRef.current?.focus();
+      areaRef.current?.setSelectionRange(selStart, selEnd);
+    });
+  };
 
   const pickMention = (entry: ProjectMentionEntry) => {
     if (!mentionAt) return;
@@ -145,6 +177,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setFocused(false);
           setMentionAt(null);
+          setSlashAt(null);
         }
       }}
       onDragOver={(e) => { if (allowAttachments && !disabled) e.preventDefault(); }}
@@ -173,6 +206,31 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
               >
                 <span className="truncate">{c.path}{c.kind === 'folder' ? '/' : ''}</span>
                 <span className="ml-2 shrink-0 text-[10px] uppercase text-mute">{c.kind}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {showSlashMenu && (
+        <ul
+          role="listbox"
+          aria-label="Task templates"
+          data-testid="slash-menu"
+          className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-60 overflow-y-auto rounded-[10px] border border-line bg-ink p-1 shadow-lg"
+        >
+          {slashMatches.map((t, idx) => (
+            <li key={t.id} role="option" aria-selected={idx === slashIdx}>
+              <button
+                type="button"
+                onMouseDown={(e) => { e.preventDefault(); pickTemplate(t); }}
+                className={`flex w-full items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[12px] ${idx === slashIdx ? 'bg-graphite text-bone' : 'text-mute hover:text-bone'}`}
+              >
+                <span className="truncate font-medium text-bone">
+                  <span className="font-mono text-mute">/{t.slash}</span> · {t.title}
+                </span>
+                {t.placeholders.length > 0 && (
+                  <span className="shrink-0 font-mono text-[10px] text-mute">{t.placeholders.map((p) => `{${p}}`).join(' ')}</span>
+                )}
               </button>
             </li>
           ))}
@@ -242,6 +300,10 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
             setMentionAt(active);
             setMentionEnd(cur);
             if (!active) setCandidates([]);
+            const slash = active ? null : activeSlashQuery(val, cur);
+            setSlashAt(slash);
+            setSlashEnd(cur);
+            setSlashIdx(0);
           }}
           onKeyDown={(e) => {
             if (showMenu) {
@@ -249,6 +311,12 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
               if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx((i) => (i - 1 + candidates.length) % candidates.length); return; }
               if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickMention(candidates[activeIdx]); return; }
               if (e.key === 'Escape') { e.preventDefault(); setMentionAt(null); setCandidates([]); return; }
+            }
+            if (showSlashMenu) {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashMatches.length); return; }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashMatches.length) % slashMatches.length); return; }
+              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickTemplate(slashMatches[slashIdx]); return; }
+              if (e.key === 'Escape') { e.preventDefault(); setSlashAt(null); return; }
             }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
           }}
@@ -263,7 +331,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
           {error}
         </p>
       )}
-      <p id={`${id}-hint`} className={`relative m-0 px-4 pb-2 text-[12px] leading-4 text-mute ${open ? '' : 'sr-only'}`}>Enter to send · Shift+Enter for a new line · @ to mention a file</p>
+      <p id={`${id}-hint`} className={`relative m-0 px-4 pb-2 text-[12px] leading-4 text-mute ${open ? '' : 'sr-only'}`}>Enter to send · Shift+Enter for a new line · @ to mention a file · / for templates</p>
     </div>
   );
 }

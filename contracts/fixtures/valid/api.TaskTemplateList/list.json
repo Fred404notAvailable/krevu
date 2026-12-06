@@ -1,0 +1,14 @@
+{
+  "templates": [
+    {
+      "id": "tpl_builtin_rest_endpoint",
+      "slash": "rest-endpoint",
+      "title": "Add a REST endpoint",
+      "description": "Create a new HTTP endpoint with validation and tests.",
+      "body": "Add a REST endpoint for {resource} in {file} with input validation, error handling, and tests.",
+      "placeholders": ["resource", "file"],
+      "builtIn": true,
+      "hidden": false
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "slash": "custom-task",
+  "title": "Custom task",
+  "description": "A short custom prompt template.",
+  "body": "Update {file} for {goal}.",
+  "hidden": false
+}

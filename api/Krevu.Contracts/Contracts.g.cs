@@ -652,6 +652,63 @@ public sealed record ProjectMentionList
     public required bool Truncated { get; init; }
 }
 
+/// <summary>Plain-text prompt template triggered with / in the prompt box. Never holds or runs code.</summary>
+public sealed record TaskTemplate
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("slash")]
+    [JsonRequired]
+    public required string Slash { get; init; }
+    [JsonPropertyName("title")]
+    [JsonRequired]
+    public required string Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+    [JsonPropertyName("body")]
+    [JsonRequired]
+    public required string Body { get; init; }
+    [JsonPropertyName("placeholders")]
+    [JsonRequired]
+    public required IReadOnlyList<string> Placeholders { get; init; }
+    [JsonPropertyName("builtIn")]
+    [JsonRequired]
+    public required bool BuiltIn { get; init; }
+    [JsonPropertyName("hidden")]
+    [JsonRequired]
+    public required bool Hidden { get; init; }
+}
+
+/// <summary>GET /api/templates: built-in and saved task templates.</summary>
+public sealed record TaskTemplateList
+{
+    [JsonPropertyName("templates")]
+    [JsonRequired]
+    public required IReadOnlyList<TaskTemplate> Templates { get; init; }
+}
+
+/// <summary>POST /api/templates or PUT /api/templates/{id}: create or update a plain-text template.</summary>
+public sealed record SaveTaskTemplateRequest
+{
+    [JsonPropertyName("slash")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Slash { get; init; }
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+    [JsonPropertyName("body")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Body { get; init; }
+    [JsonPropertyName("hidden")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Hidden { get; init; }
+}
+
 public sealed record Attachment
 {
     [JsonPropertyName("id")]

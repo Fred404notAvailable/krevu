@@ -11,8 +11,8 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
-import type { Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, Settings } from '../types.ts';
+import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
+import type { Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, DraftProjectNotesResponse, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveTaskTemplateRequest, Settings, TaskTemplate, TaskTemplateList } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -84,6 +84,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const chats = new Map<string, Chat>();
   const hidden = new Set<string>();
   const runs = new Map<string, RunSummary>();
+  let templateList: TaskTemplate[] = [];
   const events = new Map<string, RunEvent[]>();
   const streams = new Map<string, RunStream>();
 
@@ -91,6 +92,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const projectsChanged = new Emitter();
   const chatsChanged = new Emitter();
   const runsChanged = new Emitter();
+  const templatesChanged = new Emitter();
   const perRun = new Map<string, Emitter<[RunEvent]>>();
 
   const toChat = (c: C.Chat): Chat => ({
@@ -100,6 +102,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   });
 
   async function loadSettings() { settings = await call<C.Settings>('GET', '/api/settings'); settingsChanged.emit(); }
+  async function loadTemplates() { templateList = (await call<TaskTemplateList>('GET', '/api/templates')).templates; templatesChanged.emit(); }
   async function loadProjects() {
     const list = await call<C.ProjectList>('GET', '/api/projects');
     projects.clear();
@@ -449,11 +452,30 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   /* ---------------- start ---------------- */
 
-  await Promise.all([loadSettings(), loadProjects()]);
+  await Promise.all([loadSettings(), loadProjects(), loadTemplates()]);
   await loadRuns();
   await loadChats();
   // Runs still moving get their stream now, so lists and badges stay current.
   for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+
+  const templatesApi: TemplatesApi = {
+    list: () => templateList,
+    async create(req: SaveTaskTemplateRequest) {
+      const created = await call<TaskTemplate>('POST', '/api/templates', req);
+      await loadTemplates();
+      return created;
+    },
+    async update(id: string, req: SaveTaskTemplateRequest) {
+      const updated = await call<TaskTemplate>('PUT', `/api/templates/${encodeURIComponent(id)}`, req);
+      await loadTemplates();
+      return updated;
+    },
+    async remove(id: string) {
+      await call('DELETE', `/api/templates/${encodeURIComponent(id)}`);
+      await loadTemplates();
+    },
+    subscribe: (cb) => templatesChanged.on(cb),
+  };
 
   return {
     auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
@@ -461,6 +483,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     projects: projectsApi,
     chats: chatsApi,
     runs: runsApi,
+    templates: templatesApi,
     close() { for (const s of streams.values()) s.close(); },
   };
 }

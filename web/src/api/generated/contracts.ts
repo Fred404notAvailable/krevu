@@ -1635,6 +1635,35 @@ export interface ProjectMentionList {
   entries: ProjectMentionEntry[];
   truncated: boolean;
 }
+/**
+ * Plain-text prompt template triggered with / in the prompt box. Never holds or runs code.
+ */
+export interface TaskTemplate {
+  id: string;
+  slash: string;
+  title: string;
+  description?: string;
+  body: string;
+  placeholders: string[];
+  builtIn: boolean;
+  hidden: boolean;
+}
+/**
+ * GET /api/templates: built-in and saved task templates.
+ */
+export interface TaskTemplateList {
+  templates: TaskTemplate[];
+}
+/**
+ * POST /api/templates or PUT /api/templates/{id}: create or update a plain-text template.
+ */
+export interface SaveTaskTemplateRequest {
+  slash?: string;
+  title?: string;
+  description?: string;
+  body?: string;
+  hidden?: boolean;
+}
 export interface ChatMessage {
   id: Id;
   role: ChatRole;

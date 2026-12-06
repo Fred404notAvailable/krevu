@@ -179,6 +179,30 @@ public static class Endpoints
         });
 
         // --- settings and secrets ---
+        app.MapGet("/api/templates", async (TemplateService templates, CancellationToken ct) =>
+            Wire.Json(await templates.ListAsync(ct)));
+        app.MapPost("/api/templates", async (HttpRequest req, TemplateService templates, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveTaskTemplateRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (created, problem) = await templates.CreateAsync(body.Value!, ct);
+            return created is not null ? Wire.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid template.");
+        });
+        app.MapPut("/api/templates/{id}", async (string id, HttpRequest req, TemplateService templates, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveTaskTemplateRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (updated, problem, notFound) = await templates.UpdateAsync(id, body.Value!, ct);
+            if (notFound) return Wire.NotFound($"template {id}");
+            return updated is not null ? Wire.Json(updated) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid template.");
+        });
+        app.MapDelete("/api/templates/{id}", async (string id, TemplateService templates, CancellationToken ct) =>
+        {
+            var (removed, problem) = await templates.DeleteAsync(id, ct);
+            if (problem is not null) return Wire.Error(400, ApiErrorError.InvalidBody, problem);
+            return removed ? Results.NoContent() : Wire.NotFound($"template {id}");
+        });
+
         app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(s.View(await s.GetAsync(ct))));
         app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

@@ -244,6 +244,38 @@ class ProjectMentionList(BaseModel):
     truncated: bool
 
 
+class TaskTemplate(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Annotated[str, Field(min_length=1)]
+    slash: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9-]{0,39}$')]
+    title: Annotated[str, Field(max_length=120, min_length=1)]
+    description: Annotated[str | None, Field(max_length=240)] = None
+    body: Annotated[str, Field(max_length=16384, min_length=1)]
+    placeholders: list[str]
+    builtIn: bool
+    hidden: bool
+
+
+class TaskTemplateList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    templates: list[TaskTemplate]
+
+
+class SaveTaskTemplateRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    slash: Annotated[str | None, Field(pattern='^[a-z0-9][a-z0-9-]{0,39}$')] = None
+    title: Annotated[str | None, Field(max_length=120, min_length=1)] = None
+    description: Annotated[str | None, Field(max_length=240)] = None
+    body: Annotated[str | None, Field(max_length=16384, min_length=1)] = None
+    hidden: bool | None = None
+
+
 class ProjectList(BaseModel):
     model_config = ConfigDict(
         extra='forbid',

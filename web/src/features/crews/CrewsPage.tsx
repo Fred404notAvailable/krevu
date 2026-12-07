@@ -124,8 +124,9 @@ export function CrewsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[900px] px-8 pb-24 pt-10" data-testid="crews-page">
-      <TopBarContent>
+    <div className="h-full overflow-y-auto" data-testid="crews-page">
+      <div className="mx-auto max-w-[900px] px-8 pb-24 pt-10">
+        <TopBarContent>
         <span className="truncate font-mono text-[12px] text-mute">
           Crew · {profile.name} ({profile.builtIn ? 'built-in' : `v${profile.version}`})
         </span>
@@ -273,6 +274,7 @@ export function CrewsPage() {
           </div>
         )}
       </ParticleRim>
+      </div>
     </div>
   );
 }

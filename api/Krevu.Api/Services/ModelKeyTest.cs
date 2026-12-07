@@ -56,6 +56,7 @@ public sealed class ModelKeyTest(KrevuOptions options, SettingsStore settings, I
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        request.Headers.UserAgent.ParseAdd("Krevu-api/1");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(config.TestTimeoutSeconds));
         var said = $"one tiny call to {config.Provider} ({config.Model})";

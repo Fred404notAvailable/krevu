@@ -182,6 +182,19 @@ export interface CrewApi {
   runProfile?: (runId: string) => Promise<{ runId: string; profileId: string }>;
 }
 
+export interface VaultSkillItem {
+  name: string;
+  description: string;
+}
+
+export interface VaultApi {
+  skills(query?: string): Promise<{ skills: VaultSkillItem[]; error?: string }>;
+}
+
+export interface SandboxApi {
+  status(): Promise<{ dockerRunning: boolean; containers: string[] }>;
+}
+
 export interface Api {
   auth: AuthApi;
   settings: SettingsApi;
@@ -191,4 +204,6 @@ export interface Api {
   templates: TemplatesApi;
   approvalRules: ApprovalRulesApi;
   crew?: CrewApi;
+  vault?: VaultApi;
+  sandbox?: SandboxApi;
 }

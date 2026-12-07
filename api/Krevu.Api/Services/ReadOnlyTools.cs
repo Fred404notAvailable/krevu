@@ -182,6 +182,24 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
         return ToolOutcome.Ok(new JsonObject { ["skills"] = skills });
     }
 
+    public ToolOutcome ListSelectedSkills(int limit = 150)
+    {
+        using var c = Open();
+        if (c is null) return ToolOutcome.Error("failed", "The skill vault is not available.");
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT DISTINCT s.slug, s.description FROM skills s WHERE {Approved(cmd)} ORDER BY s.slug LIMIT {Math.Clamp(limit, 1, 200)}";
+        var skills = new JsonArray();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var slug = r.GetString(0);
+            if (Quarantined(slug)) continue;
+            var d = r.IsDBNull(1) ? "" : r.GetString(1);
+            skills.Add(new JsonObject { ["name"] = slug, ["description"] = d.Length > MaxDescriptionChars ? d[..MaxDescriptionChars] + "…" : d });
+        }
+        return ToolOutcome.Ok(new JsonObject { ["skills"] = skills });
+    }
+
     public ToolOutcome ReadSkill(string name)
     {
         var notFound = ToolOutcome.Error("not_found", $"No selected, approved skill is named {name}.");

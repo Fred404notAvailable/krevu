@@ -10,6 +10,7 @@ import { when } from '../../lib/format';
 import { EXAMPLE_PROMPTS } from '../workspace/constants';
 import { download, slug } from '../workspace/report';
 import { useStartRun } from '../workspace/useStartRun';
+import { useWorkspace } from '../workspace/store';
 import { groupChats } from './group';
 import { useOpenChat } from './useOpenChat';
 
@@ -103,7 +104,18 @@ export function ChatsDrawer({ pipelineWidth }: { pipelineWidth: number }) {
       <ParticleRim radius={14} className="flex min-h-0 w-full flex-col bg-ink">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
           <h2 id="chats-title" className="m-0 text-[15px]">Recent chats</h2>
-          <button type="button" onClick={close} aria-label="Close recent chats" className="ml-auto flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[13px] text-mute hover:text-bone">
+          <Button
+            size="sm"
+            onClick={() => {
+              const pid = api.settings.get().projectId ?? projectId;
+              if (pid) useWorkspace.getState().setChat(pid, null);
+              navigate('/');
+            }}
+            className="ml-auto"
+          >
+            + New chat
+          </Button>
+          <button type="button" onClick={close} aria-label="Close recent chats" className="flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[13px] text-mute hover:text-bone">
             <ParticleIcon name="close" className="h-4 w-4" /> Close <span className="font-mono text-[10px]">Esc</span>
           </button>
         </header>

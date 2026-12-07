@@ -111,7 +111,7 @@ def call(base: str, key: str, body: dict) -> tuple[int, dict | str]:
     req = urllib.request.Request(
         base + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "Krevu-worker/1"},
         method="POST",
     )
     try:

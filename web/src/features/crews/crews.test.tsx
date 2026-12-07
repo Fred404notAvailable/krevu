@@ -5,6 +5,8 @@ import { ApiContext } from '../../api';
 import { createMockApi } from '../../api/mock';
 import { memoryStore } from '../../api/mock/storage';
 import { CrewsPage } from './CrewsPage';
+import { VaultPage } from '../vault/VaultPage';
+import { SandboxPage } from '../sandbox/SandboxPage';
 
 describe('Crew Builder (Part F)', () => {
   it('renders Crew builder route and enforces narrowed profiles, $0 dry run, and reset', async () => {
@@ -17,6 +19,24 @@ describe('Crew Builder (Part F)', () => {
       </MemoryRouter>,
     );
     expect(html).toContain('Loading crew profile');
+
+    const vaultHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <ApiContext.Provider value={api}>
+          <VaultPage />
+        </ApiContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(vaultHtml).toContain('Vault');
+
+    const sandboxHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <ApiContext.Provider value={api}>
+          <SandboxPage />
+        </ApiContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(sandboxHtml).toContain('Sandbox');
 
     const initial = await api.crew!.get();
     expect(initial.profile.id).toBe('builtin');

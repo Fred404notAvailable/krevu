@@ -5,13 +5,15 @@ import { Button } from './components/Button';
 import { Login } from './pages/Login';
 import { AppShell } from './features/shell/AppShell';
 import { Loading } from './components/Loading';
-import { NotFound, RunDetailStub, SandboxStub, VaultStub } from './features/stubs/StubPage';
+import { NotFound, RunDetailStub } from './features/stubs/StubPage';
 
 const SetupPage = lazy(() => import('./features/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const WorkspacePage = lazy(() => import('./features/workspace/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
 const IdePage = lazy(() => import('./features/ide/IdePage').then((m) => ({ default: m.IdePage })));
 const CostsPage = lazy(() => import('./features/costs/CostsPage').then((m) => ({ default: m.CostsPage })));
 const CrewsPage = lazy(() => import('./features/crews/CrewsPage').then((m) => ({ default: m.CrewsPage })));
+const VaultPage = lazy(() => import('./features/vault/VaultPage').then((m) => ({ default: m.VaultPage })));
+const SandboxPage = lazy(() => import('./features/sandbox/SandboxPage').then((m) => ({ default: m.SandboxPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 /** Not signed in → /login. Signed in but setup not finished → /setup. */
@@ -129,8 +131,8 @@ export function App() {
           <Route path="costs" element={<Lazy label="Loading runs and costs"><CostsPage /></Lazy>} />
           <Route path="runs/:id" element={<RunDetailStub />} />
           <Route path="crews" element={<Lazy label="Loading crew builder"><CrewsPage /></Lazy>} />
-          <Route path="vault" element={<VaultStub />} />
-          <Route path="sandbox" element={<SandboxStub />} />
+          <Route path="vault" element={<Lazy label="Loading vault"><VaultPage /></Lazy>} />
+          <Route path="sandbox" element={<Lazy label="Loading sandbox"><SandboxPage /></Lazy>} />
           <Route path="settings" element={<Lazy label="Loading settings"><SettingsPage /></Lazy>} />
           <Route path="*" element={<NotFound />} />
         </Route>

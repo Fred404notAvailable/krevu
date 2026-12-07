@@ -11,7 +11,7 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch, TemplatesApi } from '../interfaces.ts';
+import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SandboxApi, SettingsApi, SettingsPatch, TemplatesApi, VaultApi, VaultSkillItem } from '../interfaces.ts';
 import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
@@ -239,7 +239,13 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       return { ok: r.ok, message: r.message };
     },
     async checkDocker() {
-      return { running: !dev.dockerDown };
+      if (dev.dockerDown) return { running: false };
+      try {
+        const st = await call<{ dockerRunning: boolean }>('GET', '/api/sandbox/status');
+        return { running: st.dockerRunning };
+      } catch {
+        return { running: false };
+      }
     },
     clearLearning: async () => {
       await call('DELETE', '/api/learning');
@@ -632,6 +638,14 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     runProfile: (runId: string) => call<{ runId: string; profileId: string }>('GET', `/api/runs/${runId}/crew`),
   };
 
+  const vaultApi: VaultApi = {
+    skills: (query?: string) => call<{ skills: VaultSkillItem[]; error?: string }>('GET', `/api/vault/skills${query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`),
+  };
+
+  const sandboxApi: SandboxApi = {
+    status: () => call<{ dockerRunning: boolean; containers: string[] }>('GET', '/api/sandbox/status'),
+  };
+
   return {
     auth: realAuthApi,
     settings: settingsApi,
@@ -641,6 +655,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     templates: templatesApi,
     approvalRules: approvalRulesApi,
     crew: crewApi,
+    vault: vaultApi,
+    sandbox: sandboxApi,
     close() { for (const s of streams.values()) s.close(); },
   };
 }

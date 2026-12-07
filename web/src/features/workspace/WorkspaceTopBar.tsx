@@ -73,7 +73,21 @@ export function ChatTitle({ cur }: { cur: Current }) {
         buttonClass="w-8 justify-center px-0"
         button={<ParticleIcon name="chevron" className="h-4 w-4" />}
         items={recent.map((c) => ({ key: c.id, label: c.title, hint: `${STATUS_WORD[c.status]} · ${when(c.updatedAt)}`, current: c.id === chat?.id, onSelect: () => open(c.id, c.projectId) }))}
-        footer={<button type="button" role="menuitem" onClick={() => navigate('/chats')} className="w-full rounded-[8px] px-2.5 py-2 text-left text-sm text-bone hover:bg-ink">All chats</button>}
+        footer={
+          <div className="space-y-0.5">
+            {cur.project && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setChat(cur.project!.id, null); navigate('/'); }}
+                className="w-full rounded-[8px] px-2.5 py-2 text-left text-sm font-medium text-bone hover:bg-ink"
+              >
+                + New chat
+              </button>
+            )}
+            <button type="button" role="menuitem" onClick={() => navigate('/chats')} className="w-full rounded-[8px] px-2.5 py-2 text-left text-sm text-mute hover:bg-ink hover:text-bone">All chats</button>
+          </div>
+        }
       />
     </div>
   );

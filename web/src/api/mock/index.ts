@@ -4,7 +4,7 @@
  */
 
 import { buildTrace } from '../../features/runs/trace';
-import type { Api, CrewApi, RunsApi } from '../interfaces.ts';
+import type { Api, CrewApi, RunsApi, SandboxApi, VaultApi } from '../interfaces.ts';
 import type { AgentId, Attachment, CrewDiff, CrewProfile, MentionRef } from '../types.ts';
 import { createMockAuth } from './mockAuth.ts';
 import { createMockChats } from './mockChats.ts';
@@ -249,6 +249,23 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     },
   };
 
+  const vault: VaultApi = {
+    async skills(query) {
+      const demo = [
+        { name: 'rest-api-standards', description: 'Clean REST endpoints, validation, and status codes.' },
+        { name: 'strict-typescript', description: 'Strict TypeScript module structure and type guards.' },
+      ];
+      const q = (query ?? '').trim().toLowerCase();
+      return { skills: q ? demo.filter((s) => s.name.includes(q) || s.description.toLowerCase().includes(q)) : demo };
+    },
+  };
+
+  const sandbox: SandboxApi = {
+    async status() {
+      return { dockerRunning: !settings.get().dev.dockerDown, containers: [] };
+    },
+  };
+
   return {
     auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
     settings,
@@ -258,6 +275,8 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
     templates,
     approvalRules,
     crew,
+    vault,
+    sandbox,
     engine: eng,
   };
 }

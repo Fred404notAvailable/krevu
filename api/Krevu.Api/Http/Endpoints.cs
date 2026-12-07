@@ -468,6 +468,20 @@ public static class Endpoints
         });
         app.MapPost("/api/data/backup", (DataSafetyService dataSafety) =>
             Results.Json(dataSafety.CreateBackup(), CrewProfileService.WebJson));
+
+        app.MapGet("/api/vault/skills", (string? q, ReadOnlyTools ro) =>
+        {
+            var outcome = string.IsNullOrWhiteSpace(q) ? ro.ListSelectedSkills() : ro.SearchSkills(q.Trim());
+            if (outcome.Result is null)
+                return Results.Json(new { skills = Array.Empty<object>(), error = outcome.Message }, CrewProfileService.WebJson);
+            return Results.Json(outcome.Result, CrewProfileService.WebJson);
+        });
+        app.MapGet("/api/sandbox/status", async (Krevu.Api.Sandbox.SandboxService sb, CancellationToken ct) =>
+        {
+            var running = await sb.AvailableAsync(ct);
+            var containers = running ? await sb.ContainersAsync(ct) : [];
+            return Results.Json(new { dockerRunning = running, containers }, CrewProfileService.WebJson);
+        });
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {

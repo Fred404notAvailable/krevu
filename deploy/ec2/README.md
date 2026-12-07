@@ -2,8 +2,10 @@
 
 ## Recommended EC2 Instance
 - **OS:** Ubuntu 24.04 LTS or Amazon Linux 2023
-- **Instance Type:** `t3.large` (2 vCPU, 8 GiB RAM) or larger if running Docker sandboxes + Playwright browser sidecars
-- **Storage:** 30+ GiB gp3 EBS (sandbox images + `krevu-sandbox-browser` is ~1.84 GB)
+- **Instance Type:**
+  - `t3.small` (2 GiB RAM) or `t3.medium` (4 GiB RAM): comfortable for Krevu + Prometheus + Grafana + sandboxes
+  - `t2.micro` / `t3.micro` (1 GiB RAM, AWS Free Tier): supported (`krevu-api` + `krevu-web` + `prometheus` + `grafana` use ~410 MiB RAM at idle); `setup-ec2.sh` automatically creates a 4 GiB swapfile, builds images one at a time, and sets `KREVU_SANDBOX_MEMORY=512m`
+- **Storage:** 25–30 GiB gp3 EBS (sandbox images + `krevu-sandbox-browser` take ~2–3 GB if used)
 
 ## EC2 Security Group Inbound Rules
 | Port | Protocol | Source | Purpose |
@@ -15,8 +17,8 @@
 
 ## Quick Start on EC2
 ```bash
-git clone https://github.com/Fred404notAvailable/krevu.git
-cd krevu
+git clone https://github.com/shoyo44/Crevu.git
+cd Crevu
 chmod +x deploy/ec2/setup-ec2.sh
 ./deploy/ec2/setup-ec2.sh
 ```

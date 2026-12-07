@@ -17,6 +17,8 @@ services:
       KREVU_SECRET_STORE: "file"
       KREVU_MODEL: "${KREVU_MODEL:-scripted}"
       KREVU_MODEL_CONFIG: "${KREVU_MODEL_CONFIG:-}"
+      Krevu__Sandbox__Memory: "${KREVU_SANDBOX_MEMORY:-1g}"
+      Krevu__Sandbox__Cpus: "${KREVU_SANDBOX_CPUS:-1}"
       KREVU_ALLOWED_ORIGINS: "${KREVU_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:80,http://localhost}"
     ports:
       - "${KREVU_API_HOST_PORT:-5317}:5317"

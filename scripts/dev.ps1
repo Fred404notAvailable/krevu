@@ -32,6 +32,20 @@ try {
     & dotnet build (Join-Path $root 'api\Krevu.Api\Krevu.Api.csproj') --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw 'The API did not build.' }
 
+    # Load optional scripts/.env (keys are never printed).
+    $dotEnv = Join-Path $PSScriptRoot '.env'
+    if (Test-Path $dotEnv) {
+        Get-Content $dotEnv | ForEach-Object {
+            if ($_ -match '^\s*([^#=]+?)\s*=\s*(.*)\s*$') {
+                $k = $matches[1].Trim()
+                $v = $matches[2].Trim().Trim('"').Trim("'")
+                if ($k -and -not [Environment]::GetEnvironmentVariable($k)) {
+                    [Environment]::SetEnvironmentVariable($k, $v, 'Process')
+                }
+            }
+        }
+    }
+
     # Child processes inherit these; nothing secret is set here.
     $env:KREVU_API_PORT = "$ApiPort"
     $env:KREVU_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort,$apiUrl,http://localhost:$ApiPort"

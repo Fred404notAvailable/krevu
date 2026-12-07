@@ -113,7 +113,7 @@ export function SettingsPage() {
             <div className="flex flex-col gap-1.5">
               <label htmlFor="key-provider" className="font-mono text-[11px] uppercase text-mute">Provider</label>
               <select id="key-provider" value={provider} onChange={(e) => setProvider(e.target.value)} className="h-11 rounded-[10px] bg-graphite px-3 text-sm text-bone">
-                {['DeepSeek', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
+                {['DeepSeek', 'Groq', 'OpenAI', 'Local (Ollama)'].map((p) => <option key={p}>{p}</option>)}
               </select>
             </div>
             <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />

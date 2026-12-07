@@ -65,11 +65,14 @@ function OAuthButton({ label, icon, disabled, onClick }: { label: string; icon: 
 }
 
 export function SignInForm({ emailRef, onStatus }: Props) {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [status, setStatusState] = useState<SignInStatus>('idle');
+  const [errorMsg, setErrorMsg] = useState('Email or password is incorrect.');
   const [fails, setFails] = useState(0);
   const [lockLeft, setLockLeft] = useState(0);
   const pwRef = useRef<HTMLInputElement>(null);
@@ -127,7 +130,11 @@ export function SignInForm({ emailRef, onStatus }: Props) {
     let res: SignInResult;
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      res = await auth.signIn({ email: email.trim(), password, remember });
+      if (mode === 'signup' && auth.signUp) {
+        res = await auth.signUp({ name: name.trim(), email: email.trim(), password, remember });
+      } else {
+        res = await auth.signIn({ email: email.trim(), password, remember });
+      }
     } catch {
       setStatus('network');
       return;
@@ -137,6 +144,7 @@ export function SignInForm({ emailRef, onStatus }: Props) {
       setStatus('success', res.user);
       return;
     }
+    setErrorMsg(res.error ?? 'Email or password is incorrect.');
     const next = fails + 1;
     setFails(next);
     if (next >= MAX_FAILED_ATTEMPTS) {
@@ -155,12 +163,12 @@ export function SignInForm({ emailRef, onStatus }: Props) {
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5" aria-busy={submitting || undefined}>
       <div>
-        <h1 id="signin-title" className="text-2xl leading-tight">Sign in to Krevu</h1>
-        <p className="mt-2 text-[15px] text-mute">Your crew is waiting.</p>
+        <h1 id="signin-title" className="text-2xl leading-tight">{mode === 'signup' ? 'Create a Krevu account' : 'Sign in to Krevu'}</h1>
+        <p className="mt-2 text-[15px] text-mute">{mode === 'signup' ? 'Set up another login for this workspace.' : 'Your crew is waiting.'}</p>
       </div>
 
       {status === 'wrong' && (
-        <Notice tone="fail" role="alert">Email or password is incorrect.</Notice>
+        <Notice tone="fail" role="alert">{errorMsg}</Notice>
       )}
       {status === 'network' && (
         <Notice
@@ -183,6 +191,19 @@ export function SignInForm({ emailRef, onStatus }: Props) {
       )}
       {status === 'success' && (
         <Notice tone="pass" role="status">Welcome back.</Notice>
+      )}
+
+      {mode === 'signup' && (
+        <Field
+          id="name"
+          label="Name"
+          type="text"
+          name="name"
+          autoComplete="name"
+          placeholder="Your name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       )}
 
       <Field
@@ -229,10 +250,10 @@ export function SignInForm({ emailRef, onStatus }: Props) {
         {submitting ? (
           <>
             <ParticleLoader base="ink" />
-            Signing in…
+            {mode === 'signup' ? 'Creating account…' : 'Signing in…'}
           </>
         ) : (
-          'Sign in'
+          mode === 'signup' ? 'Create account' : 'Sign in'
         )}
       </RimButton>
 
@@ -243,10 +264,18 @@ export function SignInForm({ emailRef, onStatus }: Props) {
       </div>
 
       <p className="text-center text-sm text-mute">
-        Don't have an account?{' '}
-        <a href="#create-account" className="font-medium text-bone underline underline-offset-4 hover:text-mute">
-          Create one
-        </a>
+        {mode === 'signup' ? 'Already have an account? ' : "Don't have an account? "}
+        <button
+          type="button"
+          onClick={() => {
+            setMode(mode === 'signup' ? 'signin' : 'signup');
+            setErrors({});
+            setStatus('idle');
+          }}
+          className="font-medium text-bone underline underline-offset-4 hover:text-mute"
+        >
+          {mode === 'signup' ? 'Sign in' : 'Create one'}
+        </button>
       </p>
 
       <p className="text-center text-xs leading-relaxed text-mute">

@@ -12,6 +12,7 @@ from .base import Usage
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_PATH = REPO / "config" / "model.json"
+DEFAULT_GROQ_PATH = REPO / "config" / "model.groq.json"
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
@@ -90,7 +91,9 @@ def _time(s: str) -> dt.time:
 
 
 def load(path: str | os.PathLike | None = None) -> ModelConfig:
-    p = Path(path or os.environ.get("KREVU_MODEL_CONFIG") or DEFAULT_PATH)
+    mode = os.environ.get("KREVU_MODEL", "scripted").strip().lower()
+    fallback = DEFAULT_GROQ_PATH if mode == "groq" else DEFAULT_PATH
+    p = Path(path or os.environ.get("KREVU_MODEL_CONFIG") or fallback)
     j = json.loads(p.read_text(encoding="utf-8"))
     per = float(j["prices"]["perTokens"])
 

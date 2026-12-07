@@ -46,7 +46,7 @@ public sealed class KrevuFactory : WebApplicationFactory<Program>
     }
 
     public static string RepoRoot => KrevuOptions.FindRepoRoot();
-    public static string Python => Path.Combine(RepoRoot, "worker", ".venv", "Scripts", "python.exe");
+    public static string Python => KrevuOptions.DefaultWorkerPython(RepoRoot);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

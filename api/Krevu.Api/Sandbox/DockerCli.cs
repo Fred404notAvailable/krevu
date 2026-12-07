@@ -73,6 +73,8 @@ public class DockerCli(string exe = "docker")
         foreach (var a in args) psi.ArgumentList.Add(a);
         // The sandbox's docker calls never need the API's own environment: keep what docker needs.
         psi.Environment.Remove("KREVU_DEEPSEEK_API_KEY");
+        psi.Environment.Remove("KREVU_GROQ_API_KEY");
+        psi.Environment.Remove("GROQ_API_KEY");
         psi.Environment.Remove("KREVU_TOKEN");
 
         using var p = new Process { StartInfo = psi };

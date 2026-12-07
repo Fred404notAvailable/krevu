@@ -30,7 +30,7 @@ public static partial class SecretMask
     [GeneratedRegex(@"\bAIza[0-9A-Za-z_\-]{35}\b")]
     private static partial Regex Google();
 
-    [GeneratedRegex(@"\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}\b")]
+    [GeneratedRegex(@"\b(?:sk-(?:proj-|ant-)?|gsk_)[A-Za-z0-9_\-]{20,}\b")]
     private static partial Regex ApiKey();
 
     [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b")]

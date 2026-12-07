@@ -13,7 +13,7 @@ PATTERNS = [
     (re.compile(r"\b(?:gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{40,})\b"), "GitHub token"),
     (re.compile(r"\bxox[abposr]-[0-9A-Za-z-]{10,}\b"), "Slack token"),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "Google API key"),
-    (re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}\b"), "API key"),
+    (re.compile(r"\b(?:sk-(?:proj-|ant-)?|gsk_)[A-Za-z0-9_\-]{20,}\b"), "API key"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"), "JWT"),
 ]
 

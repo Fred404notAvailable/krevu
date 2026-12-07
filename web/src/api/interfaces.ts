@@ -23,6 +23,7 @@ export interface SignInResult {
 export interface AuthApi {
   current(): Session | null;
   signIn(p: { email: string; password: string; remember: boolean }): Promise<SignInResult>;
+  signUp?(p: { name?: string; email: string; password: string; remember: boolean }): Promise<SignInResult>;
   signOut(): void;
   oauthRedirect(provider: 'github' | 'google'): void;
   subscribe(cb: () => void): Unsubscribe;

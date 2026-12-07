@@ -44,9 +44,9 @@ def urllib_transport(url: str, headers: dict[str, str], body: bytes, timeout: fl
 
 class DeepSeekClient:
     def __init__(self, config: ModelConfig, api_key: str, transport: Transport = urllib_transport,
-                 debug_file: str | None = None):
+                 debug_file: str | None = None, key_env: str = "KREVU_DEEPSEEK_API_KEY"):
         if not api_key:
-            raise ValueError("DeepSeekClient needs a key (KREVU_DEEPSEEK_API_KEY)")
+            raise ValueError(f"{config.provider} client needs a key ({key_env})")
         self.config = config
         self._key = api_key
         self.transport = transport
@@ -89,14 +89,18 @@ class DeepSeekClient:
         except (ValueError, KeyError, IndexError, TypeError):
             raise ServerError("the model service sent an answer that is not chat completion JSON", status) from None
         usage = data.get("usage") or {}
+        prompt_details = usage.get("prompt_tokens_details") or {}
         details = usage.get("completion_tokens_details") or {}
+        cached_tokens = usage.get("prompt_cache_hit_tokens")
+        if cached_tokens is None:
+            cached_tokens = prompt_details.get("cached_tokens", 0)
         completion = Completion(
             text=message.get("content") or "",
             tool_calls=[ToolCall(c.get("id", ""), c["function"]["name"], c["function"].get("arguments") or "{}")
                         for c in message.get("tool_calls") or []],
             usage=Usage(
                 input_tokens=int(usage.get("prompt_tokens", 0)),
-                cached_input_tokens=int(usage.get("prompt_cache_hit_tokens", 0)),
+                cached_input_tokens=int(cached_tokens or 0),
                 output_tokens=int(usage.get("completion_tokens", 0)),
                 reasoning_tokens=details.get("reasoning_tokens"),
             ),

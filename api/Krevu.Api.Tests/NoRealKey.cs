@@ -14,7 +14,12 @@ namespace Krevu.Api.Tests;
 internal static class NoRealKey
 {
     [ModuleInitializer]
-    internal static void Clear() => Environment.SetEnvironmentVariable("KREVU_DEEPSEEK_API_KEY", null);
+    internal static void Clear()
+    {
+        Environment.SetEnvironmentVariable("KREVU_DEEPSEEK_API_KEY", null);
+        Environment.SetEnvironmentVariable("KREVU_GROQ_API_KEY", null);
+        Environment.SetEnvironmentVariable("GROQ_API_KEY", null);
+    }
 }
 
 /// <summary>A fact that runs only under scripts\test-all.ps1 (KREVU_TEST_ALL=1).</summary>

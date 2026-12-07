@@ -192,13 +192,39 @@ def test_scripted_usage_is_scripted_or_estimated():
 
 def test_make_client_picks_by_setting(monkeypatch):
     monkeypatch.delenv("KREVU_MODEL", raising=False)
+    monkeypatch.delenv("KREVU_MODEL_CONFIG", raising=False)
     assert isinstance(make_client().inner, ScriptedModelClient)
     monkeypatch.setenv("KREVU_MODEL", "deepseek")
     monkeypatch.setenv("KREVU_DEEPSEEK_API_KEY", KEY)
     assert isinstance(make_client().inner, DeepSeekClient)
+    monkeypatch.setenv("KREVU_MODEL", "groq")
+    monkeypatch.setenv("KREVU_GROQ_API_KEY", "gsk_unit_test_1234567890abcdef")
+    groq_client = make_client().inner
+    assert isinstance(groq_client, DeepSeekClient)
+    assert groq_client.config.provider == "Groq"
+    assert groq_client.config.base_url == "https://api.groq.com/openai/v1"
+    assert groq_client.config.thinking_param == "none"
     monkeypatch.setenv("KREVU_MODEL", "gpt")
     with pytest.raises(ValueError):
         make_client()
+
+
+def test_groq_request_omits_thinking_and_reads_prompt_tokens_details():
+    from krevu_worker.model.config import DEFAULT_GROQ_PATH
+    groq_cfg = load_config(DEFAULT_GROQ_PATH)
+    payload = (200, {
+        "model": groq_cfg.model,
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 80, "prompt_tokens_details": {"cached_tokens": 25}, "completion_tokens": 15},
+    })
+    t = FakeTransport(payload)
+    out = DeepSeekClient(groq_cfg, "gsk_unit_test_1234567890abcdef", transport=t, debug_file="").complete(
+        [{"role": "user", "content": "hi"}], max_tokens=200, thinking=True, reasoning_effort="high"
+    )
+    req = t.requests[0]
+    assert req["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert "thinking" not in req["body"] and "reasoning_effort" not in req["body"]
+    assert out.usage.input_tokens == 80 and out.usage.cached_input_tokens == 25 and out.usage.output_tokens == 15
 
 
 def test_token_estimate_overestimates_plain_text():

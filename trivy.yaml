@@ -1,0 +1,20 @@
+severity:
+  - HIGH
+  - CRITICAL
+
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+  skip-dirs:
+    - .git
+    - "**/node_modules"
+    - "**/.venv"
+    - "**/bin"
+    - "**/obj"
+    - reports
+    - web/screenshots
+
+vulnerability:
+  ignore-unfixed: true

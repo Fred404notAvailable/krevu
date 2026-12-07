@@ -40,7 +40,7 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     /// active model config), when the real model is on and the config names one. Computed on every read, never stored.
     /// </summary>
     public Settings View(Settings s) =>
-        s with { ModelGateway = options.ModelMode == "deepseek" && options.Model.Gateway is { Length: > 0 } g ? g : null };
+        s with { ModelGateway = options.IsRealModel && options.Model.Gateway is { Length: > 0 } g ? g : null };
 
     private async Task<Settings> SaveAsync(Settings s, CancellationToken ct)
     {
@@ -93,13 +93,24 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     {
         var keys = (await GetAsync(ct)).ModelKeys;
         var pick = keys.Where(k => string.Equals(k.Provider, provider, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.AddedAt, StringComparer.Ordinal).LastOrDefault();
-        return pick is null ? null : secrets.Read(SecretName(pick.Id));
+        if (pick is not null) return secrets.Read(SecretName(pick.Id));
+        if (string.Equals(provider, "Groq", StringComparison.OrdinalIgnoreCase))
+        {
+            var envKey = Environment.GetEnvironmentVariable("KREVU_GROQ_API_KEY") is { Length: > 0 } k1 ? k1
+                : Environment.GetEnvironmentVariable("GROQ_API_KEY");
+            if (envKey is { Length: > 0 })
+            {
+                Logging.Redactor.AddSecret(envKey.Trim());
+                return envKey.Trim();
+            }
+        }
+        return null;
     }
 
     /// <summary>With the real model the worker holds the key in its environment: it starts again with the new one.</summary>
     private void KeyChanged()
     {
-        if (options.ModelMode == "deepseek") link.RequestRestart();
+        if (options.IsRealModel) link.RequestRestart();
     }
 
     public async Task<bool> RemoveModelKeyAsync(string id, CancellationToken ct = default)

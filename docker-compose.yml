@@ -1,0 +1,83 @@
+services:
+  krevu-api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    image: krevu-api:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+      - path: scripts/.env
+        required: false
+    environment:
+      KREVU_API_HOST: "0.0.0.0"
+      KREVU_API_PORT: "5317"
+      KREVU_DATA_DIR: "/data"
+      KREVU_SECRET_STORE: "file"
+      KREVU_MODEL: "${KREVU_MODEL:-scripted}"
+      KREVU_MODEL_CONFIG: "${KREVU_MODEL_CONFIG:-}"
+      KREVU_ALLOWED_ORIGINS: "${KREVU_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:80,http://localhost}"
+    ports:
+      - "${KREVU_API_HOST_PORT:-5317}:5317"
+    volumes:
+      - krevu_data:/data
+      # Mount Docker socket so SandboxService can spin up isolated run containers on the EC2 host
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5317/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  krevu-web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        VITE_API: "real"
+    image: krevu-web:latest
+    restart: unless-stopped
+    depends_on:
+      krevu-api:
+        condition: service_healthy
+    ports:
+      - "${KREVU_WEB_PORT:-80}:80"
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+    volumes:
+      - ./deploy/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - krevu-api
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  krevu_data:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,16 @@
+# Optional: apply this if your cluster uses kube-prometheus-stack (Prometheus Operator).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: krevu-api
+  namespace: krevu
+  labels:
+    app: krevu-api
+spec:
+  selector:
+    matchLabels:
+      app: krevu-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

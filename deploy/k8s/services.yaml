@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: krevu-api
+  namespace: krevu
+  labels:
+    app: krevu-api
+spec:
+  selector:
+    app: krevu-api
+  ports:
+    - name: http
+      port: 5317
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: krevu-web
+  namespace: krevu
+  labels:
+    app: krevu-web
+spec:
+  selector:
+    app: krevu-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

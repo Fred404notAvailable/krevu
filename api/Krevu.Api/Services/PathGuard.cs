@@ -22,6 +22,7 @@ public sealed partial class PathGuard(IReadOnlyList<string> forbiddenRoots) : IP
     {
         if (WorkspaceProblem(workspace) is { } bad) return new PathCheck(false, bad);
         if (ShapeProblem(path) is { } shape) return new PathCheck(false, shape);
+        if (!OperatingSystem.IsWindows() && IsWindowsDrivePath(path)) return new PathCheck(false, "outside the workspace");
 
         var root = Real(Canonical(workspace));
         var full = Path.IsPathRooted(path) ? Canonical(path) : Canonical(Path.Combine(root, path));
@@ -136,9 +137,15 @@ public sealed partial class PathGuard(IReadOnlyList<string> forbiddenRoots) : IP
         }
         var baseDir = Path.GetDirectoryName(Path.GetFullPath(configPath))!;
         return roots.Where(r => r.Length > 0)
-            .Select(r => Path.IsPathRooted(r) ? r : Path.Combine(baseDir, r))
+            .Select(r => IsAnyRooted(r) ? r : Path.Combine(baseDir, r))
             .Select(Canonical).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    private static bool IsWindowsDrivePath(string p) =>
+        p.Length >= 3 && char.IsAsciiLetter(p[0]) && p[1] == ':' && p[2] is '\\' or '/';
+
+    private static bool IsAnyRooted(string p) =>
+        Path.IsPathRooted(p) || IsWindowsDrivePath(p);
 
     private static string StripComment(string line)
     {

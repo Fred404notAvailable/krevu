@@ -41,6 +41,72 @@ public sealed class InMemorySecretStore : ISecretStore
     public int Count => _values.Count;
 }
 
+/// <summary>
+/// File-backed secret store for Linux/container deployments where Windows Credential Manager
+/// is unavailable. Stores secrets in <c>secrets.json</c> inside <c>DataDir</c> with owner-only
+/// permissions (0600 on Unix) and registers every secret with <see cref="Redactor"/>.
+/// </summary>
+public sealed class FileSecretStore : ISecretStore
+{
+    private readonly string _path;
+    private readonly object _gate = new();
+
+    public FileSecretStore(string dataDir)
+    {
+        Directory.CreateDirectory(dataDir);
+        _path = Path.Combine(dataDir, "secrets.json");
+    }
+
+    public void Write(string name, string value)
+    {
+        lock (_gate)
+        {
+            var dict = Load();
+            dict[name] = value;
+            Save(dict);
+            Redactor.AddSecret(value);
+        }
+    }
+
+    public string? Read(string name)
+    {
+        lock (_gate)
+        {
+            if (!Load().TryGetValue(name, out var value)) return null;
+            Redactor.AddSecret(value);
+            return value;
+        }
+    }
+
+    public bool Delete(string name)
+    {
+        lock (_gate)
+        {
+            var dict = Load();
+            if (!dict.Remove(name, out var old)) return false;
+            Save(dict);
+            Redactor.ForgetSecret(old);
+            return true;
+        }
+    }
+
+    private Dictionary<string, string> Load()
+    {
+        if (!File.Exists(_path)) return new Dictionary<string, string>(StringComparer.Ordinal);
+        var json = File.ReadAllText(_path);
+        return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+            ?? new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    private void Save(Dictionary<string, string> dict)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(dict);
+        File.WriteAllText(_path, json);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+}
+
 /// <summary>Windows Credential Manager, generic credentials, one per name, for this user on this machine.</summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsCredentialStore : ISecretStore

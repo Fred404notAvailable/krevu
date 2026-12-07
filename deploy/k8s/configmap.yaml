@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: krevu-config
+  namespace: krevu
+data:
+  KREVU_API_HOST: "0.0.0.0"
+  KREVU_API_PORT: "5317"
+  KREVU_DATA_DIR: "/data"
+  KREVU_SECRET_STORE: "file"
+  KREVU_MODEL: "scripted"
+  KREVU_ALLOWED_ORIGINS: "http://localhost,http://krevu.local"
+  DOCKER_HOST: "tcp://127.0.0.1:2375"

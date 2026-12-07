@@ -19,7 +19,7 @@ public static partial class Redactor
     [GeneratedRegex("key|token|secret|password|authorization|credential", RegexOptions.IgnoreCase)]
     private static partial Regex SensitiveName();
 
-    [GeneratedRegex(@"\bsk-[A-Za-z0-9_\-]{6,}|\bBearer\s+[A-Za-z0-9._~+/=\-]+|\b(?:nvapi|ghp|gho|xox[abp])-?[A-Za-z0-9_\-]{10,}", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(?:sk-|gsk_)[A-Za-z0-9_\-]{6,}|\bBearer\s+[A-Za-z0-9._~+/=\-]+|\b(?:nvapi|ghp|gho|xox[abp])-?[A-Za-z0-9_\-]{10,}", RegexOptions.IgnoreCase)]
     private static partial Regex SecretLooking();
 
     /// <summary>Remember a secret so it never appears in a log. Short values are ignored (they would mask ordinary words).</summary>

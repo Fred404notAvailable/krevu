@@ -47,7 +47,7 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         // The graph engine's Developer and QA work in Docker (docs/sandbox.md); the Phase 2 script does not.
         if (options.WorkerEngine == "graph" && !worker.AlwaysReady && !await sandbox.AvailableAsync(ct)) return (Blocked(StartBlock.Docker), null);
         // The real model needs a stored key; the scripted model needs none.
-        if (options.ModelMode == "deepseek" && await settings.ModelKeyForAsync(options.Model.Provider, ct) is null)
+        if (options.IsRealModel && await settings.ModelKeyForAsync(options.Model.Provider, ct) is null)
             return (Blocked(StartBlock.NoKey), null);
 
         var s = await settings.GetAsync(ct);

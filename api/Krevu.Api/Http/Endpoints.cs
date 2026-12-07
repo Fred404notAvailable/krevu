@@ -38,6 +38,9 @@ public static class Endpoints
             });
         });
 
+        app.MapGet("/metrics", async (KrevuDb db, WorkerLink worker, HttpMetricsCollector metrics, CancellationToken ct) =>
+            Results.Text(await metrics.RenderAsync(db, worker, version, ct), "text/plain; version=0.0.4; charset=utf-8"));
+
         // --- projects ---
         app.MapGet("/api/projects", async (ProjectService p, CancellationToken ct) => Wire.Json(new ProjectList { Projects = await p.ListAsync(ct) }));
         app.MapGet("/api/projects/{id}", async (string id, ProjectService p, CancellationToken ct) =>

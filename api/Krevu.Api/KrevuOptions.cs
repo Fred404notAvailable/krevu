@@ -9,7 +9,10 @@ public sealed class KrevuOptions
     /// <summary>Where the database and logs live. Config Krevu:DataDir, else KREVU_DATA_DIR, else %LOCALAPPDATA%\Krevu.</summary>
     public required string DataDir { get; init; }
 
-    /// <summary>The port on 127.0.0.1. Config Krevu:Port, else KREVU_API_PORT, else 5317. 0 picks a free one (tests).</summary>
+    /// <summary>The address to bind Kestrel to. Config Krevu:Host, else KREVU_API_HOST, else 127.0.0.1 (0.0.0.0 in containers).</summary>
+    public string Host { get; init; } = "127.0.0.1";
+
+    /// <summary>The port on Host. Config Krevu:Port, else KREVU_API_PORT, else 5317. 0 picks a free one (tests).</summary>
     public required int Port { get; init; }
 
     /// <summary>Origins the browser may call from. Config Krevu:AllowedOrigins (comma separated), else KREVU_ALLOWED_ORIGINS.</summary>
@@ -30,8 +33,11 @@ public sealed class KrevuOptions
     public string WorkerEngine => (Worker.Env.TryGetValue("KREVU_WORKER_ENGINE", out var e) ? e
         : Environment.GetEnvironmentVariable("KREVU_WORKER_ENGINE") ?? "graph").Trim().ToLowerInvariant() is { Length: > 0 } v ? v : "graph";
 
-    /// <summary>"scripted" (the default: no key, no calls) or "deepseek". Config Krevu:Model:Mode, else KREVU_MODEL.</summary>
+    /// <summary>"scripted" (the default: no key, no calls), "deepseek", or "groq". Config Krevu:Model:Mode, else KREVU_MODEL.</summary>
     public required string ModelMode { get; init; }
+
+    /// <summary>True when Krevu uses a real external model provider ("deepseek" or "groq").</summary>
+    public bool IsRealModel => ModelMode is "deepseek" or "groq";
 
     /// <summary>The vault the tool gate reads (docs/vault-access.md). Krevu:Vault:DataDir, else KREVU_VAULT_DIR, else vault.data_dir.</summary>
     public required Services.VaultSettings Vault { get; init; }
@@ -75,6 +81,7 @@ public sealed class KrevuOptions
 
         var dataDir = k["DataDir"] ?? Env("KREVU_DATA_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Krevu");
+        var host = k["Host"] ?? Env("KREVU_API_HOST") ?? "127.0.0.1";
         var port = int.TryParse(k["Port"] ?? Env("KREVU_API_PORT"), out var p) ? p : DefaultPort;
         var origins = (k["AllowedOrigins"] ?? Env("KREVU_ALLOWED_ORIGINS"))?
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -83,26 +90,29 @@ public sealed class KrevuOptions
         var w = k.GetSection("Worker");
         var m = k.GetSection("Model");
         var mode = (m["Mode"] ?? Env("KREVU_MODEL") ?? "scripted").Trim().ToLowerInvariant();
-        if (mode is not ("scripted" or "deepseek")) throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted or deepseek.");
+        if (mode is not ("scripted" or "deepseek" or "groq"))
+            throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted, deepseek, or groq.");
 
         return new KrevuOptions
         {
             DataDir = Path.GetFullPath(dataDir),
+            Host = host,
             Port = port,
             AllowedOrigins = origins,
-            SecretStore = k["SecretStore"] ?? (OperatingSystem.IsWindows() ? "windows" : "memory"),
+            SecretStore = k["SecretStore"] ?? Env("KREVU_SECRET_STORE") ?? (OperatingSystem.IsWindows() ? "windows" : "file"),
             RepoRoot = repo,
             ModelMode = mode,
             GitExe = k["Git:Exe"] ?? "git",
             Eval = bool.TryParse(k["Eval"], out var ev) ? ev : Env("KREVU_EVAL") == "1",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),
-            ModelConfigPath = m["Config"] ?? Path.Combine(repo, "config", "model.json"),
+            ModelConfigPath = m["Config"] ?? Env("KREVU_MODEL_CONFIG")
+                ?? Path.Combine(repo, "config", mode == "groq" ? "model.groq.json" : "model.json"),
             VaultConfig = k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
             Worker = new WorkerOptions
             {
                 Enabled = !bool.TryParse(w["Enabled"], out var en) || en,
-                Python = w["Python"] ?? Path.Combine(repo, "worker", ".venv", "Scripts", "python.exe"),
+                Python = w["Python"] ?? Env("KREVU_WORKER_PYTHON") ?? DefaultWorkerPython(repo),
                 Args = w.GetSection("Args").Get<string[]>() is { Length: > 0 } a ? a : ["-m", "krevu_worker"],
                 WorkingDir = w["WorkingDir"] ?? Path.Combine(repo, "worker"),
                 Env = w.GetSection("Env").Get<Dictionary<string, string>>() ?? [],
@@ -117,6 +127,15 @@ public sealed class KrevuOptions
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
             if (Directory.Exists(Path.Combine(d.FullName, "contracts", "schema"))) return d.FullName;
         return Directory.GetCurrentDirectory();
+    }
+
+    /// <summary>Default worker Python executable for the current OS.</summary>
+    public static string DefaultWorkerPython(string repoRoot)
+    {
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(repoRoot, "worker", ".venv", "Scripts", "python.exe");
+        var venv = Path.Combine(repoRoot, "worker", ".venv", "bin", "python");
+        return File.Exists(venv) ? venv : "python3";
     }
 }
 

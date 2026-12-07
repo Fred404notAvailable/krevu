@@ -40,7 +40,12 @@ public sealed class DockerMcpLauncher(SandboxService sandbox) : IMcpLauncher
         {
             Name = spec.Key, Command = sandbox.Docker.Exe, Arguments = args,
             // The docker client needs no Krevu settings; the model key in particular never reaches it.
-            EnvironmentVariables = new Dictionary<string, string?> { ["KREVU_DEEPSEEK_API_KEY"] = null },
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                ["KREVU_DEEPSEEK_API_KEY"] = null,
+                ["KREVU_GROQ_API_KEY"] = null,
+                ["GROQ_API_KEY"] = null,
+            },
             ShutdownTimeout = TimeSpan.FromSeconds(5),
         });
     }

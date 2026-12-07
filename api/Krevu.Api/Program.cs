@@ -15,9 +15,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(sp => KrevuOptions.Resolve(sp.GetRequiredService<IConfiguration>()));
 builder.WebHost.ConfigureKestrel((ctx, k) =>
 {
-    // 127.0.0.1 only: nothing else on the network can reach the API.
-    var port = KrevuOptions.Resolve(ctx.Configuration).Port;
-    k.Listen(IPAddress.Loopback, port);
+    // 127.0.0.1 by default; KREVU_API_HOST=0.0.0.0 in containers/EC2/Kubernetes.
+    var opts = KrevuOptions.Resolve(ctx.Configuration);
+    var ip = opts.Host is "0.0.0.0" or "*" or "+" ? IPAddress.Any
+        : opts.Host is "::" ? IPAddress.IPv6Any
+        : IPAddress.Parse(opts.Host);
+    k.Listen(ip, opts.Port);
 });
 
 // Logs: JSON lines, redacted, to the console and to <data>/logs.
@@ -34,9 +37,15 @@ builder.Services.AddDbContext<KrevuDb>((sp, o) =>
     o.UseSqlite($"Data Source={opts.DatabasePath}");
 });
 builder.Services.AddSingleton<ISecretStore>(sp =>
-    sp.GetRequiredService<KrevuOptions>().SecretStore == "windows" && OperatingSystem.IsWindows()
-        ? new WindowsCredentialStore()
-        : new InMemorySecretStore());
+{
+    var opts = sp.GetRequiredService<KrevuOptions>();
+    return opts.SecretStore switch
+    {
+        "windows" when OperatingSystem.IsWindows() => new WindowsCredentialStore(),
+        "file" => new FileSecretStore(opts.DataDir),
+        _ => new InMemorySecretStore(),
+    };
+});
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<ChatService>();
@@ -73,12 +82,14 @@ builder.Services.AddHostedService<StartupTasks>();
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerSupervisor>());
 
+builder.Services.AddSingleton<HttpMetricsCollector>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .SetIsOriginAllowed(origin => KrevuOptions.Resolve(builder.Configuration).AllowedOrigins
         .Any(a => string.Equals(a.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
     .AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
+app.UseMiddleware<HttpMetricsMiddleware>();
 app.UseMiddleware<Guards>();
 app.UseCors();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });

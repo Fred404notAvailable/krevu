@@ -1,0 +1,30 @@
+{
+  "$comment": "Groq OpenAI-compatible model configuration (https://api.groq.com/openai/v1). Select with KREVU_MODEL=groq (or KREVU_MODEL_CONFIG=config/model.groq.json). Active models verified via /openai/v1/models: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b.",
+  "provider": "Groq",
+  "baseUrl": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-120b",
+  "thinkingParam": "none",
+  "images": false,
+  "reasoningTokensInCompletion": true,
+  "timeoutSeconds": 60,
+  "testTimeoutSeconds": 20,
+  "retry": { "maxAttempts": 4, "baseDelaySeconds": 1.0, "maxDelaySeconds": 20.0 },
+  "agents": {
+    "prompt_optimizer": { "thinking": false, "maxTokens": 800 },
+    "architect": { "thinking": false, "maxTokens": 4000 },
+    "developer": { "thinking": false, "maxTokens": 4000 },
+    "security": { "thinking": false, "maxTokens": 2000 },
+    "review": { "thinking": false, "maxTokens": 4000 },
+    "devops": { "thinking": false, "maxTokens": 200 }
+  },
+  "prices": {
+    "currency": "USD",
+    "perTokens": 1000000,
+    "peak": { "inputCacheHit": 0.59, "inputCacheMiss": 0.59, "output": 0.79 },
+    "offPeak": { "inputCacheHit": 0.59, "inputCacheMiss": 0.59, "output": 0.79 }
+  },
+  "peakHoursUtc": {
+    "days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "windows": [["01:00", "04:00"], ["06:00", "10:00"]]
+  }
+}

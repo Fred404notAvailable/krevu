@@ -184,10 +184,13 @@ public sealed class WorkerSupervisor(
         // The model key: only in the worker's environment, only for the real model. Never in a
         // command, an event, a log line or a file; never inherited from the API's own environment.
         psi.Environment.Remove("KREVU_DEEPSEEK_API_KEY");
-        if (options.ModelMode == "deepseek" && await ModelKeyAsync(stop) is { } key)
+        psi.Environment.Remove("KREVU_GROQ_API_KEY");
+        psi.Environment.Remove("GROQ_API_KEY");
+        if (options.IsRealModel && await ModelKeyAsync(stop) is { } key)
         {
             Redactor.AddSecret(key);
-            psi.Environment["KREVU_DEEPSEEK_API_KEY"] = key;
+            var keyEnv = options.ModelMode == "groq" ? "KREVU_GROQ_API_KEY" : "KREVU_DEEPSEEK_API_KEY";
+            psi.Environment[keyEnv] = key;
         }
         psi.Environment["KREVU_WORKER_PORT"] = port.ToString();
         psi.Environment["KREVU_TOKEN"] = token;

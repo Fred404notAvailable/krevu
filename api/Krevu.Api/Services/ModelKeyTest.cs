@@ -32,7 +32,7 @@ public sealed class ModelKeyTest(KrevuOptions options, SettingsStore settings, I
 {
     public async Task<TestModelKeyResult> RunAsync(TestModelKeyRequest req, CancellationToken ct)
     {
-        if (options.ModelMode != "deepseek")
+        if (!options.IsRealModel)
             return new TestModelKeyResult { Ok = true, Called = false, Message = "Krevu uses the scripted model, so keys are not needed and nothing was called." };
 
         var config = options.Model;

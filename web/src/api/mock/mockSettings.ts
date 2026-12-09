@@ -17,6 +17,9 @@ export const DEFAULT_SETTINGS: Settings = {
     devops: 'claude-haiku-5-5',
   },
   approvals: { gateBeforeWrite: false },
+  ideCompletionEnabled: false,
+  learnFromApprovals: false,
+  retentionDays: 30,
   dev: { dockerDown: false, noModelKey: false, healingExhausted: false, slowMode: false, modelApiOffline: false },
 };
 

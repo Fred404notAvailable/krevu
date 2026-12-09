@@ -48,6 +48,11 @@ builder.Services.AddSingleton<ISecretStore>(sp =>
 });
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<ProjectNotesService>();
+builder.Services.AddSingleton<MentionService>();
+builder.Services.AddSingleton<TemplateService>();
+builder.Services.AddSingleton<ApprovalRuleService>();
+builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<TraceService>();
@@ -66,13 +71,26 @@ builder.Services.AddSingleton<GitTools>();
 builder.Services.AddSingleton(sp => new Krevu.Api.Sandbox.DockerCli());
 builder.Services.AddSingleton(sp => Krevu.Api.Sandbox.SandboxOptionsFrom.Config(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<KrevuOptions>()));
 builder.Services.AddSingleton<Krevu.Api.Sandbox.SandboxService>();
+builder.Services.AddSingleton<ProjectFilesService>();
+builder.Services.AddSingleton<LicencePolicy>();
+builder.Services.AddSingleton<ApprovalLearningService>();
+builder.Services.AddSingleton<HookService>();
+builder.Services.AddSingleton<CrewProfileService>();
+builder.Services.AddSingleton<DataSafetyService>();
+builder.Services.AddSingleton<SnapshotStore>();
+builder.Services.AddSingleton<PasscodeService>();
+builder.Services.AddSingleton<IdeSyncService>();
+builder.Services.AddSingleton<IIdeCompleter, WorkerIdeCompleter>();
+builder.Services.AddSingleton<IdeCompletionService>();
+builder.Services.AddSingleton<IdeProxy>();
 // Phase 7: the MCP host (docs/mcp-host.md): approved servers only, run inside the sandbox, reached through the tool gate.
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpRegistry>(sp => new Krevu.Api.Mcp.McpRegistry(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMcpLauncher>();
 builder.Services.AddSingleton<Krevu.Api.Mcp.McpHost>();
 builder.Services.AddSingleton<Krevu.Api.Mcp.RunFiles>();
 
-builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient("worker", c => c.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false });
 // The key test's one tiny call; its own timeout comes from config/model.json.
 builder.Services.AddHttpClient("model", c => c.Timeout = Timeout.InfiniteTimeSpan);
 builder.Services.AddScoped<ModelKeyTest>();
@@ -89,6 +107,37 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
+if (args.Contains("--reset-passcode", StringComparer.OrdinalIgnoreCase))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
+    await db.Database.MigrateAsync();
+    var removed = await PasscodeService.ResetFromCliAsync(db);
+    Console.WriteLine(removed ? "Local passcode cleared." : "No local passcode was set.");
+    return;
+}
+// Capture size-capped sandbox snapshots after completed agent/test/gate steps for rewind (Part C).
+{
+    var hub = app.Services.GetRequiredService<EventHub>();
+    var snaps = app.Services.GetRequiredService<SnapshotStore>();
+    hub.Stored += async (runId, ev) =>
+    {
+        var type = (string?)ev["type"];
+        if (type is "agent.finished" or "tests.passed" or "tests.failed" or "gate.opened")
+        {
+            var seq = ev["seq"]?.GetValue<int>() ?? 0;
+            var p = ev["payload"] as System.Text.Json.Nodes.JsonObject;
+            var step = type switch
+            {
+                "agent.finished" => $"agent:{p?["agent"]?.GetValue<string>() ?? "step"}",
+                "gate.opened" => $"gate:{p?["kind"]?.GetValue<string>() ?? "gate"}",
+                _ => type,
+            };
+            var at = (string?)ev["at"] ?? DateTimeOffset.UtcNow.ToString("O");
+            await snaps.CaptureFromSandboxAsync(runId, seq, step, at);
+        }
+    };
+}
 app.UseMiddleware<HttpMetricsMiddleware>();
 app.UseMiddleware<Guards>();
 app.UseCors();

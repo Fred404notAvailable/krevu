@@ -1,0 +1,30 @@
+{
+  "name": "krevu-assist",
+  "displayName": "Krevu Assist",
+  "description": "In-sandbox file sync indicators and opt-in ghost-text completions via Krevu API.",
+  "version": "0.1.0",
+  "publisher": "krevu",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Krevu Assist",
+      "properties": {
+        "krevu.completion.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable optional inline ghost-text suggestions from the Krevu API (off by default)."
+        }
+      }
+    }
+  }
+}

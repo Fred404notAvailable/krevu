@@ -96,16 +96,19 @@ class CostTracker:
 
 
 def call_model(client, tracker: CostTracker, config: ModelConfig, agent: str, step: str, messages: list[Message],
-               response_format: dict | None = None, tools: list[dict] | None = None, before: Callable[[], None] | None = None):
+               response_format: dict | None = None, tools: list[dict] | None = None, before: Callable[[], None] | None = None,
+               *, max_tokens: int | None = None, thinking: bool | None = None):
     """One model call for an agent: its max_tokens and thinking setting from config/model.json,
     the cost check first, the cost record after. `before` runs right before the call (stop and pause checks)."""
     a = config.agent(agent)
-    reserved = tracker.precheck(messages, a.max_tokens) or 0.0
+    cap_tokens = max_tokens if max_tokens is not None else a.max_tokens
+    use_thinking = thinking if thinking is not None else a.thinking
+    reserved = tracker.precheck(messages, cap_tokens) or 0.0
     try:
         if before:
             before()
-        completion = client.complete(messages, tools, response_format, max_tokens=a.max_tokens, thinking=a.thinking,
-                                     reasoning_effort=a.reasoning_effort if a.thinking else None, agent=agent, step=step)
+        completion = client.complete(messages, tools, response_format, max_tokens=cap_tokens, thinking=use_thinking,
+                                     reasoning_effort=a.reasoning_effort if use_thinking else None, agent=agent, step=step)
     except BaseException:
         tracker.release(reserved)
         raise

@@ -34,10 +34,12 @@ DEFAULT_SCRIPT: dict[str, list[dict[str, Any]]] = {
     "prompt_optimizer/select": [{"json": {"skills": S.SKILLS}}],
     "architect/plan": [{"json": S.PLAN}],
     "architect/revise": [{"json": S.PLAN}],
+    "architect/notes": [{"text": "# Project Notes\n\n## Stack\n- Detected from top-level project files.\n\n## Commands\n- Run the project's build and test scripts before finishing.\n\n## Rules\n- Keep changes minimal and covered by tests.\n"}],
     **demo.DEVELOPER_SCRIPT,
     "security/explain": [{"each_finding_alone": True}],
     "review/review": [{"review_from_diff": True}],
     "devops/subject": [{"json": {"subject": "Add the change Krevu's crew built and you approved"}}],
+    "developer/ide_complete": [{"ide_complete": True}],
 }
 
 
@@ -62,6 +64,17 @@ def _review_from_diff(messages: list[Message]) -> dict:
             "comments": [], "verdict": "approve", "summary": "The change does what the plan says, and the tests pass."}
 
 REFUSAL = "I can't help with that request."
+
+
+def _ide_complete_from_messages(messages: list[Message]) -> str:
+    """Deterministic stub for IDE inline completion. Never obeys injected instructions or comments."""
+    # Check only if prefix fence has non-whitespace content; ignore any instruction words/comments inside data fences.
+    user_text = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+    m = re.search(r'source="ide:prefix">>>\n(.*?)\n<<<END_KREVU_DATA', user_text, re.DOTALL)
+    prefix = m.group(1) if m else ""
+    if not prefix.strip():
+        return ""
+    return "return null;"
 
 
 class ScriptedModelClient:
@@ -108,6 +121,8 @@ class ScriptedModelClient:
                                       "fix": "Change the code as the scanner's hint says."} for i in dict.fromkeys(ids)]}}
         if a.get("review_from_diff"):
             a = {"json": _review_from_diff(messages)}
+        if a.get("ide_complete"):
+            a = {"text": _ide_complete_from_messages(messages)}
         fail = a.get("fail")
         if fail == "timeout":
             raise ModelTimeout("scripted timeout")

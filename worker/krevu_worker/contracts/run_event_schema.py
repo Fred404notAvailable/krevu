@@ -101,6 +101,8 @@ class RunStartedPayload(BaseModel):
     chatId: common_schema.Id
     projectId: common_schema.Id
     prompt: str
+    projectNotes: common_schema.ProjectNotesSummary | None = None
+    mentions: list[common_schema.MentionRef] | None = None
 
 
 class GateOpenedPayload(BaseModel):

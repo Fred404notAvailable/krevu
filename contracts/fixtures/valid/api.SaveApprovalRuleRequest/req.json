@@ -1,0 +1,5 @@
+{
+  "projectId": "prj_1",
+  "tool": "shell.run",
+  "pattern": "dotnet test"
+}

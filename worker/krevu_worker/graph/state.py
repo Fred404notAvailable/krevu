@@ -23,6 +23,7 @@ class RunState(BaseModel):
     prompt: str
     project_id: str
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    mentions: list[dict[str, Any]] = Field(default_factory=list)
     cost_cap: float
     max_heal: int = 5
 
@@ -97,6 +98,15 @@ class RunState(BaseModel):
     #: Gate 2: rounds of changes asked for so far (at most MAX_CHANGE_ROUNDS), and the latest request.
     change_rounds: int = 0
     change_comment: str | None = None
+    line_comments: list[dict[str, Any]] = Field(default_factory=list)
     #: The files the person kept at Gate 2 (None: all), and what Export wrote to the project.
     approved_paths: list[str] | None = None
     exported: list[str] | None = None
+    #: Part E options configured on run start.
+    test_first: bool = False
+    test_first_done: bool = False
+    second_opinion: bool = False
+    generate_docs: bool = False
+    approval_hints: str | None = None
+    #: Part F optional crew profile override (instructions, narrowed allowedTools, skillHints).
+    crew_profile: dict[str, Any] | None = None

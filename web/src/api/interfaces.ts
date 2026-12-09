@@ -9,7 +9,9 @@
 import type { Acknowledgement, AuditExport, RunTrace } from './generated/contracts';
 import type { RunEvent } from './events.ts';
 import type {
-  Chat, ChatMessage, ChatSummary, Project, ProjectFile, RunSummary, Session, Settings, StartRunResult,
+  ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
+  PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
+  Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -27,6 +29,10 @@ export interface AuthApi {
   signOut(): void;
   oauthRedirect(provider: 'github' | 'google'): void;
   subscribe(cb: () => void): Unsubscribe;
+  passcodeStatus?: () => { enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number };
+  unlockPasscode?: (passcode: string) => Promise<{ ok: boolean; message?: string; retryAfterSeconds?: number }>;
+  setPasscode?: (currentPasscode: string | undefined, newPasscode: string) => Promise<{ ok: boolean; message?: string }>;
+  disablePasscode?: (currentPasscode: string) => Promise<{ ok: boolean; message?: string }>;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'dev' | 'approvals' | 'models'>> & {
@@ -44,6 +50,10 @@ export interface SettingsApi {
   checkDocker(): Promise<{ running: boolean }>;
   /** Clears chats and runs and loads the example chats. Only the mock has it; the screens hide the button otherwise. */
   resetDemoData?: () => void;
+  clearLearning?: () => Promise<void>;
+  hooks?: () => Promise<HookSpec[]>;
+  addHook?: (hook: { phase: 'pre' | 'post'; toolPattern: string; command: string }) => Promise<HookSpec>;
+  removeHook?: (id: string) => Promise<void>;
   subscribe(cb: () => void): Unsubscribe;
 }
 
@@ -54,7 +64,11 @@ export interface ProjectsApi {
   addDemo(): Promise<Project>;
   locate(id: string, folder: string): void;
   files(id: string): ProjectFile[];
+  searchFiles(id: string, query: string): Promise<ProjectMentionList>;
   writeFile(id: string, path: string, content: string): void;
+  notes(id: string): Promise<ProjectNotes>;
+  saveNotes(id: string, content: string): Promise<ProjectNotes>;
+  draftNotes(id: string): Promise<DraftProjectNotesResponse>;
   subscribe(cb: () => void): Unsubscribe;
 }
 
@@ -85,7 +99,11 @@ export interface ChatsApi {
 
 
 export interface RunsApi {
-  start(p: { chatId: string; prompt: string }): Promise<StartRunResult>;
+  uploadAttachment(file: File): Promise<Attachment>;
+  start(p: {
+    chatId: string; prompt: string; mentions?: string[]; attachments?: string[];
+    testFirst?: boolean; secondOpinion?: boolean; generateDocs?: boolean;
+  }): Promise<StartRunResult>;
   get(runId: string): RunSummary | undefined;
   list(): RunSummary[];
   /** Past events, oldest first. */
@@ -100,7 +118,7 @@ export interface RunsApi {
     commit?: { choice?: 'create_repository' | 'skip'; author?: { name: string; email: string } }): void;
   reject(runId: string, gateId: string, reason: string): void;
   /** Gate 2: ask the crew for changes (at most 3 rounds). Only the real backend has it. */
-  requestChanges?: (runId: string, gateId: string, comment: string) => void;
+  requestChanges?: (runId: string, gateId: string, comment: string, lineComments?: DiffLineComment[]) => void;
   pause(runId: string): void;
   resume(runId: string): void;
   stop(runId: string): void;
@@ -124,6 +142,58 @@ export interface RunsApi {
   audit(runId: string): Promise<AuditExport>;
   /** One of the run's own files (a visual-check screenshot), by its ID, as an object URL the caller revokes. */
   file(runId: string, fileId: string): Promise<string>;
+  /** Start or attach to the run's isolated sandboxed VS Code session. Only the real backend has it. */
+  startIdeSession?: (runId: string) => Promise<IdeSessionInfo>;
+  /** Current dirty/saved user edits and agent-edited paths in the run's sandboxed IDE. */
+  ideState?: (runId: string) => Promise<IdeSyncState>;
+  /** Start or attach to a live web preview inside the run's sandbox. Only the real backend has it. */
+  startPreviewSession?: (runId: string) => Promise<PreviewSessionInfo>;
+  /** List size-capped per-step workspace snapshots for rewind. */
+  snapshots?: (runId: string) => Promise<SnapshotSummary[]>;
+  /** Restore sandbox workspace to a chosen completed-step snapshot and pause. */
+  rewind?: (runId: string, snapshotId: string) => Promise<{ ok: boolean; restored?: SnapshotSummary }>;
+  /** Post-export non-force undo of a committed run on a new revert branch. */
+  undoRun?: (runId: string) => Promise<UndoRunResult>;
+  /** Fetch mapped existing-project summary and optionally save it into KREVU.md. */
+  projectMap?: (runId: string) => Promise<{ exists: boolean; content: string }>;
+  saveProjectMapNotes?: (runId: string) => Promise<ProjectNotes>;
+}
+
+export interface TemplatesApi {
+  list(): TaskTemplate[];
+  create(req: SaveTaskTemplateRequest): Promise<TaskTemplate>;
+  update(id: string, req: SaveTaskTemplateRequest): Promise<TaskTemplate>;
+  remove(id: string): Promise<void>;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface ApprovalRulesApi {
+  list(projectId?: string): ApprovalRule[];
+  create(req: SaveApprovalRuleRequest): Promise<ApprovalRule>;
+  update(id: string, req: SaveApprovalRuleRequest): Promise<ApprovalRule>;
+  remove(id: string): Promise<void>;
+  subscribe(cb: () => void): Unsubscribe;
+}
+
+export interface CrewApi {
+  get(): Promise<CrewStateResponse>;
+  save(profile: CrewProfile): Promise<CrewStateResponse>;
+  reset(): Promise<CrewStateResponse>;
+  dryRun(prompt: string): Promise<CrewDryRunResult>;
+  runProfile?: (runId: string) => Promise<{ runId: string; profileId: string }>;
+}
+
+export interface VaultSkillItem {
+  name: string;
+  description: string;
+}
+
+export interface VaultApi {
+  skills(query?: string): Promise<{ skills: VaultSkillItem[]; error?: string }>;
+}
+
+export interface SandboxApi {
+  status(): Promise<{ dockerRunning: boolean; containers: string[] }>;
 }
 
 export interface Api {
@@ -132,4 +202,9 @@ export interface Api {
   projects: ProjectsApi;
   chats: ChatsApi;
   runs: RunsApi;
+  templates: TemplatesApi;
+  approvalRules: ApprovalRulesApi;
+  crew?: CrewApi;
+  vault?: VaultApi;
+  sandbox?: SandboxApi;
 }

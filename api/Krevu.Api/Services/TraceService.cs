@@ -46,6 +46,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         public DateTimeOffset AnyStart = DateTimeOffset.MaxValue, AnyEnd = DateTimeOffset.MinValue;
         public List<AgentId> Agents = [];
         public Dictionary<(string Tool, string Decision), int> Tools = [];
+        public Dictionary<(string Tool, string Decision), HashSet<string>> ToolRuleIds = [];
     }
 
     private sealed class AgentAcc
@@ -267,7 +268,15 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
             var decision = row.Decision is "allowed" or "denied" or "needs_approval" ? row.Decision : "unknown";
             if (decision == "denied") denied++;
             if (DateTimeOffset.TryParse(row.At, out var at) && SpanAt(at) is { } sp)
+            {
                 sp.Tools[(row.Tool, decision)] = sp.Tools.GetValueOrDefault((row.Tool, decision)) + 1;
+                if (!string.IsNullOrEmpty(row.RuleId))
+                {
+                    if (!sp.ToolRuleIds.TryGetValue((row.Tool, decision), out var rset))
+                        sp.ToolRuleIds[(row.Tool, decision)] = rset = new HashSet<string>(StringComparer.Ordinal);
+                    rset.Add(row.RuleId);
+                }
+            }
             if (TryEnum<AgentId>(row.Agent, out var agent))
             {
                 var acc = Acc(agent);
@@ -291,7 +300,13 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 InputTokens = split ? s.In : null, CachedTokens = split ? s.Cached : null, OutputTokens = split ? s.Out : null,
                 Cost = Math.Round(s.Cost, 6), Heal = s.Heal > 0 ? s.Heal : null, Skipped = s.Skipped,
                 Tools = [.. s.Tools.OrderBy(t => t.Key.Tool, StringComparer.Ordinal).ThenBy(t => t.Key.Decision, StringComparer.Ordinal)
-                    .Select(t => new TraceTool { Tool = t.Key.Tool, Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision), Count = t.Value })],
+                    .Select(t => new TraceTool
+                    {
+                        Tool = t.Key.Tool,
+                        Decision = Wire.ParseEnum<TraceToolDecision>(t.Key.Decision),
+                        Count = t.Value,
+                        RuleIds = s.ToolRuleIds.TryGetValue(t.Key, out var rids) && rids.Count > 0 ? [.. rids.Order(StringComparer.Ordinal)] : null,
+                    })],
             };
         }).ToList();
 
@@ -320,6 +335,11 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
         var started = DateTimeOffset.TryParse(run.StartedAt, out var rs) ? rs : events.FirstOrDefault()?.At ?? DateTimeOffset.MinValue;
         DateTimeOffset? ended = DateTimeOffset.TryParse(run.FinishedAt, out var rf) ? rf : null;
         var last = ended ?? (events.Count > 0 ? events[^1].At : started);
+        var traceAttachments = await db.Attachments.AsNoTracking()
+            .Where(a => a.RunId == runId)
+            .OrderBy(a => a.Id)
+            .Select(a => new TraceAttachment { Name = SecretMask.Text(Redactor.Text(a.Name)), SizeBytes = (int)a.SizeBytes })
+            .ToListAsync(ct);
         return new RunTrace
         {
             RunId = run.Id, Phase = Wire.ParseEnum<RunPhase>(run.Phase), StartedAt = Stamp(started), EndedAt = ended is { } en ? Stamp(en) : null,
@@ -330,6 +350,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                 InputTokens = split && calls > 0 ? totalIn : null, CachedTokens = split && calls > 0 ? totalCached : null, OutputTokens = split && calls > 0 ? totalOut : null,
             },
             Counters = counters, Agents = agentList, Spans = spanList,
+            Attachments = traceAttachments.Count > 0 ? traceAttachments : null,
         };
     }
 
@@ -405,6 +426,7 @@ public sealed class TraceService(KrevuDb db, TimeProvider time)
                     At = r.At, RequestId = r.RequestId, Agent = r.Agent, Subagent = r.Subagent, Tool = r.Tool,
                     Decision = Wire.ParseEnum<AuditEntryDecision>(r.Decision), Reason = Short(r.Reason), Arguments = args,
                     Ok = has ? res.Ok : null, Error = has && res.Error is { Length: > 0 } err ? Short(err) : null,
+                    RuleId = r.RuleId,
                 };
             })],
             Acknowledged = [.. (acknowledged ?? []).OfType<JsonObject>().Select(a => new Acknowledgement

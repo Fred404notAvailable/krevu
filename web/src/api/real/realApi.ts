@@ -11,8 +11,8 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ChatFilter, ChatsApi, ProjectsApi, RunsApi, SettingsApi, SettingsPatch } from '../interfaces.ts';
-import type { Chat, ChatMessage, ChatStatus, ChatSummary, DevSwitches, Project, ProjectFile, RunSummary, Settings } from '../types.ts';
+import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SandboxApi, SettingsApi, SettingsPatch, TemplatesApi, VaultApi, VaultSkillItem } from '../interfaces.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -84,6 +84,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const chats = new Map<string, Chat>();
   const hidden = new Set<string>();
   const runs = new Map<string, RunSummary>();
+  let templateList: TaskTemplate[] = [];
+  let approvalRuleList: ApprovalRule[] = [];
   const events = new Map<string, RunEvent[]>();
   const streams = new Map<string, RunStream>();
 
@@ -91,6 +93,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const projectsChanged = new Emitter();
   const chatsChanged = new Emitter();
   const runsChanged = new Emitter();
+  const templatesChanged = new Emitter();
+  const approvalRulesChanged = new Emitter();
   const perRun = new Map<string, Emitter<[RunEvent]>>();
 
   const toChat = (c: C.Chat): Chat => ({
@@ -100,6 +104,8 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   });
 
   async function loadSettings() { settings = await call<C.Settings>('GET', '/api/settings'); settingsChanged.emit(); }
+  async function loadTemplates() { templateList = (await call<TaskTemplateList>('GET', '/api/templates')).templates; templatesChanged.emit(); }
+  async function loadApprovalRules() { approvalRuleList = (await call<ApprovalRuleList>('GET', '/api/approval-rules')).rules; approvalRulesChanged.emit(); }
   async function loadProjects() {
     const list = await call<C.ProjectList>('GET', '/api/projects');
     projects.clear();
@@ -185,6 +191,11 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     // The API never returns a key; the list shows that one is stored.
     modelKeys: settings.modelKeys.map((k) => ({ id: k.id, provider: k.provider, key: '', addedAt: ms(k.addedAt) })),
     ...(settings.modelGateway ? { modelGateway: settings.modelGateway } : {}),
+    ...(settings.modelImages !== undefined ? { modelImages: settings.modelImages } : {}),
+    ...(settings.inrRate !== undefined ? { inrRate: settings.inrRate } : {}),
+    ideCompletionEnabled: settings.ideCompletionEnabled ?? false,
+    learnFromApprovals: settings.learnFromApprovals ?? false,
+    retentionDays: settings.retentionDays ?? 30,
     dev,
   });
   let settingsView = (): Settings => webSettings();
@@ -202,6 +213,9 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       if (p.costCap !== undefined) patch.costCap = p.costCap;
       if (p.models) patch.models = p.models;
       if (p.approvals) patch.approvals = { ...settings.approvals, ...p.approvals };
+      if (p.ideCompletionEnabled !== undefined) patch.ideCompletionEnabled = p.ideCompletionEnabled;
+      if (p.learnFromApprovals !== undefined) patch.learnFromApprovals = p.learnFromApprovals;
+      if (p.retentionDays !== undefined) patch.retentionDays = p.retentionDays;
       // Shown at once; the API's answer replaces it.
       settings = {
         ...settings, ...(patch as Partial<C.Settings>),
@@ -225,7 +239,24 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       return { ok: r.ok, message: r.message };
     },
     async checkDocker() {
-      return { running: !dev.dockerDown };
+      if (dev.dockerDown) return { running: false };
+      try {
+        const st = await call<{ dockerRunning: boolean }>('GET', '/api/sandbox/status');
+        return { running: st.dockerRunning };
+      } catch {
+        return { running: false };
+      }
+    },
+    clearLearning: async () => {
+      await call('DELETE', '/api/learning');
+    },
+    hooks: async () => {
+      const r = await call<{ hooks: HookSpec[] }>('GET', '/api/settings/hooks');
+      return r.hooks;
+    },
+    addHook: (hook) => call<HookSpec>('POST', '/api/settings/hooks', hook),
+    removeHook: async (id) => {
+      await call('DELETE', `/api/settings/hooks/${id}`);
     },
     // No resetDemoData: the screens hide "Reset demo data" with the real API.
     subscribe: (cb) => settingsChanged.on(cb),
@@ -255,6 +286,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       const edits = fileEdits.get(id);
       return edits ? mergeEdits(have, edits) : have;
     },
+    searchFiles: (id, query) => call<ProjectMentionList>('GET', `/api/projects/${id}/files?query=${encodeURIComponent(query)}`),
     writeFile(id, path, content) {
       // Phase 2 does not write to project folders; the edit lives in this tab.
       const edits = fileEdits.get(id) ?? new Map<string, string>();
@@ -262,6 +294,14 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
       fileEdits.set(id, edits);
       projectsChanged.emit();
     },
+    notes: (id) => call<ProjectNotes>('GET', `/api/projects/${id}/notes`),
+    async saveNotes(id, content) {
+      const saved = await call<ProjectNotes>('PUT', `/api/projects/${id}/notes`, { content });
+      files.delete(id);
+      projectsChanged.emit();
+      return saved;
+    },
+    draftNotes: (id) => call<DraftProjectNotesResponse>('POST', `/api/projects/${id}/notes/draft`),
     subscribe: (cb) => projectsChanged.on(cb),
   };
   function keepProject(p: Project): Project {
@@ -366,8 +406,25 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   const notSupported = (what: string) => () => console.warn(`[krevu api] ${what} is not available with the real backend yet.`);
   const runsApi: RunsApi = {
-    async start({ chatId, prompt }) {
-      const r = await call<C.StartRunResult>('POST', '/api/runs', { chatId, prompt });
+    async uploadAttachment(file) {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await doFetch(`${base}/api/attachments`, { method: 'POST', body: form });
+      const text = await res.text();
+      const parsed = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new ApiRequestError(res.status, parsed);
+      return parsed as Attachment;
+    },
+    async start({ chatId, prompt, mentions, attachments, testFirst, secondOpinion, generateDocs }) {
+      const r = await call<C.StartRunResult>('POST', '/api/runs', {
+        chatId,
+        prompt,
+        ...(mentions?.length ? { mentions } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+        ...(testFirst ? { testFirst: true } : {}),
+        ...(secondOpinion ? { secondOpinion: true } : {}),
+        ...(generateDocs ? { generateDocs: true } : {}),
+      });
       if (r.ok) {
         const c = chats.get(chatId);
         if (c) local(chatId, { runIds: [...c.runIds, r.runId] });
@@ -405,8 +462,12 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     audit: (id) => call('GET', `/api/runs/${id}/audit`),
     // The endpoint serves only this run's files, and only with this header (a bare <img src> is refused).
     file: (id, fileId) => fetchRunFile(doFetch, base, id, fileId),
-    requestChanges(id, gateId, comment) {
-      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'edit', comment }));
+    requestChanges(id, gateId, comment, lineComments?: DiffLineComment[]) {
+      quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, {
+        decision: 'edit',
+        comment,
+        ...(lineComments?.length ? { lineComments } : {}),
+      }));
     },
     reject(id, gateId, reason) {
       quietly(call('POST', `/api/runs/${id}/gates/${gateId}`, { decision: 'reject', comment: reason }));
@@ -421,23 +482,181 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     userEdit: notSupported('Editing a file during a run'),
     steer: notSupported('Steering'),
     raiseCap(id, by) { quietly(call('POST', `/api/runs/${id}/cap`, { by })); },
+    startIdeSession: (id) => call<IdeSessionInfo>('POST', `/api/runs/${id}/ide/session`),
+    ideState: (id) => call<IdeSyncState>('GET', `/api/runs/${id}/ide/state`),
+    startPreviewSession: (id) => call<PreviewSessionInfo>('POST', `/api/runs/${id}/preview/session`),
+    snapshots: async (id) => (await call<{ snapshots: SnapshotSummary[] }>('GET', `/api/runs/${id}/snapshots`)).snapshots,
+    rewind: (id, snapshotId) => call<{ ok: boolean; restored?: SnapshotSummary }>('POST', `/api/runs/${id}/rewind`, { snapshotId }),
+    undoRun: async (id) => {
+      const r = await call<UndoRunResult>('POST', `/api/runs/${id}/undo`);
+      quietly(Promise.all([loadRuns(), loadChats()]));
+      return r;
+    },
+    projectMap: (id) => call<{ exists: boolean; content: string }>('GET', `/api/runs/${id}/project-map`),
+    saveProjectMapNotes: async (id) => {
+      const saved = await call<ProjectNotes>('POST', `/api/runs/${id}/project-map/save-notes`);
+      return saved;
+    },
   };
   const EMPTY_EVENTS: RunEvent[] = [];
 
   /* ---------------- start ---------------- */
 
-  await Promise.all([loadSettings(), loadProjects()]);
-  await loadRuns();
-  await loadChats();
-  // Runs still moving get their stream now, so lists and badges stay current.
-  for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+  const hydrate = async () => {
+    await Promise.all([loadSettings(), loadProjects(), loadTemplates(), loadApprovalRules()]);
+    await loadRuns();
+    await loadChats();
+    // Runs still moving get their stream now, so lists and badges stay current.
+    for (const r of runs.values()) if (!['done', 'failed', 'interrupted'].includes(r.phase)) streamFor(r.id);
+  };
+
+  let passcodeState: { enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number } = {
+    enabled: false,
+    authenticated: true,
+  };
+  const passcodeChanged = new Emitter();
+  const baseAuth = createMockAuth(store, { delayMs: opts.authDelayMs });
+
+  settings = {
+    setupComplete: true,
+    projectId: null,
+    costCap: 2,
+    models: {
+      prompt_optimizer: 'claude-haiku-5-5', architect: 'claude-opus-5-5', developer: 'claude-sonnet-5-5',
+      qa: 'claude-haiku-5-5', security: 'claude-sonnet-5-5', review: 'claude-opus-5-5', devops: 'claude-haiku-5-5',
+    },
+    approvals: { gateBeforeWrite: false },
+    modelKeys: [],
+    ideCompletionEnabled: false,
+  };
+
+  const initialAuth = await call<{ enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number }>('GET', '/api/auth/status')
+    .catch(() => ({ enabled: false, authenticated: true }));
+  passcodeState = initialAuth;
+  if (!passcodeState.enabled || passcodeState.authenticated) {
+    await hydrate();
+  }
+
+  const realAuthApi = {
+    ...baseAuth,
+    signOut() {
+      baseAuth.signOut();
+      if (passcodeState.enabled) {
+        passcodeState = { ...passcodeState, authenticated: false };
+        passcodeChanged.emit();
+        quietly(call('POST', '/api/auth/logout'));
+      }
+    },
+    subscribe(cb: () => void) {
+      const u1 = baseAuth.subscribe(cb);
+      const u2 = passcodeChanged.on(cb);
+      return () => { u1(); u2(); };
+    },
+    passcodeStatus: () => passcodeState,
+    async unlockPasscode(passcode: string) {
+      try {
+        const res = await call<{ ok: boolean; enabled: boolean; authenticated: boolean }>('POST', '/api/auth/unlock', { passcode });
+        passcodeState = { enabled: res.enabled, authenticated: res.authenticated };
+        await hydrate();
+        passcodeChanged.emit();
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof ApiRequestError) {
+          const retry = (e.body as unknown as { retryAfterSeconds?: number } | null)?.retryAfterSeconds;
+          if (retry) passcodeState = { ...passcodeState, retryAfterSeconds: retry };
+          passcodeChanged.emit();
+          return { ok: false, message: e.message, retryAfterSeconds: retry };
+        }
+        return { ok: false, message: 'Could not verify passcode.' };
+      }
+    },
+    async setPasscode(currentPasscode: string | undefined, newPasscode: string) {
+      try {
+        const res = await call<{ ok: boolean; message?: string }>('PUT', '/api/auth/passcode', { currentPasscode, newPasscode });
+        passcodeState = { enabled: true, authenticated: true };
+        passcodeChanged.emit();
+        return { ok: true, message: res.message };
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : 'Could not update passcode.' };
+      }
+    },
+    async disablePasscode(currentPasscode: string) {
+      try {
+        const res = await call<{ ok: boolean; message?: string }>('POST', '/api/auth/passcode/disable', { currentPasscode });
+        passcodeState = { enabled: false, authenticated: true };
+        passcodeChanged.emit();
+        return { ok: true, message: res.message };
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : 'Could not disable passcode.' };
+      }
+    },
+  };
+
+  const templatesApi: TemplatesApi = {
+    list: () => templateList,
+    async create(req: SaveTaskTemplateRequest) {
+      const created = await call<TaskTemplate>('POST', '/api/templates', req);
+      await loadTemplates();
+      return created;
+    },
+    async update(id: string, req: SaveTaskTemplateRequest) {
+      const updated = await call<TaskTemplate>('PUT', `/api/templates/${encodeURIComponent(id)}`, req);
+      await loadTemplates();
+      return updated;
+    },
+    async remove(id: string) {
+      await call('DELETE', `/api/templates/${encodeURIComponent(id)}`);
+      await loadTemplates();
+    },
+    subscribe: (cb) => templatesChanged.on(cb),
+  };
+
+  const approvalRulesApi: ApprovalRulesApi = {
+    list: (projectId?: string) => (projectId ? approvalRuleList.filter((r) => r.projectId === projectId) : approvalRuleList),
+    async create(req: SaveApprovalRuleRequest) {
+      const created = await call<ApprovalRule>('POST', '/api/approval-rules', req);
+      await loadApprovalRules();
+      return created;
+    },
+    async update(id: string, req: SaveApprovalRuleRequest) {
+      const updated = await call<ApprovalRule>('PUT', `/api/approval-rules/${encodeURIComponent(id)}`, req);
+      await loadApprovalRules();
+      return updated;
+    },
+    async remove(id: string) {
+      await call('DELETE', `/api/approval-rules/${encodeURIComponent(id)}`);
+      await loadApprovalRules();
+    },
+    subscribe: (cb) => approvalRulesChanged.on(cb),
+  };
+
+  const crewApi: CrewApi = {
+    get: () => call<CrewStateResponse>('GET', '/api/crew'),
+    save: (profile: CrewProfile) => call<CrewStateResponse>('PUT', '/api/crew', profile),
+    reset: () => call<CrewStateResponse>('POST', '/api/crew/reset'),
+    dryRun: (prompt: string) => call<CrewDryRunResult>('POST', '/api/crew/dry-run', { prompt }),
+    runProfile: (runId: string) => call<{ runId: string; profileId: string }>('GET', `/api/runs/${runId}/crew`),
+  };
+
+  const vaultApi: VaultApi = {
+    skills: (query?: string) => call<{ skills: VaultSkillItem[]; error?: string }>('GET', `/api/vault/skills${query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`),
+  };
+
+  const sandboxApi: SandboxApi = {
+    status: () => call<{ dockerRunning: boolean; containers: string[] }>('GET', '/api/sandbox/status'),
+  };
 
   return {
-    auth: createMockAuth(store, { delayMs: opts.authDelayMs }),
+    auth: realAuthApi,
     settings: settingsApi,
     projects: projectsApi,
     chats: chatsApi,
     runs: runsApi,
+    templates: templatesApi,
+    approvalRules: approvalRulesApi,
+    crew: crewApi,
+    vault: vaultApi,
+    sandbox: sandboxApi,
     close() { for (const s of streams.values()) s.close(); },
   };
 }

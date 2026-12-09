@@ -36,6 +36,27 @@
     "propertyName": "type"
   },
   "$defs": {
+    "CrewAgentOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "instructions", "allowedTools", "skillHints"],
+      "properties": {
+        "agent": { "$ref": "common.schema.json#/$defs/AgentId" },
+        "instructions": { "type": "string" },
+        "allowedTools": { "type": "array", "items": { "type": "string" } },
+        "skillHints": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CrewProfileOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "agents"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 },
+        "agents": { "type": "array", "items": { "$ref": "#/$defs/CrewAgentOverride" } }
+      }
+    },
     "ProjectRef": {
       "description": "Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.",
       "type": "object",
@@ -76,6 +97,21 @@
           "minimum": 1,
           "default": 12,
           "description": "Developer rounds per run (every wave of the plan and every fix of any kind) before the run hands back. Absent means 12."
+        },
+        "testFirst": {
+          "type": "boolean"
+        },
+        "secondOpinion": {
+          "type": "boolean"
+        },
+        "generateDocs": {
+          "type": "boolean"
+        },
+        "approvalHints": {
+          "type": "string"
+        },
+        "crewProfile": {
+          "$ref": "#/$defs/CrewProfileOverride"
         }
       }
     },
@@ -115,6 +151,12 @@
         },
         "settings": {
           "$ref": "#/$defs/RunSettings"
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/MentionRef"
+          }
         }
       }
     },
@@ -182,6 +224,39 @@
             "skip"
           ],
           "description": "At the review gate, when the project folder is not a git repository: create one (git init -b main) and commit, or skip the commit."
+        },
+        "lineComments": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "#/$defs/DiffLineComment"
+          },
+          "description": "Optional inline diff comments sent together as one review change round. Treated strictly as data."
+        }
+      }
+    },
+    "DiffLineComment": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
         }
       }
     },

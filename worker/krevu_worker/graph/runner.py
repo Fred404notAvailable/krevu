@@ -55,7 +55,10 @@ from ..agents import review as review_agent
 from ..agents import security as security_agent
 from ..agents import visual as visual_agent
 from ..agents import prompt_optimizer as optimizer_agent
+from ..agents.attachments import resolve_attachments
 from ..agents.context import AgentContext, AgentFailed
+from ..agents.mentions import resolve_mentions
+from ..agents.project_notes import read_notes
 from ..cost import CapReached, CostTracker
 from ..model.base import ModelClient, ModelError
 from ..model.config import ModelConfig
@@ -145,9 +148,13 @@ class RebuildFailed(Exception):
 class GraphRun:
     def __init__(self, run_id: str, emit_event: EmitEvent, ask_tool: AskTool, client: ModelClient, config: ModelConfig,
                  checkpoints: Checkpoints, speed: float = 1.0,
-                 now: Callable[[], dt.datetime] | None = None):
+                 now: Callable[[], dt.datetime] | None = None,
+                 fetch_user_edits: Callable[[str], list[str]] | None = None,
+                 save_project_map: Callable[[str, str], None] | None = None):
         self.run_id = run_id
         self._emit_event = emit_event
+        self._fetch_user_edits = fetch_user_edits
+        self._save_project_map = save_project_map
         self.client = client
         self.config = config
         self.checkpoints = checkpoints
@@ -171,8 +178,8 @@ class GraphRun:
         self._origin: dict[str, Any] | None = None
         #: The sandbox was rebuilt from the saved files in this process (after a restart, once).
         self._replayed = False
-        #: The project summary and the skills' text, read once for every sub-agent's brief.
-        self._brief_cache: tuple[str, str] | None = None
+        #: The project summary, skills' text, notes, mentions, and attachments, read once per process.
+        self._brief_cache: tuple[str, str, str | None, str | None, str | None, list[dict]] | None = None
         #: "Stop healing" was asked: the loop hands back at its next decision.
         self._heal_stop = False
         #: The project's packages were installed in the sandbox by this process (deps.install, once).
@@ -226,11 +233,32 @@ class GraphRun:
 
     def _ctx(self, state: RunState) -> AgentContext:
         self.tracker.cap = state.cost_cap
+        if state.crew_profile and hasattr(self.tools, "apply_crew_profile"):
+            self.tools.apply_crew_profile(state.crew_profile)
         return AgentContext(run_id=self.run_id, emit=self.emit, client=self.client, config=self.config, tracker=self.tracker,
-                            tools=self.tools, nonce=self.nonce, check=self.check)
+                            tools=self.tools, nonce=self.nonce, check=self.check, crew_profile=state.crew_profile)
 
     def _spent(self) -> dict[str, Any]:
         return {"cost": self.tracker.cost, "tokens": self.tracker.tokens}
+
+    def _dev_brief_context(self, ctx: AgentContext, s: RunState) -> tuple[str, str, str | None, str | None, str | None, list[dict]]:
+        """Read project summary, selected skills, KREVU.md, mentions, and attachments once per process."""
+        if self._brief_cache is None:
+            summary_text, top = architect_agent.project_summary(ctx, agent="developer")
+            skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
+            notes = read_notes(ctx, "developer", listing=top)
+            mentions_text = resolve_mentions(ctx, "developer", s.mentions)
+            att_text, att_images = resolve_attachments(ctx, "developer", s.attachments)
+            self._brief_cache = (summary_text, skills, notes, mentions_text, att_text, att_images)
+        return self._brief_cache
+
+    def _pending_user_edits(self) -> list[str]:
+        if self._fetch_user_edits is None:
+            return []
+        try:
+            return [str(p) for p in (self._fetch_user_edits(self.run_id) or []) if isinstance(p, str)]
+        except Exception:
+            return []
 
     def _install(self, ctx: AgentContext, agent: str) -> None:
         """Once per process: the project's packages, through deps.install (the only call with network).
@@ -314,7 +342,8 @@ class GraphRun:
 
         def prompt_optimizer(s: RunState) -> dict:
             self.check()
-            skills = optimizer_agent.run(self._ctx(s), s.prompt)
+            skills = optimizer_agent.run(self._ctx(s), s.prompt, mentions=s.mentions, attachments=s.attachments,
+                                         approval_hints=s.approval_hints)
             return {"skills": skills, **self._spent()}
 
         def architect(s: RunState) -> dict:
@@ -322,7 +351,9 @@ class GraphRun:
             version = s.plan_version + 1
             revising = s.plan is not None and s.revise_comment is not None
             p = architect_agent.run(self._ctx(s), s.prompt, s.skills, version, s.cost_cap,
-                                    previous=s.plan if revising else None, comment=s.revise_comment if revising else None)
+                                    previous=s.plan if revising else None, comment=s.revise_comment if revising else None,
+                                    mentions=s.mentions, attachments=s.attachments,
+                                    on_project_map=(lambda md: self._save_project_map(s.run_id, md)) if self._save_project_map else None)
             return {"plan": p["plan"], "plan_version": version, "revise_comment": None,
                     "gate_detail": f"The Architect proposes {len(p['files'])} files. The crew writes no code until you approve.",
                     "gate_estimate": p["estimatedCost"], **self._spent()}
@@ -379,7 +410,42 @@ class GraphRun:
                 return END
             if s.status == "reopen":
                 return "open_gate1"
-            return "architect" if s.revise_comment is not None else "develop"
+            if s.revise_comment is not None:
+                return "architect"
+            return "test_first" if (s.test_first and not s.test_first_done) else "develop"
+
+        def test_first(s: RunState) -> dict:
+            """Part E.2: run Test Engineer tasks first and verify QA sees failing tests before implementation."""
+            self.check()
+            ctx = self._ctx(s)
+            plan = s.plan or {"tasks": []}
+            test_tasks = [t for t in plan.get("tasks", []) if t.get("subagent") == "test_engineer" and t["id"] not in s.done_tasks]
+            files, owners = dict(s.files), dict(s.file_tasks)
+            done = list(s.done_tasks)
+            if test_tasks:
+                self._install(ctx, "developer")
+                summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+                user_edits = self._pending_user_edits()
+                results = developer_agent.run_wave(
+                    ctx, test_tasks,
+                    lambda t: developer_agent.brief(ctx, t, skills, summary, extra="TEST-FIRST MODE: write failing tests for the unimplemented requirements first.",
+                                                      notes=notes, mentions_text=mentions_text, attachments_text=att_text,
+                                                      attachment_images=att_images, user_edited=user_edits),
+                )
+                for r in results:
+                    for path, content in r.files.items():
+                        files[path] = content
+                        owners[path] = r.task_id
+                    done.append(r.task_id)
+            else:
+                self._install(ctx, "qa")
+            report = qa_agent.run(ctx, 0, None)
+            first = [t["name"] for t in report.tests]
+            if report.passed:
+                raise AgentFailed("developer", "Test-first mode expected failing tests before implementation, but QA passed.")
+            ctx.emit("agent.progress", {"agent": "qa", "message": "Test-first baseline: initial tests failed before implementation as expected."})
+            return {"done_tasks": done, "files": files, "file_tasks": owners, "first_tests": first,
+                    "test_first_done": True, **self._spent()}
 
         def develop(s: RunState) -> dict:
             """One wave of the plan per run of this node: checkpointed after each wave."""
@@ -404,12 +470,9 @@ class GraphRun:
             ids = ", ".join(t["id"] for t in wave)
             ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}" + (" in parallel" if len(wave) > 1 else "")})
             self._install(ctx, "developer")
-            if self._brief_cache is None:
-                summary, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary, skills)
-            summary, skills = self._brief_cache
-            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary))
+            summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            user_edits = self._pending_user_edits()
+            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=user_edits))
             files, owners = dict(s.files), dict(s.file_tasks)
             for r in results:
                 for path, content in r.files.items():
@@ -496,12 +559,8 @@ class GraphRun:
                     "subagent": "frontend" if "frontend" in subs else ("api_backend" if "api_backend" in subs else (subs[0] if subs else "frontend")),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The visual check finds nothing", "The tests still pass"]}
-            if self._brief_cache is None:
-                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary_text, skills)
-            summary_text, skills = self._brief_cache
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=visual_agent.fix_brief(s.visual or {}, ctx.nonce))
+            summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=visual_agent.fix_brief(s.visual or {}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="visfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -542,12 +601,8 @@ class GraphRun:
                      + as_data("test.run", failures + "\n\n" + str(report.get("log", ""))[-4000:], ctx.nonce))
             if s.heal_hint:
                 extra += "\n\nA hint from the person (follow it):\n" + as_data("hint from the person", s.heal_hint, ctx.nonce)
-            if self._brief_cache is None:
-                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary_text, skills)
-            summary_text, skills = self._brief_cache
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra)
+            summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="fix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -595,6 +650,19 @@ class GraphRun:
             self._replay(ctx, s)
             skills = architect_agent.skill_texts(ctx, s.skills, agent="review", budget=developer_agent.SKILL_TOKEN_BUDGET)
             result = review_agent.run(ctx, s.plan or {"tasks": []}, s.qa, s.security_findings, skills, s.review_rounds)
+            if s.second_opinion and result.get("verdict") == "approve":
+                # Optional second-opinion review check (only when explicitly requested for this run).
+                try:
+                    second = review_agent.run(ctx, s.plan or {"tasks": []}, s.qa, s.security_findings, skills, s.review_rounds)
+                    result["secondOpinion"] = {
+                        "verdict": second.get("verdict"),
+                        "summary": second.get("summary"),
+                    }
+                    if second.get("verdict") == "changes_requested":
+                        result["verdict"] = "changes_requested"
+                        result["comments"] = [*result.get("comments", []), *second.get("comments", [])]
+                except Exception as exc:
+                    ctx.log(f"Second-opinion check skipped: {exc}", "review", "stderr")
             return {"review": result, **self._spent()}
 
         def after_review(s: RunState) -> str:
@@ -615,12 +683,8 @@ class GraphRun:
                     "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The checks the Review agent named are met"]}
-            if self._brief_cache is None:
-                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary_text, skills)
-            summary_text, skills = self._brief_cache
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce))
+            summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=review_agent.fix_brief(s.review or {"acceptance": [], "comments": []}, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="revfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -650,12 +714,8 @@ class GraphRun:
                     "subagent": _heal_subagent(plan, files),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The findings are gone", "The tests still pass"]}
-            if self._brief_cache is None:
-                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary_text, skills)
-            summary_text, skills = self._brief_cache
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce))
+            summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=security_agent.fix_brief(open_, ctx.nonce), notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="secfix", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -739,14 +799,21 @@ class GraphRun:
                 return {**base, "status": "failed", "reason": message}
             if decision == "edit":
                 comment = (cmd.get("comment") or "").strip()
-                if s.change_rounds >= MAX_CHANGE_ROUNDS or not comment:
+                raw_lines = cmd.get("lineComments") or []
+                line_comments = [
+                    {"path": str(c.get("path", "")).strip(), "line": max(1, int(c.get("line", 1))), "body": str(c.get("body", "")).strip()}
+                    for c in raw_lines
+                    if isinstance(c, dict) and str(c.get("path", "")).strip() and str(c.get("body", "")).strip()
+                ]
+                if s.change_rounds >= MAX_CHANGE_ROUNDS or (not comment and not line_comments):
                     why = (f"You already asked for changes {MAX_CHANGE_ROUNDS} times. Approve the changes or reject them."
-                           if comment else "Say what to change.")
+                           if (comment or line_comments) else "Say what to change.")
                     self.emit("log.line", {"agent": "review", "stream": "stderr", "text": why})
                     return {**base, "status": "reopen", "gate_detail": why}
-                self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "changes_requested", "reason": comment})
-                return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment,
-                        "gate_id": None, "gate_kind": None}
+                summary = comment or f"{len(line_comments)} inline comment{'s' if len(line_comments) != 1 else ''}"
+                self.emit("gate.resolved", {"gateId": s.gate_id, "kind": "review", "decision": "changes_requested", "reason": summary})
+                return {**base, "status": "running", "change_rounds": s.change_rounds + 1, "change_comment": comment or None,
+                        "line_comments": line_comments, "gate_id": None, "gate_kind": None}
             paths = cmd.get("approvedPaths")
             kept = [str(p) for p in paths] if paths is not None else None
             # Each acknowledgement is {"id", "reason"}; the API checked the reason (3 to 200 characters, one line).
@@ -772,7 +839,7 @@ class GraphRun:
                 return END
             if s.status == "reopen":
                 return "open_review"
-            return "changes" if s.change_comment else "export"
+            return "changes" if (s.change_comment or s.line_comments) else "export"
 
         def changes(s: RunState) -> dict:
             """Changes asked for at Gate 2: a Developer task on the plan's files, then the tests again."""
@@ -788,13 +855,14 @@ class GraphRun:
                     "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["What the person asked for is done", "The tests pass"]}
-            extra = "What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment or "", ctx.nonce)
-            if self._brief_cache is None:
-                summary_text, _ = architect_agent.project_summary(ctx, agent="developer")
-                skills = architect_agent.skill_texts(ctx, s.skills, agent="developer", budget=developer_agent.SKILL_TOKEN_BUDGET)
-                self._brief_cache = (summary_text, skills)
-            summary_text, skills = self._brief_cache
-            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra)
+            parts: list[str] = []
+            if s.change_comment:
+                parts.append("What the person asked for at review:\n" + as_data("the person's review comment", s.change_comment, ctx.nonce))
+            for lc in s.line_comments:
+                parts.append(as_data(f"diff comment {lc['path']}:{lc['line']}", lc["body"], ctx.nonce))
+            extra = "\n\n".join(parts)
+            summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
+            messages = developer_agent.brief(ctx, task, skills, summary_text, extra=extra, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=self._pending_user_edits())
             try:
                 result = developer_agent.run_task(ctx, task, messages, task_id=task["id"], step="changes", title=task["title"])
             except developer_agent.OutOfTurns as stalled:
@@ -802,12 +870,12 @@ class GraphRun:
                 note = (f"The Developer could not finish the changes you asked for within {developer_agent.FIX_MAX_TURNS} model calls; "
                         "its edits were undone, so this is the change as the tests last passed. Ask again in other words, approve, or reject.")
                 ctx.finished("developer", note)
-                return {"change_comment": None, "fix_stalled": note, **self._spent()}
+                return {"change_comment": None, "line_comments": [], "fix_stalled": note, **self._spent()}
             files, owners = dict(s.files), dict(s.file_tasks)
             for p, content in result.files.items():
                 files[p] = content
                 owners[p] = task["id"]
-            return {"files": files, "file_tasks": owners, "change_comment": None, **self._spent()}
+            return {"files": files, "file_tasks": owners, "change_comment": None, "line_comments": [], **self._spent()}
 
         def export(s: RunState) -> dict:
             """Gate 2 approved: Export copies the approved files into the project. The commit node then commits them
@@ -822,7 +890,28 @@ class GraphRun:
             self.emit("gate.resolved", resolved)
             ctx.finished("review", "You approved the changes.")
             ctx.started("devops", "Committing the change")
-            args: dict[str, Any] = {} if s.approved_paths is None else {"paths": s.approved_paths}
+            extra_doc: str | None = None
+            if s.generate_docs:
+                doc_lines = [
+                    "# API & Change Notes",
+                    "",
+                    f"Request: {s.prompt.strip()}",
+                    "",
+                    "## Plan summary",
+                    (s.plan or {}).get("summary") or "(none)",
+                    "",
+                    "## Review",
+                    (s.review or {}).get("summary") or "Approved.",
+                    "",
+                ]
+                doc_ans = self.tools.call("devops", "docs.write", {"path": "API-NOTES.md", "content": "\n".join(doc_lines)})
+                if doc_ans.ok:
+                    extra_doc = "API-NOTES.md"
+                else:
+                    ctx.log(f"API-NOTES.md skipped: {doc_ans.message}", "devops", "stderr")
+            args: dict[str, Any] = {} if s.approved_paths is None else {
+                "paths": [*s.approved_paths, *([extra_doc] if extra_doc and extra_doc not in s.approved_paths else [])]
+            }
             answer = self.tools.call("devops", "sandbox.export", args)
             if not answer.ok:
                 message = f"Your approved changes could not be copied into the project: {answer.message}"
@@ -877,7 +966,7 @@ class GraphRun:
             return {"gate_id": None, "gate_kind": None, "status": "done", "exported": exported, "commit": done_commit, **self._spent()}
 
         for name, fn in [("prompt_optimizer", prompt_optimizer), ("architect", architect), ("open_gate1", open_gate1),
-                         ("gate1", gate1), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
+                         ("gate1", gate1), ("test_first", test_first), ("develop", develop), ("qa", qa), ("heal", heal), ("handback", handback),
                          ("visual_check", visual_check), ("visfix", visfix),
                          ("security", security), ("secfix", secfix), ("review", review), ("revfix", revfix), ("roundcap", roundcap),
                          ("open_review", open_review),
@@ -894,7 +983,8 @@ class GraphRun:
                 return "roundcap" if nxt in DEV_NODES and s.dev_rounds >= s.max_dev_rounds else nxt
             return guarded
 
-        g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "develop", "open_gate1", "roundcap", END])
+        g.add_conditional_edges("gate1", capped(after_gate1), ["architect", "test_first", "develop", "open_gate1", "roundcap", END])
+        g.add_edge("test_first", "develop")
         g.add_conditional_edges("develop", capped(after_develop), ["develop", "qa", "roundcap", END])
         g.add_conditional_edges("qa", capped(after_qa), ["visual_check", "heal", "handback", "roundcap"])
         g.add_conditional_edges("visual_check", capped(after_visual), ["visfix", "security", "roundcap"])
@@ -1001,8 +1091,15 @@ class GraphRun:
     def start(self, cmd: dict) -> None:
         settings = cmd.get("settings", {})
         state = RunState(run_id=self.run_id, prompt=cmd["prompt"], project_id=cmd["project"]["projectId"],
-                         attachments=cmd.get("attachments", []), cost_cap=float(settings["costCap"]),
-                         max_heal=int(settings.get("maxHealAttempts", 5)), max_dev_rounds=int(settings.get("maxDeveloperRounds", 12)))
+                         attachments=cmd.get("attachments", []), mentions=cmd.get("mentions", []), cost_cap=float(settings["costCap"]),
+                         max_heal=int(settings.get("maxHealAttempts", 5)), max_dev_rounds=int(settings.get("maxDeveloperRounds", 12)),
+                         test_first=bool(settings.get("testFirst", False)),
+                         second_opinion=bool(settings.get("secondOpinion", False)),
+                         generate_docs=bool(settings.get("generateDocs", False)),
+                         approval_hints=settings.get("approvalHints"),
+                         crew_profile=settings.get("crewProfile"))
+        if state.crew_profile and hasattr(self.tools, "apply_crew_profile"):
+            self.tools.apply_crew_profile(state.crew_profile)
         self.tracker.cap = state.cost_cap
         self._drive(state)
 

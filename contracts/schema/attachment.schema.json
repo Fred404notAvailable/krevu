@@ -29,6 +29,22 @@
         "sizeBytes": {
           "type": "integer",
           "minimum": 0
+        },
+        "extractionStatus": {
+          "enum": [
+            "pending",
+            "extracted",
+            "image",
+            "failed"
+          ]
+        },
+        "extractedFileId": {
+          "type": "string",
+          "description": "Run file ID holding extracted plain text or stored image bytes."
+        },
+        "error": {
+          "type": "string",
+          "description": "Clear non-secret error message if extraction failed for this file."
         }
       }
     }

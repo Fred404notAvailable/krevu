@@ -182,6 +182,24 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
         return ToolOutcome.Ok(new JsonObject { ["skills"] = skills });
     }
 
+    public ToolOutcome ListSelectedSkills(int limit = 150)
+    {
+        using var c = Open();
+        if (c is null) return ToolOutcome.Error("failed", "The skill vault is not available.");
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT DISTINCT s.slug, s.description FROM skills s WHERE {Approved(cmd)} ORDER BY s.slug LIMIT {Math.Clamp(limit, 1, 200)}";
+        var skills = new JsonArray();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var slug = r.GetString(0);
+            if (Quarantined(slug)) continue;
+            var d = r.IsDBNull(1) ? "" : r.GetString(1);
+            skills.Add(new JsonObject { ["name"] = slug, ["description"] = d.Length > MaxDescriptionChars ? d[..MaxDescriptionChars] + "…" : d });
+        }
+        return ToolOutcome.Ok(new JsonObject { ["skills"] = skills });
+    }
+
     public ToolOutcome ReadSkill(string name)
     {
         var notFound = ToolOutcome.Error("not_found", $"No selected, approved skill is named {name}.");
@@ -201,5 +219,50 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
             return ToolOutcome.Ok(new JsonObject { ["name"] = slug, ["text"] = truncated ? body[..MaxSkillChars] : body, ["truncated"] = truncated });
         }
         return notFound;
+    }
+
+    public static ToolOutcome SearchText(string rootFolder, string? query, int maxMatches = 25)
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 200)
+            return ToolOutcome.Error("invalid_arguments", "fs.search needs a query (1..200 chars).");
+        var matches = new JsonArray();
+        var stack = new Stack<string>([rootFolder]);
+        var filesVisited = 0;
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".git", "node_modules", "bin", "obj", ".venv", "dist" };
+        while (stack.Count > 0 && filesVisited < 300 && matches.Count < maxMatches)
+        {
+            var dir = stack.Pop();
+            IEnumerable<string> entries;
+            try { entries = Directory.EnumerateFileSystemEntries(dir).Order(StringComparer.Ordinal).ToList(); }
+            catch { continue; }
+            foreach (var entry in entries)
+            {
+                var info = new FileInfo(entry);
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (info.Attributes.HasFlag(FileAttributes.Directory))
+                {
+                    if (!skipped.Contains(info.Name)) stack.Push(entry);
+                    continue;
+                }
+                if (info.Length > 256 * 1024) continue;
+                var rel = Path.GetRelativePath(rootFolder, entry).Replace('\\', '/');
+                if (MentionService.IsSecretPath(rel)) continue;
+                filesVisited++;
+                string text;
+                try { text = File.ReadAllText(entry); } catch { continue; }
+                if (text.Contains('\0')) continue;
+                var lines = text.Split('\n');
+                for (var i = 0; i < lines.Length && matches.Count < maxMatches; i++)
+                {
+                    if (lines[i].Contains(query, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var snippet = SecretMask.Text(lines[i].TrimEnd('\r'));
+                        if (snippet.Length > 200) snippet = snippet[..200];
+                        matches.Add(new JsonObject { ["path"] = rel, ["line"] = i + 1, ["preview"] = snippet });
+                    }
+                }
+            }
+        }
+        return ToolOutcome.Ok(new JsonObject { ["matches"] = matches, ["truncated"] = matches.Count >= maxMatches });
     }
 }

@@ -213,6 +213,15 @@
         },
         "prompt": {
           "type": "string"
+        },
+        "projectNotes": {
+          "$ref": "common.schema.json#/$defs/ProjectNotesSummary"
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/MentionRef"
+          }
         }
       }
     },

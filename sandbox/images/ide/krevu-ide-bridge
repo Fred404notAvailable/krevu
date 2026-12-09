@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+'use strict';
+
+const net = require('node:net');
+
+const port = Number(process.argv[2] || 8080);
+const sock = net.connect({ host: '127.0.0.1', port });
+
+sock.on('connect', () => {
+  process.stdin.pipe(sock);
+  sock.pipe(process.stdout);
+});
+
+sock.on('error', (err) => {
+  if (err && err.message) process.stderr.write(err.message + '\n');
+  process.exitCode = 1;
+});
+sock.on('end', () => {
+  process.stdin.unpipe(sock);
+  process.stdin.pause();
+});
+process.stdin.on('end', () => sock.end());
+process.stdin.on('error', () => sock.destroy());
+process.stdout.on('error', () => sock.destroy());

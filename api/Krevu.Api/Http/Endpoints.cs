@@ -41,6 +41,41 @@ public static class Endpoints
         app.MapGet("/metrics", async (KrevuDb db, WorkerLink worker, HttpMetricsCollector metrics, CancellationToken ct) =>
             Results.Text(await metrics.RenderAsync(db, worker, version, ct), "text/plain; version=0.0.4; charset=utf-8"));
 
+        // --- optional local passcode authentication (Part D; off by default) ---
+        app.MapGet("/api/auth/status", async (HttpContext ctx, PasscodeService auth, CancellationToken ct) =>
+            Results.Json(await auth.StatusAsync(ctx, ct)));
+        app.MapPost("/api/auth/unlock", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var outcome = await auth.UnlockAsync(body?["passcode"]?.GetValue<string>(), ctx, ct);
+            return outcome.Ok
+                ? Results.Json(new { ok = true, enabled = outcome.Status.Enabled, authenticated = outcome.Status.Authenticated, token = outcome.RawToken })
+                : Results.Json(new { error = outcome.Code, message = outcome.Message, retryAfterSeconds = outcome.Status.RetryAfterSeconds, lockedUntil = outcome.Status.LockedUntil }, statusCode: outcome.StatusCode);
+        });
+        app.MapPost("/api/auth/logout", (HttpContext ctx, PasscodeService auth) =>
+        {
+            auth.Logout(ctx);
+            return Results.Ok(new { ok = true });
+        });
+        app.MapPut("/api/auth/passcode", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = await auth.SetPasscodeAsync(body?["currentPasscode"]?.GetValue<string>(), body?["newPasscode"]?.GetValue<string>(), ctx, ct);
+            return r.Ok ? Results.Json(new { ok = true, message = r.Message }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
+        });
+        app.MapPost("/api/auth/passcode/disable", async (HttpContext ctx, HttpRequest req, PasscodeService auth, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = await auth.DisablePasscodeAsync(body?["currentPasscode"]?.GetValue<string>(), ctx, ct);
+            return r.Ok ? Results.Json(new { ok = true, message = r.Message }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
+        });
+
         // --- projects ---
         app.MapGet("/api/projects", async (ProjectService p, CancellationToken ct) => Wire.Json(new ProjectList { Projects = await p.ListAsync(ct) }));
         app.MapGet("/api/projects/{id}", async (string id, ProjectService p, CancellationToken ct) =>
@@ -53,10 +88,82 @@ public static class Endpoints
             return project is not null ? Wire.Json(project) : Wire.Error(403, ApiErrorError.Forbidden, "This folder cannot be a project: " + problem);
         });
         app.MapPost("/api/projects/demo", async (ProjectService p, CancellationToken ct) => Wire.Json(await p.AddDemoAsync(ct)));
-        app.MapGet("/api/projects/{id}/files", async (string id, ProjectService p, CancellationToken ct) =>
-            await p.FindAsync(id, ct) is { } row
-                ? Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) })
-                : Wire.NotFound($"project {id}"));
+        app.MapGet("/api/projects/{id}/files", async (string id, HttpRequest req, ProjectService p, MentionService mentions, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            if (req.Query.TryGetValue("query", out var q))
+            {
+                var limit = int.TryParse(req.Query["limit"], out var lim) ? lim : MentionService.DefaultSearchLimit;
+                return Wire.Json(mentions.Search(row.Folder, q.ToString(), limit));
+            }
+            return Wire.Json(new ProjectFileList { Files = ProjectService.Files(row.Folder) });
+        });
+        // Real project file operations (Part C): PathGuard-enforced, secret-blocked, for approved edits and Monaco screens.
+        app.MapGet("/api/projects/{id}/files/list", async (string id, string? path, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var r = pf.List(row.Folder, path);
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapGet("/api/projects/{id}/files/read", async (string id, string? path, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var r = pf.Read(row.Folder, path);
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapPut("/api/projects/{id}/files/write", async (string id, HttpRequest req, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = pf.Write(row.Folder, body?["path"]?.GetValue<string>(), body?["content"]?.GetValue<string>());
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapPost("/api/projects/{id}/files/rename", async (string id, HttpRequest req, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = pf.MoveOrRename(row.Folder, body?["path"]?.GetValue<string>(), body?["newPath"]?.GetValue<string>(), body?["overwrite"]?.GetValue<bool>() == true);
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapPost("/api/projects/{id}/files/move", async (string id, HttpRequest req, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = pf.MoveOrRename(row.Folder, body?["source"]?.GetValue<string>(), body?["destination"]?.GetValue<string>(), body?["overwrite"]?.GetValue<bool>() == true);
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapDelete("/api/projects/{id}/files", async (string id, string? path, ProjectService p, ProjectFilesService pf, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var r = pf.Delete(row.Folder, path);
+            return r.Ok ? Results.Json(r.Body, statusCode: r.StatusCode) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "denied"), r.Message ?? "Denied.");
+        });
+        app.MapGet("/api/projects/{id}/notes", async (string id, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (result, problem) = notes.Read(row.Folder);
+            return result is not null ? Wire.Json(result) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot read KREVU.md.");
+        });
+        app.MapPut("/api/projects/{id}/notes", async (string id, HttpRequest req, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveProjectNotesRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (result, problem) = await notes.SaveAsync(row.Folder, body.Value!.Content, ct);
+            return result is not null ? Wire.Json(result) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot save KREVU.md.");
+        });
+        app.MapPost("/api/projects/{id}/notes/draft", async (string id, ProjectService p, ProjectNotesService notes, CancellationToken ct) =>
+        {
+            if (await p.FindAsync(id, ct) is not { } row) return Wire.NotFound($"project {id}");
+            var (draft, problem) = await notes.DraftAsync(row.Id, ct);
+            return draft is not null ? Wire.Json(draft) : Wire.Error(503, ApiErrorError.Internal, problem ?? "Could not draft project notes.");
+        });
 
         // --- chats ---
         app.MapGet("/api/chats", async (ChatService c, CancellationToken ct) => Wire.Json(new ChatList { Chats = await c.ListAsync(ct) }));
@@ -85,6 +192,20 @@ public static class Endpoints
             if (await c.FindAsync(id, ct) is not { } row) return Wire.NotFound($"chat {id}");
             await c.AppendAsync(row, body.Value!.Role, body.Value.Text, ct);
             return Wire.Json(await c.ToContractAsync(row, ct));
+        });
+
+        // --- attachments ---
+        app.MapPost("/api/attachments", async (HttpRequest req, AttachmentService atts, CancellationToken ct) =>
+        {
+            if (!req.HasFormContentType)
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Upload attachments as multipart/form-data.");
+            var form = await req.ReadFormAsync(ct);
+            var file = form.Files["file"] ?? form.Files.FirstOrDefault();
+            if (file is null)
+                return Wire.Error(400, ApiErrorError.InvalidBody, "No file was uploaded.");
+            await using var stream = file.OpenReadStream();
+            var (att, problem) = await atts.StageAsync(file.FileName, stream, file.Length, ct);
+            return att is not null ? Wire.Json(att) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Could not attach file.");
         });
 
         // --- runs ---
@@ -124,6 +245,23 @@ public static class Endpoints
             return body.Problem ?? await runs.ResolveGateAsync(id, gateId, body.Value!, ct);
         });
         app.MapPost("/api/runs/{id}/stop", async (string id, RunService runs, CancellationToken ct) => await runs.StopAsync(id, ct));
+        app.MapGet("/api/runs/{id}/project-map", async (string id, RunService runs, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            var mapPath = Path.Combine(opt.DataDir, "run-files", id, "project-map.md");
+            if (!File.Exists(mapPath)) return Results.Json(new { exists = false, content = "" });
+            return Results.Json(new { exists = true, content = await File.ReadAllTextAsync(mapPath, ct) });
+        });
+        app.MapPost("/api/runs/{id}/project-map/save-notes", async (string id, RunService runs, ProjectService projects, ProjectNotesService notes, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            var mapPath = Path.Combine(opt.DataDir, "run-files", id, "project-map.md");
+            if (!File.Exists(mapPath)) return Wire.NotFound("project-map");
+            var content = await File.ReadAllTextAsync(mapPath, ct);
+            var (saved, problem) = await notes.SaveAsync(project.Folder, content, ct);
+            return saved is not null ? Wire.Json(saved) : Wire.Error(403, ApiErrorError.Forbidden, problem ?? "Cannot save KREVU.md.");
+        });
         app.Map("/api/runs/{id}/stream", Stream);
         app.MapPost("/api/runs/{id}/pause", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, true, ct));
         app.MapPost("/api/runs/{id}/continue", (string id, RunService runs, CancellationToken ct) => runs.PauseAsync(id, false, ct));
@@ -141,12 +279,211 @@ public static class Endpoints
             return body.Problem ?? await runs.RetryWithHintAsync(id, body.Value!.Hint, ct);
         });
 
+        // --- embedded IDE reverse proxy, sync, and gated completion ---
+        app.MapPost("/api/runs/{id}/ide/session", async (string id, RunService runs, ProjectService projects, IdeProxy ide, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            return await ide.StartSessionAsync(id, project.Folder, ct);
+        });
+        app.MapPost("/api/runs/{id}/ide/complete", async (HttpContext ctx, string id, IdeProxy ide, IdeCompletionService completion, CancellationToken ct) =>
+        {
+            if (ide.AuthorizeRequest(ctx, id) is { } authProblem) return authProblem;
+            IdeCompleteRequest? req;
+            try { req = await System.Text.Json.JsonSerializer.DeserializeAsync<IdeCompleteRequest>(ctx.Request.Body, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ct); }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var outcome = await completion.CompleteAsync(id, req ?? new IdeCompleteRequest(null, null), ct);
+            return Results.Json(outcome.Body, statusCode: outcome.StatusCode);
+        });
+        app.MapPost("/api/runs/{id}/ide/state", async (HttpContext ctx, string id, IdeProxy ide, IdeSyncService sync, CancellationToken ct) =>
+        {
+            if (ide.AuthorizeRequest(ctx, id) is { } authProblem) return authProblem;
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(ctx.Request.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var dirty = body?["dirty"]?.AsArray().Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList() ?? [];
+            var saved = body?["saved"]?.AsArray().Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList() ?? [];
+            var recorded = await sync.ApplyIdeStateAsync(id, dirty, saved, ct);
+            return Results.Json(new { ok = true, saved = recorded });
+        });
+        app.MapGet("/api/runs/{id}/ide/state", async (HttpContext ctx, string id, RunService runs, IdeProxy ide, IdeSyncService sync, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers["X-Krevu-Client"] != "web" && ide.AuthorizeRequest(ctx, id) is { } authProblem)
+                return authProblem;
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            return Results.Json(sync.GetSnapshot(id));
+        });
+        app.Map("/api/runs/{id}/ide/{**rest}", (HttpContext ctx, string id, string? rest, IdeProxy ide) =>
+            ide.HandleAsync(ctx, id, rest));
+
+        // --- live sandbox preview proxy, snapshots, rewind, and post-export undo (Part C) ---
+        app.MapPost("/api/runs/{id}/preview/session", async (string id, RunService runs, ProjectService projects, IdeProxy ide, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            return await ide.StartPreviewSessionAsync(id, project.Folder, ct);
+        });
+        app.Map("/api/runs/{id}/preview/{**rest}", (HttpContext ctx, string id, string? rest, IdeProxy ide) =>
+            ide.HandlePreviewAsync(ctx, id, rest));
+        app.MapGet("/api/runs/{id}/snapshots", async (string id, RunService runs, SnapshotStore snaps, CancellationToken ct) =>
+            await runs.FindAsync(id, ct) is null ? Wire.NotFound($"run {id}") : Results.Json(new { snapshots = snaps.List(id) }));
+        app.MapPost("/api/runs/{id}/rewind", async (string id, HttpRequest req, RunService runs, ProjectService projects, SnapshotStore snaps, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var r = await snaps.RewindAsync(id, project.Folder, body?["snapshotId"]?.GetValue<string>() ?? "", ct);
+            return r.Ok ? Results.Json(new { ok = true, restored = r.Restored }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code ?? "invalid_body"), r.Message ?? "Rewind failed.");
+        });
+        app.MapPost("/api/runs/{id}/undo", (string id, RunService runs, CancellationToken ct) =>
+            runs.UndoAsync(id, ct));
+
         // --- settings and secrets ---
+        app.MapGet("/api/templates", async (TemplateService templates, CancellationToken ct) =>
+            Wire.Json(await templates.ListAsync(ct)));
+        app.MapPost("/api/templates", async (HttpRequest req, TemplateService templates, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveTaskTemplateRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (created, problem) = await templates.CreateAsync(body.Value!, ct);
+            return created is not null ? Wire.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid template.");
+        });
+        app.MapPut("/api/templates/{id}", async (string id, HttpRequest req, TemplateService templates, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveTaskTemplateRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (updated, problem, notFound) = await templates.UpdateAsync(id, body.Value!, ct);
+            if (notFound) return Wire.NotFound($"template {id}");
+            return updated is not null ? Wire.Json(updated) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid template.");
+        });
+        app.MapDelete("/api/templates/{id}", async (string id, TemplateService templates, CancellationToken ct) =>
+        {
+            var (removed, problem) = await templates.DeleteAsync(id, ct);
+            if (problem is not null) return Wire.Error(400, ApiErrorError.InvalidBody, problem);
+            return removed ? Results.NoContent() : Wire.NotFound($"template {id}");
+        });
+
+        // Approval rules are managed ONLY through Settings endpoints (never from worker/internal calls).
+        app.MapGet("/api/approval-rules", async (string? projectId, ApprovalRuleService rules, CancellationToken ct) =>
+            Wire.Json(await rules.ListAsync(projectId, ct)));
+        app.MapPost("/api/approval-rules", async (HttpRequest req, ApprovalRuleService rules, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveApprovalRuleRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (created, problem) = await rules.CreateAsync(body.Value!, ct);
+            return created is not null ? Wire.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid approval rule.");
+        });
+        app.MapPut("/api/approval-rules/{id}", async (string id, HttpRequest req, ApprovalRuleService rules, CancellationToken ct) =>
+        {
+            var body = await Wire.ReadAsync<SaveApprovalRuleRequest>(req);
+            if (body.Problem is not null) return body.Problem;
+            var (updated, problem, notFound) = await rules.UpdateAsync(id, body.Value!, ct);
+            if (notFound) return Wire.NotFound($"approval rule {id}");
+            return updated is not null ? Wire.Json(updated) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid approval rule.");
+        });
+        app.MapDelete("/api/approval-rules/{id}", async (string id, ApprovalRuleService rules, CancellationToken ct) =>
+            await rules.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"approval rule {id}"));
+
         app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(s.View(await s.GetAsync(ct))));
         app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {
             var body = await Wire.ReadAsync<SettingsPatch>(req);
             return body.Problem ?? Wire.Json(s.View(await s.PatchAsync(body.Value!, ct)));
+        });
+        app.MapGet("/api/learning", async (ApprovalLearningService learning, CancellationToken ct) =>
+            Results.Json(new { outcomes = await learning.ListAsync(ct) }));
+        app.MapDelete("/api/learning", async (ApprovalLearningService learning, CancellationToken ct) =>
+        {
+            await learning.ClearAsync(ct);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/settings/hooks", async (HookService hooks, CancellationToken ct) =>
+            Results.Json(new { hooks = await hooks.ListAsync(ct) }));
+        app.MapPost("/api/settings/hooks", async (HttpRequest req, HookService hooks, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var (created, problem) = await hooks.CreateAsync(body?["phase"]?.GetValue<string>(), body?["toolPattern"]?.GetValue<string>(), body?["command"]?.GetValue<string>(), ct);
+            return created is not null ? Results.Json(created) : Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid hook.");
+        });
+        app.MapDelete("/api/settings/hooks/{id}", async (string id, HookService hooks, CancellationToken ct) =>
+            await hooks.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"hook {id}"));
+
+        app.MapGet("/api/crew", (CrewProfileService crew) =>
+        {
+            var profile = crew.Current();
+            var builtIn = crew.BuiltInProfile();
+            return Results.Json(new { profile, builtIn, diff = crew.ComputeDiff(profile, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPut("/api/crew", async (HttpRequest req, CrewProfileService crew, CancellationToken ct) =>
+        {
+            CrewProfileService.CrewProfileDto? dto;
+            try
+            {
+                dto = await System.Text.Json.JsonSerializer.DeserializeAsync<CrewProfileService.CrewProfileDto>(req.Body, CrewProfileService.WebJson, ct);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON for crew profile.");
+            }
+            if (dto is null) return Wire.Error(400, ApiErrorError.InvalidBody, "Crew profile body is required.");
+            var (saved, problem) = crew.Save(dto);
+            if (saved is null) return Wire.Error(400, ApiErrorError.InvalidBody, problem ?? "Invalid crew profile.");
+            var builtIn = crew.BuiltInProfile();
+            return Results.Json(new { profile = saved, builtIn, diff = crew.ComputeDiff(saved, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/crew/reset", (CrewProfileService crew) =>
+        {
+            var builtIn = crew.ResetToBuiltIn();
+            return Results.Json(new { profile = builtIn, builtIn, diff = crew.ComputeDiff(builtIn, builtIn) }, CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/crew/dry-run", async (HttpRequest req, CrewProfileService crew, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var prompt = body?["prompt"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(prompt)) return Wire.Error(400, ApiErrorError.InvalidBody, "Dry run needs a non-empty prompt.");
+            return Results.Json(crew.DryRun(prompt), CrewProfileService.WebJson);
+        });
+        app.MapGet("/api/runs/{id}/crew", async (string id, CrewProfileService crew, CancellationToken ct) =>
+            Results.Json(new { runId = id, profileId = await crew.GetRunProfileIdAsync(id, ct) ?? "builtin" }, CrewProfileService.WebJson));
+
+        app.MapPost("/api/data/prune", async (HttpRequest req, SettingsStore store, DataSafetyService dataSafety, CancellationToken ct) =>
+        {
+            var s = await store.GetAsync(ct);
+            int? overrideDays = null;
+            if (req.ContentLength is > 0)
+            {
+                try
+                {
+                    var node = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject;
+                    if (node?["retentionDays"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<int>(out var d) && d >= 0)
+                        overrideDays = d;
+                }
+                catch { }
+            }
+            var days = overrideDays ?? s.RetentionDays ?? 30;
+            return Results.Json(await dataSafety.PruneOldRunsAsync(days, ct), CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/data/backup", (DataSafetyService dataSafety) =>
+            Results.Json(dataSafety.CreateBackup(), CrewProfileService.WebJson));
+
+        app.MapGet("/api/vault/skills", (string? q, ReadOnlyTools ro) =>
+        {
+            var outcome = string.IsNullOrWhiteSpace(q) ? ro.ListSelectedSkills() : ro.SearchSkills(q.Trim());
+            if (outcome.Result is null)
+                return Results.Json(new { skills = Array.Empty<object>(), error = outcome.Message }, CrewProfileService.WebJson);
+            return Results.Json(outcome.Result, CrewProfileService.WebJson);
+        });
+        app.MapGet("/api/sandbox/status", async (Krevu.Api.Sandbox.SandboxService sb, CancellationToken ct) =>
+        {
+            var running = await sb.AvailableAsync(ct);
+            var containers = running ? await sb.ContainersAsync(ct) : [];
+            return Results.Json(new { dockerRunning = running, containers }, CrewProfileService.WebJson);
         });
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
@@ -183,6 +520,55 @@ public static class Endpoints
             if (await runs.FindAsync(tr.RunId, ct) is not { } run || await projects.FindAsync(run.ProjectId, ct) is not { } project)
                 return Wire.NotFound($"run {tr.RunId}");
             return Wire.Json<ToolResponse>(await policy.HandleAsync(tr, project.Folder, db, time, ct));
+        });
+        // Read-only fs.list / fs.read for project-level Architect drafting (before any run exists), checked by PathGuard.
+        app.MapPost("/internal/project-tool", async (HttpRequest req, ProjectService projects, PathGuard guard, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var projectId = body?["projectId"]?.GetValue<string>();
+            var tool = body?["tool"]?.GetValue<string>();
+            var args = body?["arguments"] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+            if (string.IsNullOrEmpty(projectId) || tool is not ("fs.list" or "fs.read" or "fs.search"))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "projectId and read-only fs.list/fs.read/fs.search are required.");
+            if (await projects.FindAsync(projectId, ct) is not { } project)
+                return Wire.NotFound($"project {projectId}");
+            if (tool == "fs.search")
+            {
+                var q = args["query"] is System.Text.Json.Nodes.JsonValue qv && qv.TryGetValue<string>(out var qs) ? qs : null;
+                var searchOutcome = ReadOnlyTools.SearchText(project.Folder, q);
+                return Wire.Json<ToolResponse>(searchOutcome.Result is not null
+                    ? new ToolResult { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Result = searchOutcome.Result }
+                    : new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = Wire.ParseEnum<ToolErrorCode>(searchOutcome.Code ?? "failed"), Message = searchOutcome.Message ?? "Failed." });
+            }
+            var rel = args["path"] is System.Text.Json.Nodes.JsonValue pv && pv.TryGetValue<string>(out var ps) ? ps : ".";
+            var check = guard.Check(project.Folder, rel);
+            if (!check.Inside || check.FullPath is null)
+                return Wire.Json<ToolResponse>(new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = ToolErrorCode.Denied, Message = $"{rel}: {check.Reason}" });
+            int? IntArg(string k) => args[k] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+            var outcome = tool == "fs.list"
+                ? ReadOnlyTools.FsList(check.FullPath, rel)
+                : ReadOnlyTools.FsRead(check.FullPath, rel, IntArg("startLine"), IntArg("endLine"));
+            return Wire.Json<ToolResponse>(outcome.Result is not null
+                ? new ToolResult { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Result = outcome.Result }
+                : new ToolError { ContractVersion = Contract.Version, RequestId = "req_draft", RunId = "run_draft0", Code = Wire.ParseEnum<ToolErrorCode>(outcome.Code ?? "failed"), Message = outcome.Message ?? "Failed." });
+        });
+        app.MapGet("/internal/runs/{id}/user-edits", (string id, IdeSyncService sync) =>
+            Results.Json(new { paths = sync.TakeUserEditsForAgent(id) }));
+        app.MapPost("/internal/runs/{id}/project-map", async (string id, HttpRequest req, RunService runs, KrevuOptions opt, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var md = body?["markdown"]?.GetValue<string>() ?? "";
+            if (md.Length > 16 * 1024) md = md[..(16 * 1024)];
+            md = Logging.Redactor.Text(SecretMask.Text(md));
+            var dir = Path.Combine(opt.DataDir, "run-files", id);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, "project-map.md"), md, ct);
+            return Results.Json(new { ok = true, bytes = Encoding.UTF8.GetByteCount(md) });
         });
     }
 

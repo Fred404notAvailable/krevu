@@ -1,0 +1,16 @@
+{
+  "contractVersion": 1,
+  "type": "run.started",
+  "runId": "run_7f3a",
+  "at": "2026-12-06T09:30:00.000Z",
+  "payload": {
+    "chatId": "chat_1",
+    "projectId": "prj_1",
+    "prompt": "Add health endpoint",
+    "projectNotes": {
+      "sizeBytes": 120,
+      "preview": "# Project Notes\nUse TypeScript strict mode.",
+      "truncated": false
+    }
+  }
+}

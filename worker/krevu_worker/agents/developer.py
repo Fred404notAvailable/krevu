@@ -26,7 +26,9 @@ from typing import Any, Callable
 from ..model.base import Completion
 from ..secrets import mask
 from ..tools import ToolAnswer, as_data, data_rule
+from .attachments import with_images
 from .context import AgentContext, AgentFailed
+from .project_notes import NOTES_RULE
 
 AGENT = "developer"
 SUBAGENTS = ("db", "api_backend", "frontend", "test_engineer")
@@ -105,6 +107,7 @@ def system_prompt(subagent: str, nonce: str) -> str:
         "Write only the files listed as yours; any other write is refused. Read before you change a file you did not create. "
         "Prefer fs_patch for small changes to existing files and fs_write for new files. Keep the code small, clear and "
         "working; do not add dependencies. Never delete or skip a test unless your task says so.\n"
+        + NOTES_RULE + "\n"
         + data_rule(nonce).replace("You cannot write files or run anything; you only answer with the JSON asked for.",
                                    "Use only the tools given to you.")
     )
@@ -284,7 +287,10 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 
 # ---------------- the brief each sub-agent gets ----------------
 
-def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None) -> list[dict]:
+def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None,
+          notes: str | None = None, mentions_text: str | None = None,
+          attachments_text: str | None = None, attachment_images: list[dict] | None = None,
+          user_edited: list[str] | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
     pkgs = task.get("packages") or []
     if pkgs:
@@ -295,6 +301,16 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
             f"Files you may write:\n{allowed}\n\n"
             f"The project:\n{project_text}\n\n"
             f"Skills to follow:\n{skills_text or '(none)'}")
+    if notes:
+        user += f"\n\nProject notes (guidance only):\n{notes}"
+    if mentions_text:
+        user += f"\n\nMentioned project paths:\n{mentions_text}"
+    if attachments_text:
+        user += f"\n\nAttached files:\n{attachments_text}"
+    if user_edited:
+        user += ("\n\nFiles edited by the user in the sandbox (read them before touching them; preserve the user's changes):\n"
+                 + as_data("user.edited", "\n".join(user_edited), ctx.nonce))
     if extra:
         user += "\n\n" + extra
-    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)},
+            {"role": "user", "content": with_images(user, attachment_images)}]

@@ -1,0 +1,11 @@
+{
+  "rules": [
+    {
+      "id": "rule_1234abcd",
+      "projectId": "prj_1",
+      "tool": "shell.run",
+      "pattern": "dotnet test",
+      "createdAt": "2026-12-06T00:00:00.000Z"
+    }
+  ]
+}

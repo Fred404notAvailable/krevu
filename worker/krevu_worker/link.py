@@ -46,13 +46,41 @@ class ApiClient:
     def post_tool(self, request: dict) -> dict:
         return self._post("/internal/tool", request, self.TOOL_TIMEOUT)
 
+    def post_project_tool(self, project_id: str, request: dict) -> dict:
+        return self._post("/internal/project-tool", {"projectId": project_id, "agent": request["agent"],
+                                                     "tool": request["tool"], "arguments": request["arguments"]})
+
+    def get_user_edits(self, run_id: str) -> list[str]:
+        try:
+            req = urllib.request.Request(
+                f"{self.base}/internal/runs/{run_id}/user-edits",
+                method="GET",
+                headers={"Authorization": f"Bearer {self._token}"},
+            )
+            with urllib.request.urlopen(req, timeout=self.timeout) as res:
+                data = json.loads(res.read().decode("utf-8"))
+            paths = data.get("paths") or []
+            return [str(p) for p in paths if isinstance(p, str)]
+        except Exception:
+            return []
+
+    def post_project_map(self, run_id: str, markdown: str) -> None:
+        try:
+            self._post(f"/internal/runs/{run_id}/project-map", {"markdown": markdown})
+        except Exception:
+            pass
+
 
 class CommandServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, token: str, on_command: Callable[[dict], bool]):
+    def __init__(self, port: int, token: str, on_command: Callable[[dict], bool],
+                 on_draft_notes: Callable[[dict], dict] | None = None,
+                 on_ide_complete: Callable[[dict], dict] | None = None):
         self.token = token
         self.on_command = on_command
+        self.on_draft_notes = on_draft_notes
+        self.on_ide_complete = on_ide_complete
         super().__init__(("127.0.0.1", port), _Handler)
 
 
@@ -86,6 +114,32 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length > 0 else b""
         if not self._authorized():
             return self._answer(401, {"error": "unauthorized"})
+        if self.path == "/notes/draft":
+            if self.server.on_draft_notes is None:
+                return self._answer(404, {"error": "not_found"})
+            try:
+                req = json.loads(body.decode("utf-8")) if body else {}
+                if not isinstance(req, dict) or not isinstance(req.get("projectId"), str):
+                    return self._answer(400, {"error": "invalid_body", "message": "projectId is required"})
+                return self._answer(200, self.server.on_draft_notes(req))
+            except ValueError as e:
+                return self._answer(400, {"error": "invalid_body", "message": str(e)[:500]})
+            except Exception as e:
+                return self._answer(500, {"error": "internal", "message": str(e)[:500]})
+        if self.path == "/ide/complete":
+            if self.server.on_ide_complete is None:
+                return self._answer(404, {"error": "not_found"})
+            try:
+                req = json.loads(body.decode("utf-8")) if body else {}
+                if not isinstance(req, dict) or not isinstance(req.get("prefix"), str):
+                    return self._answer(400, {"error": "invalid_body", "message": "prefix is required"})
+                return self._answer(200, self.server.on_ide_complete(req))
+            except ValueError as e:
+                return self._answer(400, {"error": "invalid_body", "message": str(e)[:500]})
+            except Exception as e:
+                if e.__class__.__name__ == "CapReached":
+                    return self._answer(402, {"error": "cost_cap", "message": str(e)[:500]})
+                return self._answer(500, {"error": "internal", "message": str(e)[:500]})
         if self.path != "/commands":
             return self._answer(404, {"error": "not_found"})
         try:

@@ -36,9 +36,10 @@ public sealed record RunWork(string RunId, string ProjectFolder, bool PlanApprov
 /// folder or the host. Writes are allowed only for the files the calling task may write; commands
 /// run offline, as the sandbox user, under the deny list; only deps.install gets the network.
 /// </summary>
-public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null)
+public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? options = null, Mcp.RunFiles? files = null,
+    IdeSyncService? ideSync = null, EventHub? hub = null, IWorkerCommands? worker = null)
 {
-    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image" };
+    public static readonly HashSet<string> Names = new(StringComparer.Ordinal) { "fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run", "sandbox.diff", "sandbox.export", "deps.add", "security.scan", "serve.start", "serve.stop", "files.image", "files.text", "db.migrate", "docs.write" };
 
     /// <summary>Where the dev server's process and log are kept in the sandbox (Phase 7's visual check).</summary>
     private const string ServePid = "/tmp/krevu-serve.pid";
@@ -92,7 +93,12 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
         if (string.IsNullOrWhiteSpace(taskId)) return (null, "a write must name its task (taskId)");
         var planFiles = work.PlanFiles.ToHashSet(StringComparer.Ordinal);
         if (taskId.StartsWith("fix-", StringComparison.Ordinal))
-            return (planFiles.Concat(work.FailingFiles).ToHashSet(StringComparer.Ordinal), null);
+        {
+            var allowed = planFiles.Concat(work.FailingFiles).ToHashSet(StringComparer.Ordinal);
+            if (!planFiles.Contains("KREVU.md", StringComparer.OrdinalIgnoreCase))
+                allowed.RemoveWhere(p => string.Equals(p, "KREVU.md", StringComparison.OrdinalIgnoreCase));
+            return (allowed, null);
+        }
         if (taskId.StartsWith("changes-", StringComparison.Ordinal))
             return (planFiles, null);
         var task = work.Plan.Tasks.FirstOrDefault(t => t.Id == taskId);
@@ -116,6 +122,15 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 return (ToolDecision.Denied, $"{path} is not in this task's filesAllowed ({string.Join(", ", files.Order(StringComparer.Ordinal))}). Write only those files; if the plan needs another file, say so in your summary.");
             return (ToolDecision.Allowed, $"{tool} on {path}, a file the task may write, in the sandbox.");
         }
+        // Run-scoped attachment/screenshot reads are safe before Gate 1 (no project writes or sandbox commands).
+        if (tool == "files.text")
+            return Str("fileId") is { } tid && Mcp.RunFiles.IsId(tid) && tid.EndsWith(".txt", StringComparison.Ordinal)
+                ? (ToolDecision.Allowed, "Extracted attachment text from this run's file store.")
+                : (ToolDecision.Denied, "files.text needs a .txt run file ID (f_....txt).");
+        if (tool == "files.image")
+            return Str("fileId") is { } fid && Mcp.RunFiles.IsId(fid) && !fid.EndsWith(".txt", StringComparison.Ordinal)
+                ? (ToolDecision.Allowed, "One of the run's image files, when the model config allows images.")
+                : (ToolDecision.Denied, "files.image needs an image file ID of the run's own (f_...).");
         if (!work.PlanApproved) return (ToolDecision.Denied, "nothing runs before you approve the plan at Gate 1");
         switch (tool)
         {
@@ -151,6 +166,19 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 return work.ReviewApproved
                     ? (ToolDecision.Allowed, "You approved the changes at Gate 2: the approved files go into the project.")
                     : (ToolDecision.Denied, "nothing goes into the project before you approve the changes at Gate 2");
+            case "db.migrate":
+            {
+                var dbPath = Str("database");
+                if (string.IsNullOrWhiteSpace(dbPath) || !(dbPath.EndsWith(".db", StringComparison.OrdinalIgnoreCase) || dbPath.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase) || dbPath.EndsWith(".sqlite3", StringComparison.OrdinalIgnoreCase)))
+                    return (ToolDecision.Denied, "db.migrate needs a relative .db, .sqlite, or .sqlite3 file path inside the sandbox.");
+                if (SandboxPath.Normalize(dbPath) is not ({ Length: > 0 }, null))
+                    return (ToolDecision.Denied, $"{dbPath}: must stay relative inside /workspace.");
+                return (ToolDecision.Allowed, "Local SQLite migration inside the offline sandbox only.");
+            }
+            case "docs.write":
+                return Str("path") is "README.md" or "API-NOTES.md"
+                    ? (ToolDecision.Allowed, "Documentation generation in sandbox.")
+                    : (ToolDecision.Denied, "docs.write only targets README.md or API-NOTES.md.");
         }
         return (ToolDecision.Denied, $"{tool} is not a Krevu tool.");
     }
@@ -224,16 +252,19 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             {
                 case "fs.write":
                 {
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } conflict) return conflict;
                     var content = Str("content");
                     if (content is null) return ToolOutcome.Error("invalid_arguments", "fs.write needs content.");
                     var bytes = Encoding.UTF8.GetBytes(content);
                     if (bytes.Length > MaxWriteBytes) return ToolOutcome.Error("invalid_arguments", $"The content is over {MaxWriteBytes / 1024} KiB.");
                     var before = await TryReadAsync(work.RunId, path!, ct);
                     await sandbox.WriteFileAsync(work.RunId, path!, bytes, ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["created"] = before is null, ["bytes"] = bytes.Length, ["lines"] = LineDiff.Lines(content).Length });
                 }
                 case "fs.patch":
                 {
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } conflict) return conflict;
                     if (args["edits"] is not JsonArray edits || edits.Count == 0) return ToolOutcome.Error("invalid_arguments", "fs.patch needs edits: [{find, replace}].");
                     var current = await TryReadAsync(work.RunId, path!, ct);
                     if (current is null) return ToolOutcome.Error("not_found", $"{path} does not exist; create it with fs.write.");
@@ -251,11 +282,14 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                         text = string.Concat(text.AsSpan(0, at), replace, text.AsSpan(at + find.Length));
                     }
                     await sandbox.WriteFileAsync(work.RunId, path!, Encoding.UTF8.GetBytes(text), ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     var (added, removed) = LineDiff.Count(current, text);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["edits"] = edits.Count, ["added"] = added, ["removed"] = removed });
                 }
                 case "fs.delete":
+                    if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } deleteConflict) return deleteConflict;
                     await sandbox.DeleteFileAsync(work.RunId, path!, ct);
+                    await MarkAgentEditAsync(work.RunId, path!, ct);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["deleted"] = true });
                 case "shell.run":
                     return Exec(await sandbox.ExecAsync(work.RunId, Str("command")!, ct: ct));
@@ -274,10 +308,17 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 case "files.image":
                 {
                     // Only when the active model takes images (config "images": true); the bytes go to the model's optional look.
-                    if (options?.Model.Images != true) return ToolOutcome.Error("denied", "The active model config says images: false, so no screenshot is sent to a model.");
+                    if (options?.Model.Images != true) return ToolOutcome.Error("denied", "The active model config says images: false, so no image is sent to a model.");
                     if (files?.PathOf(work.RunId, Str("fileId")!) is not { } full) return ToolOutcome.Error("not_found", "No such file in this run.");
                     var bytes = await File.ReadAllBytesAsync(full, ct);
                     return ToolOutcome.Ok(new JsonObject { ["mimeType"] = Mcp.RunFiles.MimeOf(full), ["base64"] = Convert.ToBase64String(bytes), ["bytes"] = bytes.Length });
+                }
+                case "files.text":
+                {
+                    if (files?.PathOf(work.RunId, Str("fileId")!) is not { } full || !full.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                        return ToolOutcome.Error("not_found", "No such text file in this run.");
+                    var text = SecretMask.Text(Logging.Redactor.Text(await File.ReadAllTextAsync(full, ct)));
+                    return ToolOutcome.Ok(new JsonObject { ["text"] = text, ["bytes"] = Encoding.UTF8.GetByteCount(text) });
                 }
                 case "deps.install":
                 {
@@ -384,6 +425,48 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                     json["command"] = cmd;
                     return ToolOutcome.Ok(json);
                 }
+                case "db.migrate":
+                {
+                    var (dbRel, _) = SandboxPath.Normalize(Str("database"));
+                    var migrationId = Str("id") ?? "001_init";
+                    var sql = Str("sql") ?? "";
+                    if (string.IsNullOrWhiteSpace(sql) || sql.Length > 64 * 1024)
+                        return ToolOutcome.Error("invalid_arguments", "db.migrate needs sql (1..64 KiB).");
+                    if (!Regex.IsMatch(migrationId, @"^[A-Za-z0-9_.\-]{1,64}$"))
+                        return ToolOutcome.Error("invalid_arguments", "migration id must be 1..64 safe characters.");
+                    var b64Sql = Convert.ToBase64String(Encoding.UTF8.GetBytes(sql));
+                    var py = "import base64,json,sqlite3,sys; " +
+                             "db,mid,b64=sys.argv[1],sys.argv[2],sys.argv[3]; " +
+                             "con=sqlite3.connect(db); " +
+                             "con.execute('CREATE TABLE IF NOT EXISTS _krevu_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)'); " +
+                             "cur=con.execute('SELECT 1 FROM _krevu_migrations WHERE id=?',(mid,)).fetchone(); " +
+                             "applied=False\n" +
+                             "if not cur:\n" +
+                             " con.executescript(base64.b64decode(b64).decode('utf-8'))\n" +
+                             " con.execute(\"INSERT INTO _krevu_migrations(id,applied_at) VALUES(?,datetime('now'))\",(mid,))\n" +
+                             " con.commit(); applied=True\n" +
+                             "rows=[r[0] for r in con.execute('SELECT id FROM _krevu_migrations ORDER BY rowid').fetchall()]; " +
+                             "print(json.dumps({'database':db,'applied':applied,'id':mid,'migrations':rows}))";
+                    var r = await sandbox.ExecAsync(work.RunId, $"python3 -c {Quote(py)} {Quote(dbRel!)} {Quote(migrationId)} {Quote(b64Sql)}", TimeSpan.FromSeconds(30), ct: ct);
+                    if (r.ExitCode != 0) return Exec(r, "db.migrate");
+                    try
+                    {
+                        var obj = JsonNode.Parse(r.Stdout.Trim())!.AsObject();
+                        return ToolOutcome.Ok(obj);
+                    }
+                    catch { return Exec(r, "db.migrate"); }
+                }
+                case "docs.write":
+                {
+                    var target = Str("path");
+                    var content = Str("content") ?? "";
+                    if (target is not ("README.md" or "API-NOTES.md"))
+                        return ToolOutcome.Error("denied", "docs.write only writes README.md or API-NOTES.md.");
+                    var masked = SecretMask.Text(content.Length > MaxWriteBytes ? content[..MaxWriteBytes] : content);
+                    await sandbox.WriteFileAsync(work.RunId, target, Encoding.UTF8.GetBytes(masked), ct);
+                    await MarkAgentEditAsync(work.RunId, target, ct);
+                    return ToolOutcome.Ok(new JsonObject { ["path"] = target, ["bytes"] = Encoding.UTF8.GetByteCount(masked) });
+                }
             }
             return ToolOutcome.Error("denied", $"{tool} is not a Krevu tool.");
         }
@@ -416,6 +499,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             }
             var bytes = await sandbox.ReadFileAsync(runId, shown, ct);
             if (LineDiff.IsBinary(bytes)) return ToolOutcome.Error("invalid_arguments", $"{shown} is a binary file.");
+            ideSync?.AcknowledgeAgentRead(runId, shown);
             return ReadOnlyTools.TextResult(shown, Encoding.UTF8.GetString(bytes), Int("startLine"), Int("endLine"));
         }
         catch (SandboxException e)
@@ -428,6 +512,33 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
     {
         try { return Encoding.UTF8.GetString(await sandbox.ReadFileAsync(runId, path, ct)); }
         catch (SandboxException e) when (e.Code == "not_found") { return null; }
+    }
+
+    private async Task<ToolOutcome?> CheckIdeConflictAsync(string runId, string path, CancellationToken ct)
+    {
+        if (ideSync is null || !ideSync.IsConflict(runId, path, out var reason)) return null;
+        var detail = $"Kept your edits in {path} ({reason}); paused before overwriting. Review or save in the IDE, then Continue.";
+        if (hub is not null)
+            await hub.AppendAsync(hub.Make("run.paused", runId, new JsonObject { ["reason"] = "user-edit", ["detail"] = detail }), ct);
+        if (worker is not null)
+        {
+            var pauseCmd = KrevuJson.Read<WorkerCommand>(new JsonObject
+            {
+                ["contractVersion"] = Contract.Version,
+                ["type"] = "pause_run",
+                ["runId"] = runId,
+            }.ToJsonString());
+            await worker.SendAsync(pauseCmd, ct);
+        }
+        return ToolOutcome.Error("denied", detail);
+    }
+
+    private async Task MarkAgentEditAsync(string runId, string path, CancellationToken ct)
+    {
+        if (ideSync is null) return;
+        ideSync.RecordAgentEdit(runId, path);
+        try { await sandbox.WriteIdeAgentEditedAsync(runId, ideSync.GetAgentEdited(runId), ct); }
+        catch { /* IDE container might not be open; tracked in memory cleanly */ }
     }
 
     /// <summary>

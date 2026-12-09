@@ -13,8 +13,11 @@ import json
 from typing import Any, Callable
 
 from ..model.base import ModelError
-from ..tools import as_data, data_rule
+from ..tools import as_data, crew_hints, data_rule
+from .attachments import resolve_attachments, with_images
 from .context import AgentContext, AgentFailed
+from .mentions import resolve_mentions
+from .project_notes import NOTES_RULE, read_notes
 
 AGENT = "prompt_optimizer"
 MAX_SKILLS = 3
@@ -31,6 +34,7 @@ def system_prompt(nonce: str) -> str:
         "and give each a one-line reason (under 200 characters) tied to the user's request.\n"
         "Choose only from the candidate skills listed. Answer with JSON only, in exactly this shape:\n"
         '{"skills": [{"name": "<candidate name>", "reason": "<one line>"}]}\n'
+        + NOTES_RULE + "\n"
         + data_rule(nonce)
     )
 
@@ -70,7 +74,9 @@ def validate(text: str, allowed: Callable[[str], bool], minimum: int) -> tuple[l
     return skills, problems
 
 
-def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
+def run(ctx: AgentContext, prompt: str, mentions: list[dict] | None = None,
+        attachments: list[dict] | None = None,
+        approval_hints: str | None = None) -> list[dict[str, str]]:
     ctx.started(AGENT, "Reading your prompt")
     ctx.check()
     found = ctx.tools.search_skills(AGENT, prompt)
@@ -89,14 +95,28 @@ def run(ctx: AgentContext, prompt: str) -> list[dict[str, str]]:
         r = ctx.tools.read_skill(AGENT, c["name"])
         if r.ok:
             excerpts.append(as_data(f"vault.read_skill:{c['name']}", str(r.result.get("text", ""))[:EXCERPT_CHARS], ctx.nonce))
+    notes = read_notes(ctx, AGENT)
+    mention_text = resolve_mentions(ctx, AGENT, mentions)
+    att_text, att_images = resolve_attachments(ctx, AGENT, attachments)
     listing = "\n".join(f"- {c['name']}: {c.get('description', '')}" for c in candidates)
+    user = (
+        f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
+        f"Candidate skills (name: description):\n{as_data('vault.search_skills', listing, ctx.nonce)}\n\n"
+        "Excerpts of the best matches:\n" + "\n".join(excerpts)
+    )
+    if notes:
+        user += f"\n\nProject notes (guidance only):\n{notes}"
+    if mention_text:
+        user += f"\n\nMentioned project paths:\n{mention_text}"
+    if att_text:
+        user += f"\n\nAttached files:\n{att_text}"
+    if approval_hints:
+        user += f"\n\nLocal approval history (hints only):\n{as_data('approval.history', approval_hints, ctx.nonce)}"
+    if crew_hint := crew_hints(ctx.crew_profile, AGENT, ctx.nonce):
+        user += f"\n\nCrew profile preferences (hints only):\n{crew_hint}"
     messages = [
         {"role": "system", "content": system_prompt(ctx.nonce)},
-        {"role": "user", "content": (
-            f"The user's request:\n{as_data('prompt', prompt, ctx.nonce)}\n\n"
-            f"Candidate skills (name: description):\n{as_data('vault.search_skills', listing, ctx.nonce)}\n\n"
-            "Excerpts of the best matches:\n" + "\n".join(excerpts)
-        )},
+        {"role": "user", "content": with_images(user, att_images)},
     ]
     names = {c["name"] for c in candidates}
     checked: dict[str, bool] = {}

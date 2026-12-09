@@ -43,7 +43,7 @@ public static class SecurityScan
     public static string IdFor(string scanner, string rule, string file, int? line) =>
         "sf_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{scanner}|{rule}|{file}|{line}")))[..12];
 
-    public static ScanResult Normalise(JsonObject raw, IReadOnlyList<string> scanned)
+    public static ScanResult Normalise(JsonObject raw, IReadOnlyList<string> scanned, Services.LicencePolicy? licences = null)
     {
         var findings = new List<ScanFinding>();
         string Rel(string? path) => (path ?? "").Replace('\\', '/') is var p && p.StartsWith("/scan/", StringComparison.Ordinal) ? p[6..] : (path ?? "").TrimStart('.', '/');
@@ -93,6 +93,21 @@ public static class SecurityScan
                             "osv-scanner", rule, file, null, Clean($"{name} {version}: {summary}"), $"Upgrade {name} to a version without {rule}."));
                     }
                 }
+            }
+
+        if (raw["licences"] is JsonArray licList && licences is not null)
+            foreach (var f in licences.CheckScanLicences(licList))
+            {
+                var kind = f.Kind == Services.LicencePolicy.Verdict.Copyleft ? "copyleft" : "unknown";
+                findings.Add(new ScanFinding(
+                    IdFor("licence", $"{f.Package}@{f.Version}", f.File, null),
+                    "medium",
+                    "licence",
+                    $"licence/{kind}",
+                    f.File,
+                    null,
+                    Clean($"{f.Package} {f.Version}: licence '{f.License}' ({kind}) requires human review."),
+                    "Confirm licence compatibility or switch to an allowed permissive dependency."));
             }
 
         var notRun = (raw["notRun"] as JsonObject ?? []).ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "it did not run", StringComparer.Ordinal);

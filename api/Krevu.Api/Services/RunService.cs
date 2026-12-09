@@ -8,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Krevu.Api.Services;
 
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
-    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git)
+    ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
+    ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null,
+    ApprovalLearningService? learning = null, CrewProfileService? crew = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -42,6 +44,13 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (await chats.FindAsync(req.ChatId, ct) is not { } chat) return (null, Wire.NotFound($"chat {req.ChatId}"));
         if (await projects.FindAsync(chat.ProjectId, ct) is not { } project) return (null, Wire.NotFound($"project {chat.ProjectId}"));
         if (req.Eval == true && EvalRefusal(project.Folder) is { } refusal) return (null, Wire.Error(403, ApiErrorError.Forbidden, refusal));
+        List<MentionRef> mentionRefs = [];
+        if (req.Mentions is { Count: > 0 } && mentions is not null)
+        {
+            var (resolved, mentionProblem) = mentions.Resolve(project.Folder, req.Mentions);
+            if (resolved is null) return (null, Wire.Error(403, ApiErrorError.Forbidden, mentionProblem ?? "Mention refused."));
+            mentionRefs = resolved;
+        }
         if (!Directory.Exists(project.Folder)) return (Blocked(StartBlock.FolderMissing), null);
         if (link.State != WorkerState.Running && !worker.AlwaysReady) return (Blocked(StartBlock.Offline), null);
         // The graph engine's Developer and QA work in Docker (docs/sandbox.md); the Phase 2 script does not.
@@ -51,22 +60,57 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
             return (Blocked(StartBlock.NoKey), null);
 
         var s = await settings.GetAsync(ct);
+        var mentionsArray = mentionRefs.Count > 0 ? JsonNode.Parse(KrevuJson.Write(mentionRefs))!.AsArray() : null;
+        var runId = Wire.NewId("run");
+        List<Attachment> attached = [];
+        if (req.Attachments is { Count: > 0 } && attachments is not null)
+        {
+            var (attList, attProblem) = await attachments.AttachAndExtractAsync(runId, chat.Id, req.Attachments, ct);
+            if (attList is null) return (null, Wire.Error(400, ApiErrorError.InvalidBody, attProblem ?? "Invalid attachment."));
+            attached = attList;
+        }
+
         var run = new RunRow
         {
-            Id = Wire.NewId("run"), ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
+            Id = runId, ChatId = chat.Id, ProjectId = project.Id, Prompt = req.Prompt, Phase = "planning",
             StartedAt = Clock.Now(time), CostCap = s.CostCap, Eval = req.Eval == true,
+            MentionsJson = mentionsArray?.ToJsonString(),
         };
         db.Runs.Add(run);
         await db.SaveChangesAsync(ct);
         await chats.TouchAsync(chat, ct);
-        await hub.AppendAsync(hub.Make("run.started", run.Id, new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt }), ct);
+        var startedPayload = new JsonObject { ["chatId"] = chat.Id, ["projectId"] = project.Id, ["prompt"] = req.Prompt };
+        if (projectNotes?.Summary(project.Folder) is { } notesSummary)
+            startedPayload["projectNotes"] = JsonNode.Parse(KrevuJson.Write(notesSummary));
+        if (mentionsArray is not null)
+            startedPayload["mentions"] = mentionsArray.DeepClone();
+        await hub.AppendAsync(hub.Make("run.started", run.Id, startedPayload), ct);
+        foreach (var att in attached)
+            await hub.AppendAsync(hub.Make("attachment.added", run.Id, new JsonObject { ["attachment"] = JsonNode.Parse(KrevuJson.Write(att)) }), ct);
 
-        var command = KrevuJson.Read<WorkerCommand>(new JsonObject
+        var attachedArray = attached.Count > 0 ? JsonNode.Parse(KrevuJson.Write(attached))!.AsArray() : new JsonArray();
+        var runSettings = new JsonObject { ["costCap"] = s.CostCap };
+        if (req.TestFirst == true) runSettings["testFirst"] = true;
+        if (req.SecondOpinion == true) runSettings["secondOpinion"] = true;
+        if (req.GenerateDocs == true) runSettings["generateDocs"] = true;
+        if (s.LearnFromApprovals == true && learning is not null && await learning.BuildHintsAsync(ct) is { } hints)
+            runSettings["approvalHints"] = hints;
+        var activeProfile = crew?.Current();
+        if (crew is not null && activeProfile is not null)
+        {
+            await crew.RecordRunProfileAsync(run.Id, activeProfile.Id, ct);
+            if (!activeProfile.BuiltIn)
+                runSettings["crewProfile"] = JsonNode.Parse(KrevuJson.Write(crew.ToContractOverride(activeProfile)));
+        }
+        var cmdObj = new JsonObject
         {
             ["contractVersion"] = Contract.Version, ["type"] = "start_run", ["runId"] = run.Id, ["prompt"] = req.Prompt,
-            ["attachments"] = new JsonArray(), ["project"] = new JsonObject { ["projectId"] = project.Id },
-            ["settings"] = new JsonObject { ["costCap"] = s.CostCap },
-        }.ToJsonString());
+            ["attachments"] = attachedArray, ["project"] = new JsonObject { ["projectId"] = project.Id },
+            ["settings"] = runSettings,
+        };
+        if (mentionsArray is not null)
+            cmdObj["mentions"] = mentionsArray.DeepClone();
+        var command = KrevuJson.Read<WorkerCommand>(cmdObj.ToJsonString());
         if (!await worker.SendAsync(command, ct))
             await FailAsync(run.Id, "interrupted", "Could not reach the worker. Start the run again.", ct);
         return (new StartRunResult { Ok = true, RunId = run.Id }, null);
@@ -93,6 +137,21 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         // Each acknowledgement carries a reason: one line, 3 to 200 characters (docs/security-review-devops.md).
         if (AcknowledgementProblems(req.Acknowledged) is { Count: > 0 } ackProblems)
             return Wire.Error(400, ApiErrorError.InvalidBody, string.Join(" ", ackProblems), ackProblems);
+        JsonArray? cleanLineComments = null;
+        if (req.LineComments is { Count: > 0 } lc && gate.Kind == "review")
+        {
+            cleanLineComments = new JsonArray();
+            foreach (var item in lc)
+            {
+                var (pathNorm, pathErr) = Sandbox.SandboxPath.Normalize(item.Path);
+                if (pathErr is not null || string.IsNullOrEmpty(pathNorm))
+                    return Wire.Error(400, ApiErrorError.InvalidBody, $"Invalid diff comment path '{item.Path}': {pathErr ?? "empty"}");
+                var body = SecretMask.Text((item.Body ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim());
+                if (string.IsNullOrEmpty(body)) continue;
+                if (body.Length > 500) body = body[..500];
+                cleanLineComments.Add(new JsonObject { ["path"] = pathNorm, ["line"] = Math.Max(1, item.Line), ["body"] = body });
+            }
+        }
         // Approve at Gate 2 needs each open critical finding in an exported file acknowledged (docs/security-review-devops.md).
         if (gate.Kind == "review" && req.Decision == GateDecision.Approve
             && await UnacknowledgedAsync(runId, req.ApprovedPaths, req.Acknowledged?.Select(a => a.Id).ToList(), ct) is { Count: > 0 } open)
@@ -112,11 +171,24 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         };
         if (req.EditedPlan is not null) cmd["editedPlan"] = JsonNode.Parse(KrevuJson.Write(req.EditedPlan));
         if (req.Comment is not null) cmd["comment"] = req.Comment;
+        if (cleanLineComments is { Count: > 0 }) cmd["lineComments"] = cleanLineComments;
         if (req.ApprovedPaths is { } keep && gate.Kind == "review") cmd["approvedPaths"] = new JsonArray([.. keep.Select(p => (JsonNode)p)]);
         if (req.Acknowledged is { Count: > 0 } ack && gate.Kind == "review")
             cmd["acknowledged"] = new JsonArray([.. ack.Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["reason"] = a.Reason.Trim() })]);
         if (req.Commit is { } commit && gate.Kind == "review") cmd["commit"] = Wire.Enum(commit);
-        if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct)) return Results.NoContent();
+        if (await worker.SendAsync(KrevuJson.Read<WorkerCommand>(cmd.ToJsonString()), ct))
+        {
+            if (learning is not null && (await settings.GetAsync(ct)).LearnFromApprovals == true)
+            {
+                var evs = await db.Events.AsNoTracking().Where(e => e.RunId == runId && e.Type == "skills.selected").Select(e => e.Json).FirstOrDefaultAsync(ct);
+                var skillNames = new List<string>();
+                if (evs is not null && JsonNode.Parse(evs)?["payload"]?["skills"] is JsonArray arr)
+                    foreach (var item in arr)
+                        if (item?["name"]?.GetValue<string>() is { } n) skillNames.Add(n);
+                await learning.RecordAsync(gate.Kind, Wire.Enum(req.Decision), skillNames, ct);
+            }
+            return Results.NoContent();
+        }
 
         gate.Decision = null;
         gate.Comment = null;
@@ -285,6 +357,60 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         return await SendAsync("retry_with_hint", runId, new JsonObject { ["hint"] = hint.Trim() }, ct) ? Results.Accepted() : Unreachable();
     }
 
+    /// <summary>POST /api/runs/{id}/undo: creates a new undo run recording a non-force revert commit on its own branch.</summary>
+    public async Task<IResult> UndoAsync(string runId, CancellationToken ct = default)
+    {
+        if (await FindAsync(runId, ct) is not { } original) return Wire.NotFound($"run {runId}");
+        if (original.Phase != "done")
+            return Wire.Error(409, ApiErrorError.Conflict, "Only a finished run can be undone.");
+        if (await projects.FindAsync(original.ProjectId, ct) is not { } project)
+            return Wire.NotFound($"project {original.ProjectId}");
+
+        var s = await settings.GetAsync(ct);
+        var author = s.GitAuthor is { } ga ? (ga.Name, ga.Email) : ("Krevu Undo", "krevu@localhost");
+        var undoId = Wire.NewId("run");
+        GitCommitResult reverted;
+        try
+        {
+            reverted = await git.RevertRunBranchAsync(project.Folder, runId, undoId, author, ct);
+        }
+        catch (GitException e)
+        {
+            var code = e.Code == "not_found" || e.Code == "conflict" ? 409 : 400;
+            return Wire.Error(code, code == 409 ? ApiErrorError.Conflict : ApiErrorError.InvalidBody, e.Message);
+        }
+
+        var now = Clock.Now(time);
+        var undoRun = new RunRow
+        {
+            Id = undoId,
+            ChatId = original.ChatId,
+            ProjectId = original.ProjectId,
+            Prompt = $"Undo run {runId}",
+            Phase = "done",
+            StartedAt = now,
+            FinishedAt = now,
+            CostCap = s.CostCap,
+        };
+        db.Runs.Add(undoRun);
+        await db.SaveChangesAsync(ct);
+        await hub.AppendAsync(hub.Make("run.started", undoId, new JsonObject { ["chatId"] = original.ChatId, ["projectId"] = original.ProjectId, ["prompt"] = undoRun.Prompt }), ct);
+        await hub.AppendAsync(hub.Make("run.finished", undoId, new JsonObject
+        {
+            ["outcome"] = "completed",
+            ["detail"] = $"Created revert commit {reverted.Sha[..Math.Min(12, reverted.Sha.Length)]} on branch {reverted.Branch} (non-force revert of {runId}).",
+            ["stats"] = new JsonObject
+            {
+                ["filesChanged"] = 0,
+                ["testsPassing"] = 0,
+                ["testsTotal"] = 0,
+                ["cost"] = 0,
+                ["durationMs"] = 0,
+            },
+        }), ct);
+        return Results.Json(new { ok = true, runId = undoId, branch = reverted.Branch, commitSha = reverted.Sha });
+    }
+
     private async Task<bool> SendAsync(string type, string runId, JsonObject? extra, CancellationToken ct)
     {
         var body = new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = type, ["runId"] = runId };
@@ -299,6 +425,13 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
 public interface IWorkerCommands
 {
     Task<bool> SendAsync(WorkerCommand command, CancellationToken ct = default);
+    /// <summary>Ask the Architect in the worker to draft KREVU.md (one checked model call; saves nothing).</summary>
+    Task<(DraftProjectNotesResponse? Draft, string? Problem)> DraftNotesAsync(string projectId, double costCap, CancellationToken ct = default) =>
+        Task.FromResult<(DraftProjectNotesResponse?, string?)>((new DraftProjectNotesResponse
+        {
+            Content = "# Project Notes\n\n## Stack\n- Detected project files.\n\n## Rules\n- Keep changes minimal and tested.\n",
+            Cost = 0,
+        }, null));
     /// <summary>True for a test double that needs no running worker.</summary>
     bool AlwaysReady => false;
 }

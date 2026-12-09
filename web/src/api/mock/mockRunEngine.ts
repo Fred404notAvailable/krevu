@@ -16,12 +16,13 @@
 
 import { CONTRACT_VERSION, type GateKind, type RunEvent } from '../events.ts';
 import { agentLabel } from '../types.ts';
-import type { AgentId, DeveloperSubagent, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
+import type { AgentId, Attachment, DeveloperSubagent, MentionRef, RunPhase, RunSummary, Settings, TestResult } from '../types.ts';
 import { unifiedDiff } from '../../lib/diff.ts';
 import {
   BUILD_WRITES, ESTIMATED_COST, FAILING_TEST, HEAL_PATH, PLAN, PLAN_FILES, SKILLS, TEST_NAMES, titleFromPrompt, planWaves,
   USERS_V1, USERS_V2, USERS_V3, planMarkdown,
 } from './script.ts';
+import { toProjectNotes } from './mockProjects.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
 
 /** Epoch milliseconds as the contract's ISO 8601 time. */
@@ -167,18 +168,29 @@ export class MockRunEngine {
   /* ---------------- lifecycle ---------------- */
 
   /** `at` back-dates the run (demo data). */
-  start(p: { chatId: string; projectId: string; prompt: string }, at?: number): string {
+  start(p: { chatId: string; projectId: string; prompt: string; mentions?: MentionRef[]; attachments?: Attachment[] }, at?: number): string {
     const runId = uid('run');
     if (at !== undefined) this.virtualNow = at;
     const s: EngineState = {
-      runId, ...p, phase: 'planning', pc: 0, planVersion: 1, rejects: 0, healAttempt: 0, fixPending: null,
+      runId, chatId: p.chatId, projectId: p.projectId, prompt: p.prompt, phase: 'planning', pc: 0, planVersion: 1, rejects: 0, healAttempt: 0, fixPending: null,
       paused: false, pauseRequested: null, gate: null, approvedWrites: [], skippedWrites: [], editedPaths: [],
       files: {}, cost: 0, tokens: 0, extraCap: 0, startedAt: this.now(),
     };
     this.states.set(runId, s);
     this.logs.set(runId, []);
     this.d.store.set('runs', this.ids());
-    this.emit(s, 'run.started', { chatId: p.chatId, projectId: p.projectId, prompt: p.prompt });
+    const notesText = this.d.baseFile(p.projectId, 'KREVU.md');
+    const notes = notesText !== null ? toProjectNotes(notesText) : null;
+    this.emit(s, 'run.started', {
+      chatId: p.chatId,
+      projectId: p.projectId,
+      prompt: p.prompt,
+      ...(notes?.exists ? { projectNotes: { sizeBytes: notes.sizeBytes, preview: notes.preview, truncated: notes.truncated } } : {}),
+      ...(p.mentions?.length ? { mentions: p.mentions } : {}),
+    });
+    for (const att of p.attachments ?? []) {
+      this.emit(s, 'attachment.added', { attachment: att });
+    }
     if (at !== undefined) { this.virtualNow = null; return runId; }
     this.next(runId, 200);
     return runId;
@@ -703,6 +715,39 @@ export class MockRunEngine {
 
   private save(s: EngineState) {
     this.d.store.set(`run.${s.runId}.state`, s);
+  }
+
+  /** Populate per-call token split (`call`) on stored cost.updated events for recent demo runs without changing golden runs. */
+  enrichTokenSplit(runId: string) {
+    const log = this.logs.get(runId);
+    if (!log) return;
+    let prevTokens = 0;
+    const enriched = log.map((e) => {
+      if (e.type !== 'cost.updated') return e;
+      const dt = Math.max(0, e.payload.tokens - prevTokens);
+      prevTokens = Math.max(prevTokens, e.payload.tokens);
+      const output = Math.round(dt * 0.25);
+      const input = Math.max(0, dt - output);
+      const cached = Math.round(input * 0.4);
+      return { ...e, payload: { ...e.payload, call: { input, cached, output } } };
+    });
+    this.logs.set(runId, enriched);
+    this.d.store.set(`run.${runId}.events`, enriched);
+    this.changed.emit();
+  }
+
+  /** Test/demo helper: remove per-call token split (`call`) from stored cost.updated events to model pre-Phase-6 runs. */
+  stripTokenSplit(runId: string) {
+    const log = this.logs.get(runId);
+    if (!log) return;
+    const stripped = log.map((e) => {
+      if (e.type !== 'cost.updated') return e;
+      const { call: _dropped, ...rest } = e.payload;
+      return { ...e, payload: rest };
+    });
+    this.logs.set(runId, stripped);
+    this.d.store.set(`run.${runId}.events`, stripped);
+    this.changed.emit();
   }
 }
 

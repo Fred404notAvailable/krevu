@@ -21,6 +21,21 @@ READ_ONLY = ("fs.list", "fs.read", "vault.search_skills", "vault.read_skill")
 #: The write and run tools of Phase 4: the sandbox only, after Gate 1, writes for the calling task's files only.
 WORK = ("fs.write", "fs.patch", "fs.delete", "shell.run", "check.run", "deps.install", "test.run")
 
+#: Hard built-in tool ceiling per agent role. Custom crew profiles can ONLY narrow these, never widen them.
+BUILTIN_AGENT_TOOLS: dict[str, frozenset[str]] = {
+    "prompt_optimizer": frozenset({"vault.search_skills", "vault.read_skill", "fs.list", "fs.read", "files.text", "files.image"}),
+    "architect": frozenset({"fs.list", "fs.read", "fs.search", "vault.read_skill", "files.text", "files.image"}),
+    "developer": frozenset({
+        "fs.list", "fs.read", "fs.write", "fs.patch", "fs.delete",
+        "shell.run", "check.run", "deps.add", "deps.install", "db.migrate",
+        "vault.read_skill", "files.text", "files.image",
+    }),
+    "qa": frozenset({"fs.list", "fs.read", "test.run", "deps.install", "vault.read_skill", "files.text", "files.image", "mcp.call", "serve.start", "serve.stop"}),
+    "security": frozenset({"fs.list", "fs.read", "security.scan", "vault.read_skill"}),
+    "review": frozenset({"fs.list", "fs.read", "sandbox.diff", "vault.read_skill", "files.text", "files.image"}),
+    "devops": frozenset({"fs.list", "fs.read", "sandbox.export", "docs.write", "git.preflight", "git.commit", "vault.read_skill", "deps.install"}),
+}
+
 
 @dataclass
 class ToolAnswer:
@@ -30,14 +45,53 @@ class ToolAnswer:
     message: str = ""
 
 
+def crew_hints(profile: dict[str, Any] | None, agent: str, nonce: str) -> str | None:
+    """Fenced non-authoritative custom crew profile instructions & skill hints (never widens policy)."""
+    if not profile:
+        return None
+    for entry in profile.get("agents", []) or []:
+        if isinstance(entry, dict) and entry.get("agent") == agent:
+            instr = str(entry.get("instructions") or "").strip()
+            hints = [str(h).strip() for h in (entry.get("skillHints") or []) if str(h).strip()]
+            if not instr and not hints:
+                return None
+            parts = []
+            if instr:
+                parts.append(f"Instructions: {instr[:2000]}")
+            if hints:
+                parts.append("Skill hints: " + ", ".join(hints[:12]))
+            return as_data(f"crew.profile:{agent}", "\n".join(parts), nonce)
+    return None
+
+
 class ToolGate:
     def __init__(self, ask: Callable[[dict], dict], run_id: str, on_request: Callable[[str, str, dict], None] | None = None):
         """ask(ToolRequest) -> ToolResponse: the API call (link.ApiClient.post_tool)."""
         self._ask = ask
         self.run_id = run_id
         self.on_request = on_request
+        self._agent_ceilings: dict[str, frozenset[str]] | None = None
+
+    def apply_crew_profile(self, profile: dict[str, Any] | None) -> None:
+        """Intersect each agent's configured tools with BUILTIN_AGENT_TOOLS. Never widens permissions."""
+        if not profile:
+            self._agent_ceilings = None
+            return
+        ceilings: dict[str, frozenset[str]] = {}
+        for entry in profile.get("agents", []) or []:
+            if not isinstance(entry, dict):
+                continue
+            agent = str(entry.get("agent") or "")
+            if agent in BUILTIN_AGENT_TOOLS:
+                requested = frozenset(str(t) for t in (entry.get("allowedTools") or []))
+                ceilings[agent] = BUILTIN_AGENT_TOOLS[agent] & requested
+        self._agent_ceilings = ceilings or None
 
     def call(self, agent: str, tool: str, arguments: dict[str, Any], subagent: str | None = None) -> ToolAnswer:
+        if agent in BUILTIN_AGENT_TOOLS and tool not in BUILTIN_AGENT_TOOLS[agent]:
+            return ToolAnswer(False, code="denied", message=f"Tool {tool} is not permitted for built-in role '{agent}'.")
+        if self._agent_ceilings and agent in self._agent_ceilings and tool not in self._agent_ceilings[agent]:
+            return ToolAnswer(False, code="denied", message=f"Tool {tool} was removed from agent '{agent}' by the active crew profile.")
         request = {"contractVersion": 1, "type": "tool_request", "requestId": f"req_{secrets.token_hex(6)}",
                    "runId": self.run_id, "agent": agent, "tool": tool, "arguments": arguments}
         if subagent is not None:

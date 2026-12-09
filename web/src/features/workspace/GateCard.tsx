@@ -9,13 +9,15 @@ import type { OpenGate, RunView } from '../runs/runView';
 import { GateGit } from './GateGit';
 import { Counters, ReviewVerdict, SecurityFindings } from './GateReview';
 import { blockingFindings, gitBlock, validAcks, type AckDraft, type GitAnswer } from './gateRules';
+import type { DiffLineComment } from '../../api/types';
 import type { Acknowledgement } from '../../api/generated/contracts';
 import { InlineDiff } from './RunPanel';
 import { planDraft, useWorkspace } from './store';
 
 /** Approve, Edit and Reject. Shortcuts A, E and R work anywhere outside a text field. */
-export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked, git }: {
+export function GateActions({ runId, gate, compact = false, approvedPaths, acknowledged, blocked, git, lineComments, onClearComments }: {
   runId: string; gate: OpenGate; compact?: boolean; approvedPaths?: string[]; acknowledged?: Acknowledgement[]; git?: GitAnswer;
+  lineComments?: DiffLineComment[]; onClearComments?: () => void;
   /** Why Approve is disabled (an open critical finding), or nothing. */
   blocked?: string;
 }) {
@@ -36,10 +38,11 @@ export function GateActions({ runId, gate, compact = false, approvedPaths, ackno
     ws.setRejecting(false);
   };
   const sendChanges = () => {
-    if (!changes.trim() || !runs.requestChanges) return;
-    runs.requestChanges(runId, gate.gateId, changes.trim());
+    if ((!changes.trim() && !(lineComments?.length)) || !runs.requestChanges) return;
+    runs.requestChanges(runId, gate.gateId, changes.trim(), lineComments);
     setChanges('');
     setChanging(false);
+    onClearComments?.();
   };
   const edit = () => {
     if (canRequest) { setChanging(true); return; }
@@ -81,7 +84,7 @@ export function GateActions({ runId, gate, compact = false, approvedPaths, ackno
         <textarea id="request-changes" autoFocus rows={2} value={changes} onChange={(e) => setChanges(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setChanging(false); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChanges(); } }}
           placeholder="Answer 410 for a user that was deleted…" className="mt-2 block w-full resize-none rounded-[10px] bg-graphite px-3 py-2 text-sm text-bone" />
         <div className="mt-2 flex gap-2">
-          <Button size="sm" variant="primary" type="submit" disabled={!changes.trim()}>Request changes</Button>
+          <Button size="sm" variant="primary" type="submit" disabled={!changes.trim() && !(lineComments?.length)}>Request changes{lineComments?.length ? ` (${lineComments.length} inline)` : ''}</Button>
           <Button size="sm" onClick={() => setChanging(false)}>Cancel</Button>
         </div>
       </form>
@@ -102,10 +105,14 @@ export function GateActions({ runId, gate, compact = false, approvedPaths, ackno
 /** The approval gate, pinned at the top of the run panel: what is decided, the plan or diff, the cost. */
 export function GateCard({ view }: { view: RunView }) {
   const gate = view.gate as OpenGate;
+  const { runs } = useApi();
   const ws = useWorkspace();
   // Gate 2 with the real diff: every changed file is kept unless the person unticks it.
   const [dropped, setDropped] = useState<string[]>([]);
   const [acked, setAcked] = useState<AckDraft>({});
+  const [lineComments, setLineComments] = useState<DiffLineComment[]>([]);
+  const [commentLine, setCommentLine] = useState<Record<string, string>>({});
+  const [commentBody, setCommentBody] = useState<Record<string, string>>({});
   const acks = validAcks(acked);
   const onAck = (id: string, reason: string | null) => setAcked((x) => {
     const next = { ...x };
@@ -186,10 +193,56 @@ export function GateCard({ view }: { view: RunView }) {
                   </summary>
                   {d.binary ? <p className="m-0 mt-1 text-[12px] text-mute">A binary file.</p> : <InlineDiff diff={d.diff} max="max-h-64" />}
                   {d.truncated && <p className="m-0 mt-1 text-[12px] text-mute">The diff is cut here; open the file for the rest.</p>}
+                  {runs.requestChanges && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid={`inline-comment-form-${d.path}`}>
+                      <input
+                        type="number"
+                        min={1}
+                        aria-label={`Line in ${d.path}`}
+                        value={commentLine[d.path] ?? '1'}
+                        onChange={(e) => setCommentLine((m) => ({ ...m, [d.path]: e.target.value }))}
+                        className="h-7 w-16 rounded-[6px] bg-graphite px-2 font-mono text-[11px] text-bone"
+                      />
+                      <input
+                        type="text"
+                        aria-label={`Comment on ${d.path}`}
+                        placeholder="Add inline comment…"
+                        value={commentBody[d.path] ?? ''}
+                        onChange={(e) => setCommentBody((m) => ({ ...m, [d.path]: e.target.value }))}
+                        className="h-7 min-w-36 flex-1 rounded-[6px] bg-graphite px-2 text-[11px] text-bone"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          const body = (commentBody[d.path] ?? '').trim();
+                          if (!body) return;
+                          const line = Math.max(1, Number.parseInt(commentLine[d.path] ?? '1', 10) || 1);
+                          setLineComments((xs) => [...xs, { path: d.path, line, body }]);
+                          setCommentBody((m) => ({ ...m, [d.path]: '' }));
+                        }}
+                      >
+                        Add comment
+                      </Button>
+                    </div>
+                  )}
                 </details>
               </li>
             ))}
           </ul>
+          {lineComments.length > 0 && (
+            <div className="mt-2 rounded-[8px] border border-line px-2 py-1.5 text-[11px]" data-testid="draft-line-comments">
+              <p className="m-0 font-semibold text-bone">{lineComments.length} inline comment{lineComments.length === 1 ? '' : 's'} queued (sent as one round):</p>
+              <ul className="m-0 mt-1 list-none space-y-0.5 p-0">
+                {lineComments.map((c, idx) => (
+                  <li key={`${c.path}:${c.line}:${idx}`} className="flex items-center gap-2 text-mute">
+                    <span className="font-mono text-bone">{c.path}:{c.line}</span>
+                    <span className="flex-1 truncate">{c.body}</span>
+                    <button type="button" aria-label={`Remove comment ${idx + 1}`} onClick={() => setLineComments((xs) => xs.filter((_, i) => i !== idx))} className="text-mute hover:text-bone">×</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
       <p className="m-0 mt-2 text-[13px] text-bone">
@@ -198,7 +251,7 @@ export function GateCard({ view }: { view: RunView }) {
       </p>
       <div className="mt-3">
         {blocked && <p className="m-0 mb-2 text-[12px] text-fail" role="status" data-testid="approve-blocked">{blocked}</p>}
-        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acks.length ? acks : undefined} blocked={blocked} git={git} />
+        <GateActions runId={view.runId} gate={gate} approvedPaths={kept && kept.length < (diff?.length ?? 0) ? kept : undefined} acknowledged={acks.length ? acks : undefined} blocked={blocked} git={git} lineComments={lineComments} onClearComments={() => setLineComments([])} />
       </div>
       <p className="m-0 mt-2 text-[12px] text-mute">Shortcuts: <Kbd>A</Kbd> approve{gate.kind !== 'write' && <>, <Kbd>E</Kbd> edit</>}, <Kbd>R</Kbd> reject.</p>
     </ParticleRim>

@@ -208,6 +208,34 @@
         "eval": {
           "type": "boolean",
           "description": "An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run."
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only."
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "common.schema.json#/$defs/Id"
+          },
+          "description": "Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt)."
+        },
+        "testFirst": {
+          "type": "boolean",
+          "description": "Write failing tests first before implementation (Part E.2)."
+        },
+        "secondOpinion": {
+          "type": "boolean",
+          "description": "Optional second-opinion review pass (Part E.7)."
+        },
+        "generateDocs": {
+          "type": "boolean",
+          "description": "Generate README/API notes as part of a successful run's commit (Part E.8)."
         }
       }
     },
@@ -283,6 +311,14 @@
         "gitAuthor": {
           "$ref": "settings.schema.json#/$defs/GitAuthor",
           "description": "At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings."
+        },
+        "lineComments": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "command.schema.json#/$defs/DiffLineComment"
+          },
+          "description": "Optional inline comments on diff lines at Gate 2; sent with edit as one change round."
         }
       }
     },
@@ -387,6 +423,16 @@
         },
         "gitAuthor": {
           "$ref": "settings.schema.json#/$defs/GitAuthor"
+        },
+        "ideCompletionEnabled": {
+          "type": "boolean"
+        },
+        "learnFromApprovals": {
+          "type": "boolean"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -504,6 +550,31 @@
             "$ref": "#/$defs/TraceSpan"
           },
           "description": "One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts)."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceAttachment"
+          },
+          "description": "Prompt attachments on this run: names and sizes only."
+        }
+      }
+    },
+    "TraceAttachment": {
+      "description": "Attachment summary in a run trace (name and size only).",
+      "type": "object",
+      "required": [
+        "name",
+        "sizeBytes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -786,6 +857,13 @@
         "count": {
           "type": "integer",
           "minimum": 1
+        },
+        "ruleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Approval rule IDs that auto-allowed matching calls."
         }
       }
     },
@@ -869,6 +947,279 @@
         "error": {
           "type": "string",
           "description": "The error's code, when it failed."
+        },
+        "ruleId": {
+          "type": "string",
+          "description": "Approval rule ID that allowed this call when it would otherwise need approval."
+        }
+      }
+    },
+    "ProjectNotes": {
+      "description": "GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.",
+      "type": "object",
+      "required": [
+        "exists",
+        "content",
+        "sizeBytes",
+        "truncated",
+        "preview"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "preview": {
+          "type": "string"
+        }
+      }
+    },
+    "SaveProjectNotesRequest": {
+      "description": "PUT /api/projects/{id}/notes: replace KREVU.md atomically.",
+      "type": "object",
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "DraftProjectNotesResponse": {
+      "description": "POST /api/projects/{id}/notes/draft: Architect's unsaved KREVU.md draft.",
+      "type": "object",
+      "required": [
+        "content",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "ProjectMentionEntry": {
+      "description": "One candidate file or folder returned by GET /api/projects/{id}/files?query= (no contents).",
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "folder"
+          ]
+        }
+      }
+    },
+    "ProjectMentionList": {
+      "description": "GET /api/projects/{id}/files?query=...: capped list of safe file and folder paths for @ mentions.",
+      "type": "object",
+      "required": [
+        "entries",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectMentionEntry"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskTemplate": {
+      "description": "Plain-text prompt template triggered with / in the prompt box. Never holds or runs code.",
+      "type": "object",
+      "required": [
+        "id",
+        "slash",
+        "title",
+        "body",
+        "placeholders",
+        "builtIn",
+        "hidden"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "slash": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "placeholders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "builtIn": {
+          "type": "boolean"
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskTemplateList": {
+      "description": "GET /api/templates: built-in and saved task templates.",
+      "type": "object",
+      "required": [
+        "templates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "templates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskTemplate"
+          }
+        }
+      }
+    },
+    "SaveTaskTemplateRequest": {
+      "description": "POST /api/templates or PUT /api/templates/{id}: create or update a plain-text template.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "slash": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ApprovalRule": {
+      "description": "Per-project approval rule created in Settings for calls that otherwise return needs_approval. Can never override deny, enable network, or widen workspace paths.",
+      "type": "object",
+      "required": [
+        "id",
+        "projectId",
+        "tool",
+        "pattern",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "ApprovalRuleList": {
+      "description": "GET /api/approval-rules: approval rules for one project or all projects.",
+      "type": "object",
+      "required": [
+        "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApprovalRule"
+          }
+        }
+      }
+    },
+    "SaveApprovalRuleRequest": {
+      "description": "POST /api/approval-rules or PUT /api/approval-rules/{id}.",
+      "type": "object",
+      "required": [
+        "projectId",
+        "tool",
+        "pattern"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "$ref": "common.schema.json#/$defs/Id"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
         }
       }
     }

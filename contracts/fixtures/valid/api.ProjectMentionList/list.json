@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path": "src",
+      "kind": "folder"
+    },
+    {
+      "path": "src/server.ts",
+      "kind": "file"
+    }
+  ],
+  "truncated": false
+}

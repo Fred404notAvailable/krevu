@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CommitResult } from './GateReview';
 import { useNavigate } from 'react-router';
-import { agentLabel, useApi, type AgentId, type ChatSummary } from '../../api';
+import { agentLabel, useApi, useSettings, type AgentId, type ChatSummary } from '../../api';
 import { Button } from '../../components/Button';
 import { Pane } from '../../components/Pane';
 import { toast } from '../../components/toast';
@@ -14,9 +14,11 @@ import { buildFeed, type FeedEntry } from './feed';
 import { GateCard } from './GateCard';
 import { OpenFolderDialog } from './OpenFolderDialog';
 import { PromptBox, StartBlocked } from './PromptBox';
+import { ReplayRewindSection } from './ReplayRewindSection';
+import { CANNOT_VIEW_IMAGE_MESSAGE, formatAttachmentSize } from './attachments';
 import { download, runReport, slug } from './report';
 import { useWorkspace } from './store';
-import { useStartRun } from './useStartRun';
+import { useStartRun, type StartPromptExtras } from './useStartRun';
 import type { Current } from './useCurrent';
 
 /**
@@ -161,6 +163,13 @@ function StateCards({ cur }: { cur: Current }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>
           <Button size="md" variant="ghost" onClick={() => { if (cur.chat) { download(`krevu-${slug(cur.chat.title)}.md`, runReport(cur.chat, v)); toast({ tone: 'pass', text: 'Report exported.', detail: 'Saved as a Markdown file.' }); } }}>Export</Button>
+          {runs.undoRun && v.commit?.sha && cur.runId && (
+            <Button size="md" variant="ghost" onClick={() => {
+              runs.undoRun!(cur.runId as string)
+                .then((r) => toast({ tone: 'pass', text: `Created undo branch ${r.branch}.` }))
+                .catch((e: unknown) => toast({ tone: 'fail', text: e instanceof Error ? e.message : 'Undo failed.' }));
+            }}>Undo run</Button>
+          )}
           <Button size="md" variant="ghost" onClick={() => { if (cur.project) ws.setChat(cur.project.id, null); }}>New run</Button>
         </div>
       </Card>
@@ -286,27 +295,77 @@ function Banners({ chat }: { chat: ChatSummary }) {
 /** The run panel: the card that needs you on top, then the grouped activity feed, then the prompt box. */
 export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?: ReactNode }) {
   const { runs, chats } = useApi();
+  const settings = useSettings();
   const blocked = useWorkspace((s) => s.blocked);
   const { followUp } = useStartRun();
   const v = cur.view;
   const running = isOpen(v);
+  const canViewImages = settings.modelImages === true;
 
   // The next message steers a run that is still going, or starts a follow-up run in this chat.
-  const send = async (text: string) => {
+  const send = async (text: string, extras?: StartPromptExtras) => {
     if (!cur.chat) return false;
     if (v && cur.runId && running) {
       chats.append(cur.chat.id, { role: 'user', text });
       runs.steer(cur.runId, text);
       return true;
     }
-    return followUp(cur.chat.id, text);
+    return followUp(cur.chat.id, text, extras);
   };
 
   return (
     <Pane title="Run" actions={headerActions}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 min-[1600px]:p-5">
         {cur.chat && <Banners chat={cur.chat} />}
+        {v?.projectNotes && (
+          <section className="shrink-0 rounded-[10px] bg-graphite px-3.5 py-2.5 text-[12px] leading-4 text-bone" data-testid="project-notes-used">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-bone">Project notes used</span>
+              <span className="font-mono text-[11px] text-mute">
+                KREVU.md · {v.projectNotes.sizeBytes < 1024 ? `${v.projectNotes.sizeBytes} B` : `${(v.projectNotes.sizeBytes / 1024).toFixed(1)} KB`}
+                {v.projectNotes.truncated ? ' (capped)' : ''}
+              </span>
+            </div>
+            {v.projectNotes.preview && (
+              <pre className="m-0 mt-1.5 whitespace-pre-wrap font-mono text-[11px] leading-4 text-mute">{v.projectNotes.preview}</pre>
+            )}
+          </section>
+        )}
+        {v && v.mentions.length > 0 && (
+          <section className="shrink-0 rounded-[10px] bg-graphite px-3.5 py-2 text-[12px] leading-4 text-bone" data-testid="run-mentions">
+            <span className="font-semibold text-bone">Mentioned paths</span>
+            <ul className="m-0 mt-1.5 flex list-none flex-wrap gap-1.5 p-0">
+              {v.mentions.map((m) => (
+                <li key={m.path} className="rounded bg-ink px-2 py-0.5 font-mono text-[11px] text-bone">
+                  @{m.path}{m.kind === 'folder' ? '/' : ''}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {v && v.attachments.length > 0 && (
+          <section className="shrink-0 rounded-[10px] bg-graphite px-3.5 py-2 text-[12px] leading-4 text-bone" data-testid="run-attachments">
+            <span className="font-semibold text-bone">Attachments</span>
+            <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+              {v.attachments.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded bg-ink px-2.5 py-1 text-[11px]">
+                  <span className="font-mono text-bone">{a.name}</span>
+                  <span className="text-mute">
+                    {a.mediaType} · {formatAttachmentSize(a.sizeBytes)} · <span className="font-medium text-bone">{a.extractionStatus}</span>
+                  </span>
+                  {a.extractionStatus === 'failed' && a.error && (
+                    <span className="w-full text-fail">{a.error}</span>
+                  )}
+                  {a.extractionStatus === 'image' && !canViewImages && (
+                    <span className="w-full text-mute">{CANNOT_VIEW_IMAGE_MESSAGE}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {v && <StateCards cur={cur} />}
+        {cur.runId && (v || runs.snapshots) && <ReplayRewindSection cur={cur} />}
         <Feed cur={cur} />
       </div>
       <div className="shrink-0 border-t border-line/60 p-3">
@@ -317,6 +376,7 @@ export function RunPanel({ cur, headerActions }: { cur: Current; headerActions?:
           placeholder={running ? 'Steer or ask the crew…' : 'Continue this chat…'}
           submitLabel={running ? 'Send' : 'Start'}
           disabled={cur.readOnly}
+          allowAttachments={!running}
           onSubmit={send}
         />
       </div>

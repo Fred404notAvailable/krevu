@@ -9,8 +9,10 @@
 import type { AgentId, DeveloperSubagent } from './generated/contracts.ts';
 
 export type {
-  AgentId, Attachment, DeveloperSubagent, Plan, PlanTask, Project, ProjectFile, RunPhase, RunSummary, StartBlock,
-  StartRunResult, TestResult,
+  AgentId, ApprovalRule, ApprovalRuleList, Attachment, DeveloperSubagent, DraftProjectNotesResponse, MentionRef, Plan,
+  PlanTask, Project, ProjectFile, ProjectMentionEntry, ProjectMentionList, ProjectNotes, ProjectNotesSummary, RunPhase,
+  RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, StartBlock, StartRunResult, TaskTemplate, TaskTemplateList,
+  TestResult, TraceAttachment,
 } from './generated/contracts.ts';
 
 /** The crew, in the order a run reaches them. Healing is a loop QA and the Developer run, not an agent. */
@@ -73,7 +75,120 @@ export interface Settings {
   approvals: { gateBeforeWrite: boolean };
   /** The gateway the real model's prompts pass through (from the API's model config), or none. Read-only. */
   modelGateway?: string;
+  /** Whether the active model config supports image inputs (images: true). Read-only. */
+  modelImages?: boolean;
+  /** Optional INR conversion rate per 1 USD from config/model.json. Read-only. */
+  inrRate?: number;
+  /** Optional ghost-text completion inside the embedded sandbox IDE (off by default). */
+  ideCompletionEnabled?: boolean;
+  /** Optional local approval history hints for Prompt Optimizer (off by default). */
+  learnFromApprovals?: boolean;
+  /** Days to retain finished run artifacts, screenshots, and rewind snapshots (0 = keep forever). */
+  retentionDays?: number;
   dev: DevSwitches;
+}
+
+export interface HookSpec {
+  id: string;
+  phase: 'pre' | 'post';
+  toolPattern: string;
+  command: string;
+  createdAt: string;
+}
+
+export interface IdeSessionInfo {
+  url: string;
+  sessionToken: string;
+  startupMs: number;
+  imageSizeBytes: number;
+  memoryUsage: string;
+  containerName: string;
+}
+
+export interface IdeSyncState {
+  dirty: string[];
+  pendingForAgent: string[];
+  agentEdited: string[];
+}
+
+export interface DiffLineComment {
+  path: string;
+  line: number;
+  body: string;
+}
+
+export interface PreviewSessionInfo {
+  url: string;
+  previewToken: string;
+  port: number;
+  containerName: string;
+}
+
+export interface SnapshotSummary {
+  id: string;
+  seq: number;
+  step: string;
+  at: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface UndoRunResult {
+  ok: boolean;
+  runId: string;
+  branch: string;
+  commitSha: string;
+}
+
+export interface AgentProfileSpec {
+  instructions: string;
+  allowedTools: string[];
+  skillHints: string[];
+}
+
+export interface CrewProfile {
+  id: string;
+  name: string;
+  version: number;
+  builtIn: boolean;
+  updatedAt: string;
+  agents: Record<AgentId, AgentProfileSpec>;
+}
+
+export interface AgentCrewDiff {
+  agent: AgentId;
+  instructionsChanged: boolean;
+  removedTools: string[];
+  addedSkillHints: string[];
+  removedSkillHints: string[];
+}
+
+export interface CrewDiff {
+  customized: boolean;
+  changes: AgentCrewDiff[];
+}
+
+export interface CrewStateResponse {
+  profile: CrewProfile;
+  builtIn: CrewProfile;
+  diff: CrewDiff;
+}
+
+export interface CrewDryRunStage {
+  agent: AgentId;
+  roleSummary: string;
+  tools: string[];
+  skillHints: string[];
+  wouldWrite: boolean;
+  needsApproval: boolean;
+}
+
+export interface CrewDryRunResult {
+  profileId: string;
+  version: number;
+  cost: number;
+  prompt: string;
+  stages: CrewDryRunStage[];
 }
 
 export const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'Local model (Ollama)'] as const;

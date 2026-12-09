@@ -5,6 +5,8 @@ import { Markdown } from '../../components/Markdown';
 import { Loading } from '../../components/Loading';
 import { changedLines } from '../../lib/diff';
 import { ReviewPanel, SecurityPanel } from './ChecksPanels';
+import { IdePanel } from './IdePanel';
+import { PreviewPanel } from './PreviewPanel';
 import { TracePanel } from './TracePanel';
 import { traceable } from '../runs/trace';
 import { GateActions } from './GateCard';
@@ -54,6 +56,8 @@ export function EditorPane({ cur }: { cur: Current }) {
     { id: 'plan', label: 'Plan' },
     { id: 'editor', label: 'Editor' },
     { id: 'diff', label: changedFiles.length ? `Diff (${changedFiles.length})` : 'Diff' },
+    { id: 'ide', label: 'IDE' },
+    ...(view ? [{ id: 'preview' as const, label: 'Site' }] : []),
     { id: 'security', label: view?.findings?.some((f) => (f.state ?? 'open') === 'open') ? `Security (${view.findings.filter((f) => (f.state ?? 'open') === 'open').length})` : 'Security' },
     { id: 'review', label: 'Review' },
     // A finished run's trace: where its time, calls and money went (docs/tracing.md).
@@ -121,6 +125,8 @@ export function EditorPane({ cur }: { cur: Current }) {
       {ws.tab === 'security' && <SecurityPanel view={view ?? null} />}
       {ws.tab === 'review' && <ReviewPanel view={view ?? null} />}
       {ws.tab === 'trace' && <TracePanel view={view ?? null} />}
+      {ws.tab === 'ide' && <IdePanel cur={cur} />}
+      {ws.tab === 'preview' && <PreviewPanel cur={cur} />}
 
       {ws.tab === 'diff' && (
         <div role="tabpanel" aria-labelledby="tab-diff" className="flex min-h-0 flex-1 flex-col">

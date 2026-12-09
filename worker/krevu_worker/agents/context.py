@@ -3,6 +3,7 @@ gated tools, and the stop and pause checks. One per run, built by graph/runner.p
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -34,6 +35,7 @@ class AgentContext:
     check: Callable[[], None] = lambda: None
     #: How many times an agent may answer again after an invalid answer (2: three answers in all).
     retries: int = 2
+    crew_profile: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     # ---------------- events ----------------
@@ -52,12 +54,43 @@ class AgentContext:
 
     # ---------------- the model ----------------
 
-    def call(self, agent: str, step: str, messages: list[Message], json_mode: bool = True) -> Completion:
+    def call(self, agent: str, step: str, messages: list[Message], json_mode: bool = True,
+             *, max_tokens: int | None = None, thinking: bool | None = None) -> Completion:
         self.check()
         return call_model(self.client, self.tracker, self.config, agent, step, messages,
-                          response_format={"type": "json_object"} if json_mode else None, before=self.check)
+                          response_format={"type": "json_object"} if json_mode else None, before=self.check,
+                          max_tokens=max_tokens, thinking=thinking)
 
     def call_tools(self, agent: str, step: str, messages: list[Message], tools: list[dict]) -> Completion:
         """A call that may answer with tool calls (the Developer's sub-agents)."""
         self.check()
         return call_model(self.client, self.tracker, self.config, agent, step, messages, tools=tools, before=self.check)
+
+
+def compact_history(
+    messages: list[Message],
+    *,
+    plan: dict[str, Any] | None = None,
+    counters: dict[str, int] | None = None,
+    decisions: list[dict[str, Any]] | None = None,
+    max_messages: int = 16,
+) -> list[Message]:
+    """Deterministically compact long histories while keeping system prompt, plan, counters, and gate decisions intact."""
+    if len(messages) <= max_messages:
+        return list(messages)
+    head = messages[:1] if messages and messages[0].get("role") == "system" else []
+    tail_count = max(2, max_messages - len(head) - 1)
+    tail = messages[-tail_count:]
+    dropped = len(messages) - len(head) - len(tail)
+    summary_payload = {
+        "compacted_messages": dropped,
+        "plan_summary": (plan or {}).get("summary", ""),
+        "plan_tasks": [t.get("id") for t in (plan or {}).get("tasks", []) if isinstance(t, dict) and t.get("id")],
+        "counters": dict(counters or {}),
+        "decisions": list(decisions or []),
+    }
+    digest: Message = {
+        "role": "user",
+        "content": "[COMPACTED HISTORY]\n" + json.dumps(summary_payload, sort_keys=True),
+    }
+    return [*head, digest, *tail]

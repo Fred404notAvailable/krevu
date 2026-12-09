@@ -26,7 +26,8 @@ public enum ToolDecision { Allowed, Denied, NeedsApproval }
 /// Anything else is denied, whatever a model or a file asks for.
 /// </summary>
 public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools work, GitTools? git = null, Sandbox.SandboxService? sandbox = null,
-    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null)
+    Mcp.McpHost? mcp = null, Mcp.RunFiles? files = null, ApprovalRuleService? approvalRules = null, HookService? hooks = null,
+    CrewProfileService? crew = null)
 {
     /// <summary>Phase 7: the one MCP tool (docs/mcp-host.md). Its server, tool and arguments are inside it.</summary>
     public const string McpCall = "mcp.call";
@@ -59,6 +60,8 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         {
             var check = paths.Check(workspace, path);
             if (!check.Inside) return (ToolDecision.Denied, $"{path}: {check.Reason}");
+            if (tool == "fs.read" && MentionService.IsSecretPath(path))
+                return (ToolDecision.Denied, $"{path}: reading secret-like files is not allowed");
         }
         if (ReadOnly.Contains(tool) || Legacy.Contains(tool)) return (ToolDecision.Allowed, "A read-only tool on files inside the workspace.");
         return (ToolDecision.Denied, $"{tool} is not a Krevu tool. The tools are: {string.Join(", ", ReadOnly.Concat(WorkTools.Names).Concat(GitTools.Names).Append(McpCall))}.");
@@ -202,8 +205,38 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
         Mcp.McpGatePolicy.Checked? mcpCall = null;
         ToolDecision decision;
         string reason;
-        if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
+        if (crew is not null && !crew.IsToolAllowedForRun(req.RunId, Wire.Enum(req.Agent), req.Tool))
+        {
+            decision = ToolDecision.Denied;
+            reason = $"{req.Tool} was removed from agent '{Wire.Enum(req.Agent)}' by the active crew profile.";
+        }
+        else if (req.Tool == McpCall) (decision, reason, mcpCall) = DecideMcp(req, run);
         else (decision, reason) = Decide(req, workspace, run);
+        string? appliedRuleId = null;
+
+        // If Settings "Approve each file write" is on, allowed writes pause for approval unless a project rule matches.
+        if (decision == ToolDecision.Allowed && WorkTools.Writes.Contains(req.Tool))
+        {
+            var settingsRow = await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "settings", ct);
+            if (settingsRow is not null && KrevuJson.Read<Settings>(settingsRow.Json).Approvals.GateBeforeWrite)
+            {
+                decision = ToolDecision.NeedsApproval;
+                reason = $"{req.Tool} requires approval before writing when GateBeforeWrite is enabled.";
+            }
+        }
+
+        // Security invariant: approval rules ONLY apply when the base decision is NeedsApproval (never override Denied).
+        if (decision == ToolDecision.NeedsApproval && approvalRules is not null)
+        {
+            var projectId = await db.Runs.AsNoTracking().Where(r => r.Id == req.RunId).Select(r => r.ProjectId).FirstOrDefaultAsync(ct);
+            if (projectId is not null && await approvalRules.MatchAsync(projectId, req.Tool, req.Arguments, ct) is { } matched)
+            {
+                decision = ToolDecision.Allowed;
+                appliedRuleId = matched.Id;
+                reason = $"{reason} Auto-approved by rule {matched.Id}.";
+            }
+        }
+
         var now = Clock.Now(time);
         var audit = new ToolAuditRow
         {
@@ -211,12 +244,14 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
             Tool = req.Tool, ArgumentsJson = Redactor.Json(req.Arguments.ToJsonString()),
             Decision = decision switch { ToolDecision.Allowed => "allowed", ToolDecision.Denied => "denied", _ => "needs_approval" },
             Reason = Redactor.Text(reason),
+            RuleId = appliedRuleId,
         };
         db.ToolAudit.Add(audit);
         ToolResponse answer;
         switch (decision)
         {
             case ToolDecision.Allowed:
+                if (hooks is not null) await hooks.RunPhaseAsync(sandbox, req.RunId, "pre", req.Tool, ct);
                 var outcome = mcpCall is not null
                     ? await RunMcpAsync(req.RunId, mcpCall, audit, ct)
                     : run is not null && GitTools.Names.Contains(req.Tool)
@@ -224,6 +259,7 @@ public sealed class ToolPolicy(IPathGuard paths, ReadOnlyTools tools, WorkTools 
                     : run is not null
                     ? await work.RunAsync(req.Tool, req.Arguments, run, db, ct)
                     : await work.ReadAsync(req.Tool, req.Arguments, req.RunId, ct) ?? Run(req.Tool, req.Arguments, workspace);
+                if (hooks is not null) await hooks.RunPhaseAsync(sandbox, req.RunId, "post", req.Tool, ct);
                 // Content the worker gets back never carries a secret's value (SecretMask).
                 if (outcome.Result is { } r0) SecretMask.Json(r0);
                 answer = outcome.Result is { } result

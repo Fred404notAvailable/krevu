@@ -129,6 +129,26 @@ public sealed record StartRunRequest
     [JsonPropertyName("eval")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Eval { get; init; }
+    /// <summary>Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.</summary>
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Mentions { get; init; }
+    /// <summary>Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt).</summary>
+    [JsonPropertyName("attachments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Attachments { get; init; }
+    /// <summary>Write failing tests first before implementation (Part E.2).</summary>
+    [JsonPropertyName("testFirst")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TestFirst { get; init; }
+    /// <summary>Optional second-opinion review pass (Part E.7).</summary>
+    [JsonPropertyName("secondOpinion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SecondOpinion { get; init; }
+    /// <summary>Generate README/API notes as part of a successful run's commit (Part E.8).</summary>
+    [JsonPropertyName("generateDocs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GenerateDocs { get; init; }
 }
 
 /// <summary>POST /api/runs/{id}/cap: raise the run's cost cap by this many US dollars. A run stopped at its cap continues from where it stopped.</summary>
@@ -174,6 +194,10 @@ public sealed record ResolveGateRequest
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    /// <summary>Optional inline comments on diff lines at Gate 2; sent with edit as one change round.</summary>
+    [JsonPropertyName("lineComments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiffLineComment>? LineComments { get; init; }
 }
 
 /// <summary>A stored event with the per-run position the API gave it. seq starts at 1 and only grows; the worker never sets it.</summary>
@@ -249,6 +273,15 @@ public sealed record SettingsPatch
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    [JsonPropertyName("ideCompletionEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IdeCompletionEnabled { get; init; }
+    [JsonPropertyName("learnFromApprovals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LearnFromApprovals { get; init; }
+    [JsonPropertyName("retentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RetentionDays { get; init; }
 }
 
 /// <summary>PUT /api/secrets/model-key: write-only. The key goes to the OS secret store; no endpoint ever returns it.</summary>
@@ -323,6 +356,21 @@ public sealed record RunTrace
     [JsonPropertyName("spans")]
     [JsonRequired]
     public required IReadOnlyList<TraceSpan> Spans { get; init; }
+    /// <summary>Prompt attachments on this run: names and sizes only.</summary>
+    [JsonPropertyName("attachments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<TraceAttachment>? Attachments { get; init; }
+}
+
+/// <summary>Attachment summary in a run trace (name and size only).</summary>
+public sealed record TraceAttachment
+{
+    [JsonPropertyName("name")]
+    [JsonRequired]
+    public required string Name { get; init; }
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
 }
 
 public sealed record TraceTotals
@@ -512,6 +560,10 @@ public sealed record TraceTool
     [JsonPropertyName("count")]
     [JsonRequired]
     public required int Count { get; init; }
+    /// <summary>Approval rule IDs that auto-allowed matching calls.</summary>
+    [JsonPropertyName("ruleIds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? RuleIds { get; init; }
 }
 
 /// <summary>GET /api/runs/{id}/audit: the run's ToolAudit as JSON, with the trace's redaction rules: every argument that could hold content (file text, a patch, a command, a query) is replaced by its size, the rest is checked for secrets. Also the critical findings accepted at Gate 2, with their reasons.</summary>
@@ -566,6 +618,170 @@ public sealed record AuditEntry
     [JsonPropertyName("error")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
+    /// <summary>Approval rule ID that allowed this call when it would otherwise need approval.</summary>
+    [JsonPropertyName("ruleId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RuleId { get; init; }
+}
+
+/// <summary>GET/PUT /api/projects/{id}/notes: the project's KREVU.md notes.</summary>
+public sealed record ProjectNotes
+{
+    [JsonPropertyName("exists")]
+    [JsonRequired]
+    public required bool Exists { get; init; }
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+    [JsonPropertyName("preview")]
+    [JsonRequired]
+    public required string Preview { get; init; }
+}
+
+/// <summary>PUT /api/projects/{id}/notes: replace KREVU.md atomically.</summary>
+public sealed record SaveProjectNotesRequest
+{
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+}
+
+/// <summary>POST /api/projects/{id}/notes/draft: Architect's unsaved KREVU.md draft.</summary>
+public sealed record DraftProjectNotesResponse
+{
+    [JsonPropertyName("content")]
+    [JsonRequired]
+    public required string Content { get; init; }
+    [JsonPropertyName("cost")]
+    [JsonRequired]
+    public required double Cost { get; init; }
+}
+
+/// <summary>One candidate file or folder returned by GET /api/projects/{id}/files?query= (no contents).</summary>
+public sealed record ProjectMentionEntry
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("kind")]
+    [JsonRequired]
+    public required ProjectMentionEntryKind Kind { get; init; }
+}
+
+/// <summary>GET /api/projects/{id}/files?query=...: capped list of safe file and folder paths for @ mentions.</summary>
+public sealed record ProjectMentionList
+{
+    [JsonPropertyName("entries")]
+    [JsonRequired]
+    public required IReadOnlyList<ProjectMentionEntry> Entries { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+}
+
+/// <summary>Plain-text prompt template triggered with / in the prompt box. Never holds or runs code.</summary>
+public sealed record TaskTemplate
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("slash")]
+    [JsonRequired]
+    public required string Slash { get; init; }
+    [JsonPropertyName("title")]
+    [JsonRequired]
+    public required string Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+    [JsonPropertyName("body")]
+    [JsonRequired]
+    public required string Body { get; init; }
+    [JsonPropertyName("placeholders")]
+    [JsonRequired]
+    public required IReadOnlyList<string> Placeholders { get; init; }
+    [JsonPropertyName("builtIn")]
+    [JsonRequired]
+    public required bool BuiltIn { get; init; }
+    [JsonPropertyName("hidden")]
+    [JsonRequired]
+    public required bool Hidden { get; init; }
+}
+
+/// <summary>GET /api/templates: built-in and saved task templates.</summary>
+public sealed record TaskTemplateList
+{
+    [JsonPropertyName("templates")]
+    [JsonRequired]
+    public required IReadOnlyList<TaskTemplate> Templates { get; init; }
+}
+
+/// <summary>POST /api/templates or PUT /api/templates/{id}: create or update a plain-text template.</summary>
+public sealed record SaveTaskTemplateRequest
+{
+    [JsonPropertyName("slash")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Slash { get; init; }
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+    [JsonPropertyName("body")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Body { get; init; }
+    [JsonPropertyName("hidden")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Hidden { get; init; }
+}
+
+/// <summary>Per-project approval rule created in Settings for calls that otherwise return needs_approval. Can never override deny, enable network, or widen workspace paths.</summary>
+public sealed record ApprovalRule
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("pattern")]
+    [JsonRequired]
+    public required string Pattern { get; init; }
+    [JsonPropertyName("createdAt")]
+    [JsonRequired]
+    public required string CreatedAt { get; init; }
+}
+
+/// <summary>GET /api/approval-rules: approval rules for one project or all projects.</summary>
+public sealed record ApprovalRuleList
+{
+    [JsonPropertyName("rules")]
+    [JsonRequired]
+    public required IReadOnlyList<ApprovalRule> Rules { get; init; }
+}
+
+/// <summary>POST /api/approval-rules or PUT /api/approval-rules/{id}.</summary>
+public sealed record SaveApprovalRuleRequest
+{
+    [JsonPropertyName("projectId")]
+    [JsonRequired]
+    public required string ProjectId { get; init; }
+    [JsonPropertyName("tool")]
+    [JsonRequired]
+    public required string Tool { get; init; }
+    [JsonPropertyName("pattern")]
+    [JsonRequired]
+    public required string Pattern { get; init; }
 }
 
 public sealed record Attachment
@@ -584,6 +800,17 @@ public sealed record Attachment
     [JsonPropertyName("sizeBytes")]
     [JsonRequired]
     public required int SizeBytes { get; init; }
+    [JsonPropertyName("extractionStatus")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttachmentExtractionStatus? ExtractionStatus { get; init; }
+    /// <summary>Run file ID holding extracted plain text or stored image bytes.</summary>
+    [JsonPropertyName("extractedFileId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExtractedFileId { get; init; }
+    /// <summary>Clear non-secret error message if extraction failed for this file.</summary>
+    [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ChatRole>))]
@@ -694,6 +921,35 @@ public sealed record ChatSummary
     public required bool FolderMissing { get; init; }
 }
 
+public sealed record CrewAgentOverride
+{
+    [JsonPropertyName("agent")]
+    [JsonRequired]
+    public required AgentId Agent { get; init; }
+    [JsonPropertyName("instructions")]
+    [JsonRequired]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("allowedTools")]
+    [JsonRequired]
+    public required IReadOnlyList<string> AllowedTools { get; init; }
+    [JsonPropertyName("skillHints")]
+    [JsonRequired]
+    public required IReadOnlyList<string> SkillHints { get; init; }
+}
+
+public sealed record CrewProfileOverride
+{
+    [JsonPropertyName("id")]
+    [JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("version")]
+    [JsonRequired]
+    public required int Version { get; init; }
+    [JsonPropertyName("agents")]
+    [JsonRequired]
+    public required IReadOnlyList<CrewAgentOverride> Agents { get; init; }
+}
+
 /// <summary>Which project a run works on, as the API knows it. Never a raw path: the API maps it to a folder and the worker asks for files through tools.</summary>
 public sealed record ProjectRef
 {
@@ -720,6 +976,21 @@ public sealed record RunSettings
     [JsonPropertyName("maxDeveloperRounds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxDeveloperRounds { get; init; }
+    [JsonPropertyName("testFirst")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TestFirst { get; init; }
+    [JsonPropertyName("secondOpinion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SecondOpinion { get; init; }
+    [JsonPropertyName("generateDocs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GenerateDocs { get; init; }
+    [JsonPropertyName("approvalHints")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApprovalHints { get; init; }
+    [JsonPropertyName("crewProfile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CrewProfileOverride? CrewProfile { get; init; }
 }
 
 public sealed record StartRun : WorkerCommand
@@ -742,6 +1013,9 @@ public sealed record StartRun : WorkerCommand
     [JsonPropertyName("settings")]
     [JsonRequired]
     public required RunSettings Settings { get; init; }
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MentionRef>? Mentions { get; init; }
 }
 
 /// <summary>approve: go on. edit: go on with the person's edits (an edited plan, or comments). reject: do not go on; the comment says why.</summary>
@@ -787,6 +1061,23 @@ public sealed record ResumeRun : WorkerCommand
     [JsonPropertyName("commit")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResumeRunCommit? Commit { get; init; }
+    /// <summary>Optional inline diff comments sent together as one review change round. Treated strictly as data.</summary>
+    [JsonPropertyName("lineComments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DiffLineComment>? LineComments { get; init; }
+}
+
+public sealed record DiffLineComment
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("line")]
+    [JsonRequired]
+    public required int Line { get; init; }
+    [JsonPropertyName("body")]
+    [JsonRequired]
+    public required string Body { get; init; }
 }
 
 public sealed record StopRun : WorkerCommand
@@ -1062,6 +1353,35 @@ public sealed record DeveloperRound
     public required string Summary { get; init; }
 }
 
+/// <summary>Metadata about KREVU.md shown when a run uses project notes.</summary>
+public sealed record ProjectNotesSummary
+{
+    [JsonPropertyName("sizeBytes")]
+    [JsonRequired]
+    public required int SizeBytes { get; init; }
+    [JsonPropertyName("preview")]
+    [JsonRequired]
+    public required string Preview { get; init; }
+    [JsonPropertyName("truncated")]
+    [JsonRequired]
+    public required bool Truncated { get; init; }
+}
+
+/// <summary>A @-mentioned project file or folder reference stored with a run (path and file hash only, never content).</summary>
+public sealed record MentionRef
+{
+    [JsonPropertyName("path")]
+    [JsonRequired]
+    public required string Path { get; init; }
+    [JsonPropertyName("kind")]
+    [JsonRequired]
+    public required MentionRefKind Kind { get; init; }
+    /// <summary>SHA-256 hex digest of the file at mention time; absent for folders.</summary>
+    [JsonPropertyName("sha256")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sha256 { get; init; }
+}
+
 public sealed record Plan
 {
     /// <summary>What will be built, in a few plain sentences.</summary>
@@ -1277,6 +1597,12 @@ public sealed record RunStartedPayload
     [JsonPropertyName("prompt")]
     [JsonRequired]
     public required string Prompt { get; init; }
+    [JsonPropertyName("projectNotes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectNotesSummary? ProjectNotes { get; init; }
+    [JsonPropertyName("mentions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MentionRef>? Mentions { get; init; }
 }
 
 public sealed record PlanProposedEvent : RunEvent
@@ -2906,6 +3232,14 @@ public sealed record Settings
     [JsonPropertyName("modelGateway")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelGateway { get; init; }
+    /// <summary>Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.</summary>
+    [JsonPropertyName("modelImages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ModelImages { get; init; }
+    /// <summary>Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored.</summary>
+    [JsonPropertyName("inrRate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? InrRate { get; init; }
     [JsonPropertyName("setupComplete")]
     [JsonRequired]
     public required bool SetupComplete { get; init; }
@@ -2929,6 +3263,18 @@ public sealed record Settings
     [JsonPropertyName("gitAuthor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GitAuthor? GitAuthor { get; init; }
+    /// <summary>Enable optional ghost-text inline completion in the embedded IDE (off by default).</summary>
+    [JsonPropertyName("ideCompletionEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IdeCompletionEnabled { get; init; }
+    /// <summary>Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.</summary>
+    [JsonPropertyName("learnFromApprovals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LearnFromApprovals { get; init; }
+    /// <summary>Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever).</summary>
+    [JsonPropertyName("retentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RetentionDays { get; init; }
 }
 
 /// <summary>The name and email Krevu's commits carry. Krevu's own setting: git's global config is never read or written.</summary>
@@ -3097,6 +3443,22 @@ public enum AuditEntryDecision
     [JsonStringEnumMemberName("needs_approval")] NeedsApproval,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<ProjectMentionEntryKind>))]
+public enum ProjectMentionEntryKind
+{
+    [JsonStringEnumMemberName("file")] File,
+    [JsonStringEnumMemberName("folder")] Folder,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AttachmentExtractionStatus>))]
+public enum AttachmentExtractionStatus
+{
+    [JsonStringEnumMemberName("pending")] Pending,
+    [JsonStringEnumMemberName("extracted")] Extracted,
+    [JsonStringEnumMemberName("image")] Image,
+    [JsonStringEnumMemberName("failed")] Failed,
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<ResumeRunCommit>))]
 public enum ResumeRunCommit
 {
@@ -3120,6 +3482,13 @@ public enum DeveloperRoundKind
     [JsonStringEnumMemberName("security")] Security,
     [JsonStringEnumMemberName("review")] Review,
     [JsonStringEnumMemberName("changes")] Changes,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<MentionRefKind>))]
+public enum MentionRefKind
+{
+    [JsonStringEnumMemberName("file")] File,
+    [JsonStringEnumMemberName("folder")] Folder,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PlanPackageManager>))]

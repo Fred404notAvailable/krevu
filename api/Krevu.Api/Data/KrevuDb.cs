@@ -60,6 +60,8 @@ public sealed class RunRow
     /// A heal attempt (task fix-n) may write these as well as the plan's files (docs/tool-policy.md).
     /// </summary>
     public string? FailingFilesJson { get; set; }
+    /// <summary>@-mentioned file/folder references (path, kind, sha256 only; never content).</summary>
+    public string? MentionsJson { get; set; }
 }
 
 /// <summary>Append-only: rows are never changed or removed (SaveChanges refuses, and so do SQLite triggers).</summary>
@@ -121,6 +123,8 @@ public sealed class ToolAuditRow
     public required string Reason { get; set; }
     /// <summary>What an allowed call returned, in one redacted line (Phase 7: mcp.call): sizes, counts and file IDs, never content.</summary>
     public string? ResultSummary { get; set; }
+    /// <summary>Approval rule ID when a Settings approval rule allowed a needs_approval call.</summary>
+    public string? RuleId { get; set; }
 }
 
 public sealed class KrevuDb(DbContextOptions<KrevuDb> options) : DbContext(options)

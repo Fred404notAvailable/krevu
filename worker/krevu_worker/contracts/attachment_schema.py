@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,3 +20,16 @@ class Attachment(BaseModel):
         str, Field(description='e.g. image/png, application/pdf, text/plain.')
     ]
     sizeBytes: Annotated[int, Field(ge=0)]
+    extractionStatus: Literal['pending', 'extracted', 'image', 'failed'] | None = None
+    extractedFileId: Annotated[
+        str | None,
+        Field(
+            description='Run file ID holding extracted plain text or stored image bytes.'
+        ),
+    ] = None
+    error: Annotated[
+        str | None,
+        Field(
+            description='Clear non-secret error message if extraction failed for this file.'
+        ),
+    ] = None

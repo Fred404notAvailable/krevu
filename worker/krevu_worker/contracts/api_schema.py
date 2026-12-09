@@ -72,6 +72,10 @@ class ChatPatch(BaseModel):
     removed: bool | None = None
 
 
+class Mention(RootModel[str]):
+    root: Annotated[str, Field(min_length=1)]
+
+
 class RaiseCapRequest(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -128,6 +132,14 @@ class RetryWithHintRequest(BaseModel):
         extra='forbid',
     )
     hint: Annotated[str, Field(max_length=4000, min_length=1)]
+
+
+class TraceAttachment(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    name: str
+    sizeBytes: Annotated[int, Field(ge=0)]
 
 
 class TraceTotals(BaseModel):
@@ -188,6 +200,84 @@ class TraceTool(BaseModel):
     tool: str
     decision: Literal['allowed', 'denied', 'needs_approval', 'unknown']
     count: Annotated[int, Field(ge=1)]
+    ruleIds: Annotated[
+        list[str] | None,
+        Field(description='Approval rule IDs that auto-allowed matching calls.'),
+    ] = None
+
+
+class ProjectNotes(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    exists: bool
+    content: str
+    sizeBytes: Annotated[int, Field(ge=0)]
+    truncated: bool
+    preview: str
+
+
+class SaveProjectNotesRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    content: str
+
+
+class DraftProjectNotesResponse(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    content: str
+    cost: Annotated[float, Field(ge=0.0)]
+
+
+class ProjectMentionEntry(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    path: Annotated[str, Field(min_length=1)]
+    kind: Literal['file', 'folder']
+
+
+class ProjectMentionList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    entries: list[ProjectMentionEntry]
+    truncated: bool
+
+
+class TaskTemplate(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Annotated[str, Field(min_length=1)]
+    slash: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9-]{0,39}$')]
+    title: Annotated[str, Field(max_length=120, min_length=1)]
+    description: Annotated[str | None, Field(max_length=240)] = None
+    body: Annotated[str, Field(max_length=16384, min_length=1)]
+    placeholders: list[str]
+    builtIn: bool
+    hidden: bool
+
+
+class TaskTemplateList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    templates: list[TaskTemplate]
+
+
+class SaveTaskTemplateRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    slash: Annotated[str | None, Field(pattern='^[a-z0-9][a-z0-9-]{0,39}$')] = None
+    title: Annotated[str | None, Field(max_length=120, min_length=1)] = None
+    description: Annotated[str | None, Field(max_length=240)] = None
+    body: Annotated[str | None, Field(max_length=16384, min_length=1)] = None
+    hidden: bool | None = None
 
 
 class ProjectList(BaseModel):
@@ -232,6 +322,35 @@ class StartRunRequest(BaseModel):
             description='An evaluation run (docs/eval-plan.md). Accepted only when the API was started with KREVU_EVAL=1 and its data folder is under a folder named eval, and only for a project inside that data folder; otherwise 403. Absent or false: a normal run.'
         ),
     ] = None
+    mentions: Annotated[
+        list[Mention] | None,
+        Field(
+            description='Optional @-mentioned project file or folder paths; validated by PathGuard and stored as path + hash only.'
+        ),
+    ] = None
+    attachments: Annotated[
+        list[common_schema.Id] | None,
+        Field(
+            description='Optional staged attachment IDs uploaded via POST /api/attachments (at most 10 per prompt).',
+            max_length=10,
+        ),
+    ] = None
+    testFirst: Annotated[
+        bool | None,
+        Field(
+            description='Write failing tests first before implementation (Part E.2).'
+        ),
+    ] = None
+    secondOpinion: Annotated[
+        bool | None,
+        Field(description='Optional second-opinion review pass (Part E.7).'),
+    ] = None
+    generateDocs: Annotated[
+        bool | None,
+        Field(
+            description="Generate README/API notes as part of a successful run's commit (Part E.8)."
+        ),
+    ] = None
 
 
 class RunList(BaseModel):
@@ -251,6 +370,9 @@ class SettingsPatch(BaseModel):
     models: AgentModelsPatch | None = None
     approvals: settings_schema.Approvals | None = None
     gitAuthor: settings_schema.GitAuthor | None = None
+    ideCompletionEnabled: bool | None = None
+    learnFromApprovals: bool | None = None
+    retentionDays: Annotated[int | None, Field(ge=0)] = None
 
 
 class TraceSubagent(BaseModel):
@@ -334,6 +456,39 @@ class AuditEntry(BaseModel):
     error: Annotated[
         str | None, Field(description="The error's code, when it failed.")
     ] = None
+    ruleId: Annotated[
+        str | None,
+        Field(
+            description='Approval rule ID that allowed this call when it would otherwise need approval.'
+        ),
+    ] = None
+
+
+class ApprovalRule(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: Annotated[str, Field(min_length=1)]
+    projectId: common_schema.Id
+    tool: Annotated[str, Field(min_length=1)]
+    pattern: Annotated[str, Field(max_length=240, min_length=1)]
+    createdAt: common_schema.Timestamp
+
+
+class ApprovalRuleList(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    rules: list[ApprovalRule]
+
+
+class SaveApprovalRuleRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    projectId: common_schema.Id
+    tool: Annotated[str, Field(min_length=1)]
+    pattern: Annotated[str, Field(max_length=240, min_length=1)]
 
 
 class ChatList(BaseModel):
@@ -410,6 +565,13 @@ class ResolveGateRequest(BaseModel):
             description="At the review gate: who the commit is by, when Krevu's settings do not say yet. Saved in the settings."
         ),
     ] = None
+    lineComments: Annotated[
+        list[command_schema.DiffLineComment] | None,
+        Field(
+            description='Optional inline comments on diff lines at Gate 2; sent with edit as one change round.',
+            max_length=25,
+        ),
+    ] = None
 
 
 class RunTrace(BaseModel):
@@ -430,6 +592,10 @@ class RunTrace(BaseModel):
             description="One per graph step, in order: the latest attempt's times, with every attempt's calls and cost (money spent on an attempt that was cut short still counts)."
         ),
     ]
+    attachments: Annotated[
+        list[TraceAttachment] | None,
+        Field(description='Prompt attachments on this run: names and sizes only.'),
+    ] = None
 
 
 class SequencedEvent(BaseModel):

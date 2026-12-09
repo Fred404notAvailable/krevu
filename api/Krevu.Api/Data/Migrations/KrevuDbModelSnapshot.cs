@@ -213,6 +213,9 @@ namespace Krevu.Api.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("MentionsJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("INTEGER");
 
@@ -292,6 +295,9 @@ namespace Krevu.Api.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ResultSummary")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("RunId")

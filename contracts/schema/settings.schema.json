@@ -92,6 +92,15 @@
           "type": "string",
           "description": "Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored."
         },
+        "modelImages": {
+          "type": "boolean",
+          "description": "Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored."
+        },
+        "inrRate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored."
+        },
         "setupComplete": {
           "type": "boolean"
         },
@@ -121,6 +130,19 @@
         },
         "gitAuthor": {
           "$ref": "#/$defs/GitAuthor"
+        },
+        "ideCompletionEnabled": {
+          "type": "boolean",
+          "description": "Enable optional ghost-text inline completion in the embedded IDE (off by default)."
+        },
+        "learnFromApprovals": {
+          "type": "boolean",
+          "description": "Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection."
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever)."
         }
       }
     },

@@ -1,14 +1,19 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
-import { useSession, useSettings } from './api';
+import { useApi, useSession, useSettings } from './api';
+import { Button } from './components/Button';
 import { Login } from './pages/Login';
 import { AppShell } from './features/shell/AppShell';
 import { Loading } from './components/Loading';
-import { CrewsStub, NotFound, RunDetailStub, RunsStub, SandboxStub, VaultStub } from './features/stubs/StubPage';
+import { NotFound, RunDetailStub } from './features/stubs/StubPage';
 
 const SetupPage = lazy(() => import('./features/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const WorkspacePage = lazy(() => import('./features/workspace/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
 const IdePage = lazy(() => import('./features/ide/IdePage').then((m) => ({ default: m.IdePage })));
+const CostsPage = lazy(() => import('./features/costs/CostsPage').then((m) => ({ default: m.CostsPage })));
+const CrewsPage = lazy(() => import('./features/crews/CrewsPage').then((m) => ({ default: m.CrewsPage })));
+const VaultPage = lazy(() => import('./features/vault/VaultPage').then((m) => ({ default: m.VaultPage })));
+const SandboxPage = lazy(() => import('./features/sandbox/SandboxPage').then((m) => ({ default: m.SandboxPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 /** Not signed in → /login. Signed in but setup not finished → /setup. */
@@ -59,7 +64,58 @@ function WorkspaceRoute() {
   );
 }
 
+function PasscodeLockScreen() {
+  const { auth } = useApi();
+  const [pass, setPass] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-ink px-4">
+      <form
+        className="w-full max-w-sm rounded-[14px] border border-line bg-graphite p-6"
+        data-testid="passcode-lock-screen"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!auth.unlockPasscode || !pass) return;
+          setBusy(true);
+          const res = await auth.unlockPasscode(pass);
+          setBusy(false);
+          if (!res.ok) setErr(res.message ?? 'Incorrect passcode.');
+          else { setPass(''); setErr(null); }
+        }}
+      >
+        <h1 className="m-0 text-lg font-semibold text-bone">Unlock Krevu</h1>
+        <p className="m-0 mt-1 text-[13px] text-mute">Enter your local passcode to continue.</p>
+        <label htmlFor="unlock-passcode" className="sr-only">Local passcode</label>
+        <input
+          id="unlock-passcode"
+          type="password"
+          autoFocus
+          value={pass}
+          onChange={(e) => setPass(e.target.value)}
+          className="mt-4 h-10 w-full rounded-[8px] border border-line bg-ink px-3 text-sm text-bone"
+        />
+        {err && <p role="alert" className="m-0 mt-2 text-[12px] text-fail">{err}</p>}
+        <div className="mt-4 flex justify-end">
+          <Button type="submit" variant="primary" disabled={busy || !pass}>{busy ? 'Checking…' : 'Unlock'}</Button>
+        </div>
+      </form>
+    </main>
+  );
+}
+
 export function App() {
+  const { auth } = useApi();
+  const locked = useSyncExternalStore(
+    auth.subscribe,
+    () => {
+      const st = auth.passcodeStatus?.();
+      return !!st?.enabled && !st.authenticated;
+    },
+    () => false,
+  );
+  if (locked) return <PasscodeLockScreen />;
   return (
     <BrowserRouter>
       <Routes>
@@ -71,11 +127,12 @@ export function App() {
             <Route path="chats" element={null} />
           </Route>
           <Route path="ide" element={<Lazy label="Loading the IDE"><IdePage /></Lazy>} />
-          <Route path="runs" element={<RunsStub />} />
+          <Route path="runs" element={<Lazy label="Loading runs and costs"><CostsPage /></Lazy>} />
+          <Route path="costs" element={<Lazy label="Loading runs and costs"><CostsPage /></Lazy>} />
           <Route path="runs/:id" element={<RunDetailStub />} />
-          <Route path="crews" element={<CrewsStub />} />
-          <Route path="vault" element={<VaultStub />} />
-          <Route path="sandbox" element={<SandboxStub />} />
+          <Route path="crews" element={<Lazy label="Loading crew builder"><CrewsPage /></Lazy>} />
+          <Route path="vault" element={<Lazy label="Loading vault"><VaultPage /></Lazy>} />
+          <Route path="sandbox" element={<Lazy label="Loading sandbox"><SandboxPage /></Lazy>} />
           <Route path="settings" element={<Lazy label="Loading settings"><SettingsPage /></Lazy>} />
           <Route path="*" element={<NotFound />} />
         </Route>

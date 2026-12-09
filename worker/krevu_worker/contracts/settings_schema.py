@@ -64,6 +64,19 @@ class Settings(BaseModel):
             description="Read-only, set by the API: the gateway prompts pass through on their way to the real model (the active model config's gateway, e.g. AICredits). Absent for the provider's own API and for the scripted model. Never stored."
         ),
     ] = None
+    modelImages: Annotated[
+        bool | None,
+        Field(
+            description='Read-only, set by the API: whether the active model config accepts image parts (images: true). Never stored.'
+        ),
+    ] = None
+    inrRate: Annotated[
+        float | None,
+        Field(
+            description='Read-only, set by the API from config/model.json (prices.inrPerUsd or inrPerUsd) when present. Never stored.',
+            gt=0.0,
+        ),
+    ] = None
     setupComplete: bool
     projectId: Annotated[str | None, Field(description='The current project, or null.')]
     costCap: Annotated[
@@ -73,3 +86,22 @@ class Settings(BaseModel):
     approvals: Approvals
     modelKeys: list[ModelKeyInfo]
     gitAuthor: GitAuthor | None = None
+    ideCompletionEnabled: Annotated[
+        bool | None,
+        Field(
+            description='Enable optional ghost-text inline completion in the embedded IDE (off by default).'
+        ),
+    ] = None
+    learnFromApprovals: Annotated[
+        bool | None,
+        Field(
+            description='Store local approval/rejection outcomes (names/outcomes only, never file contents) to hint future skill selection.'
+        ),
+    ] = None
+    retentionDays: Annotated[
+        int | None,
+        Field(
+            description='Days to keep finished run artifacts, screenshots, and rewind snapshots on disk (0 = keep forever).',
+            ge=0,
+        ),
+    ] = None

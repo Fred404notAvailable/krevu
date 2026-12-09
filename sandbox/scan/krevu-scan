@@ -19,7 +19,53 @@ import tempfile
 ROOT = "/scan"
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 120
 LOCKFILES = ("package-lock.json", "requirements.txt", "packages.lock.json")
-out = {"semgrep": None, "gitleaks": None, "osv": None, "notRun": {}, "osvDbDate": None}
+out = {"semgrep": None, "gitleaks": None, "osv": None, "licences": [], "notRun": {}, "osvDbDate": None}
+
+
+def collect_licences(root):
+    items = []
+    seen = set()
+    for base, dirs, names in os.walk(root):
+        if "package.json" in names and "node_modules" in base:
+            p = os.path.join(base, "package.json")
+            try:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    pkg = json.load(f)
+                name = str(pkg.get("name") or os.path.basename(base))
+                ver = str(pkg.get("version") or "?")
+                lic = pkg.get("license")
+                if isinstance(lic, dict):
+                    lic = lic.get("type")
+                key = (name, ver)
+                if key not in seen:
+                    seen.add(key)
+                    items.append({"package": name, "version": ver, "license": str(lic) if lic else "UNKNOWN",
+                                  "file": os.path.relpath(p, root).replace("\\", "/")})
+            except (OSError, ValueError):
+                pass
+        for n in names:
+            if n == "METADATA" and base.endswith(".dist-info"):
+                p = os.path.join(base, n)
+                try:
+                    with open(p, encoding="utf-8", errors="replace") as f:
+                        meta = f.read()
+                    name = version = lic = None
+                    for line in meta.splitlines():
+                        if line.startswith("Name:") and name is None:
+                            name = line.split(":", 1)[1].strip()
+                        elif line.startswith("Version:") and version is None:
+                            version = line.split(":", 1)[1].strip()
+                        elif line.startswith("License:") and lic is None:
+                            lic = line.split(":", 1)[1].strip()
+                    if name:
+                        key = (name, version or "?")
+                        if key not in seen:
+                            seen.add(key)
+                            items.append({"package": name, "version": version or "?", "license": lic or "UNKNOWN",
+                                          "file": os.path.relpath(p, root).replace("\\", "/")})
+                except OSError:
+                    pass
+    return items[:200]
 
 
 def run(name, args):
@@ -84,4 +130,5 @@ if locks and "osv-scanner" not in out["notRun"]:
         except ValueError:
             out["notRun"]["osv-scanner"] = f"it gave no result (exit {r.returncode}): {r.stderr.strip()[:200]}"
 
+out["licences"] = collect_licences(ROOT)
 print(json.dumps(out))

@@ -96,12 +96,28 @@ export function TracePanel({ view }: { view: RunView | null }) {
               </span>
               <span className="font-mono text-mute">
                 {duration(s.durationMs)}{s.modelCalls ? ` · ${money(s.cost)}` : ''}{s.tools.length ? ` · ${s.tools.reduce((n, t) => n + t.count, 0)} tools` : ''}
+                {(() => {
+                  const rids = [...new Set(s.tools.flatMap((t) => t.ruleIds ?? []))];
+                  return rids.length > 0 ? <span data-testid="trace-rule-ids"> · rules: {rids.join(', ')}</span> : null;
+                })()}
               </span>
             </li>
           ))}
         </ol>
       </section>
 
+      {trace.attachments && trace.attachments.length > 0 && (
+        <div className="mt-4" data-testid="trace-attachments">
+          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-mute mb-1.5">Attachments</div>
+          <ul className="m-0 pl-4 text-[12px] text-ink space-y-0.5">
+            {trace.attachments.map((a, i) => (
+              <li key={`${a.name}-${i}`} className="tabular-nums">
+                <span className="font-mono">{a.name}</span> ({a.sizeBytes} B)
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {trace.counters && (
         <p className="m-0 mt-4 text-[12px] text-mute">
           Heal {trace.counters.heal} · security {trace.counters.security} · review {trace.counters.review} · changes {trace.counters.changes} · Developer rounds {trace.counters.developer} of {trace.counters.developerCap}

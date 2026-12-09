@@ -11,7 +11,7 @@ namespace Krevu.Api.Mcp;
 public sealed partial class RunFiles(KrevuOptions options)
 {
     /// <summary>A file ID: "f_" and 20 hex characters, then the extension.</summary>
-    [GeneratedRegex(@"^f_[0-9a-f]{20}\.(png|jpg|txt)$")]
+    [GeneratedRegex(@"^f_[0-9a-f]{20}\.(png|jpg|webp|gif|txt)$")]
     private static partial Regex IdShape();
 
     /// <summary>A run ID as the API makes them.</summary>
@@ -25,12 +25,12 @@ public sealed partial class RunFiles(KrevuOptions options)
 
     public static string Extension(string mimeType) => mimeType switch
     {
-        "image/png" => "png", "image/jpeg" => "jpg", _ => "txt",
+        "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "txt",
     };
 
     public static string MimeOf(string id) => Path.GetExtension(id) switch
     {
-        ".png" => "image/png", ".jpg" => "image/jpeg", _ => "text/plain; charset=utf-8",
+        ".png" => "image/png", ".jpg" => "image/jpeg", ".webp" => "image/webp", ".gif" => "image/gif", _ => "text/plain; charset=utf-8",
     };
 
     /// <summary>Stores bytes for a run and returns their ID.</summary>

@@ -1,15 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches } from '../../api';
+import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches, type HookSpec } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { Loading } from '../../components/Loading';
 import { PasswordField } from '../../components/auth/Field';
 import { toast } from '../../components/toast';
 import { ParticleRim } from '../../particles/ParticleSurface';
 import { mask, money } from '../../lib/format';
 import { TopBarContent } from '../shell/TopBar';
 import { ProviderNote } from './ProviderNote';
+import { TemplatesSection } from './TemplatesSection';
+import { ApprovalRulesSection } from './ApprovalRulesSection';
 import { useWorkspace } from '../workspace/store';
+
+const CodeEditor = lazy(() => import('../editor/CodeEditor').then((m) => ({ default: m.CodeEditor })));
 
 function Section({ id, title, intro, children }: { id: string; title: string; intro: string; children: ReactNode }) {
   return (
@@ -65,11 +70,36 @@ export function SettingsPage() {
   const [cap, setCap] = useState(String(s.costCap));
   const [capErr, setCapErr] = useState<string | undefined>();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [notesSaved, setNotesSaved] = useState('');
+  const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
+  const [notesBusy, setNotesBusy] = useState(false);
+  const notesLoaded = loadedFor === (s.projectId ?? null);
 
   useEffect(() => { document.title = 'Settings – Krevu'; }, []);
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [hash]);
+  useEffect(() => {
+    let alive = true;
+    const pid = s.projectId ?? null;
+    if (!pid) {
+      Promise.resolve().then(() => {
+        if (!alive) return;
+        setNotesDraft('');
+        setNotesSaved('');
+        setLoadedFor(null);
+      });
+      return () => { alive = false; };
+    }
+    api.projects.notes(pid).then((n) => {
+      if (!alive) return;
+      setNotesDraft(n.content);
+      setNotesSaved(n.content);
+      setLoadedFor(pid);
+    }).catch(() => { if (alive) setLoadedFor(pid); });
+    return () => { alive = false; };
+  }, [api, s.projectId]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -121,10 +151,109 @@ export function SettingsPage() {
           </form>
         </Section>
 
+        <Section id="project-notes" title="Project notes (KREVU.md)" intro="Plain Markdown guidance read by the Prompt Optimizer, Architect, and Developer. Never overrides tool rules, gates, or caps.">
+          {!s.projectId ? (
+            <p className="m-0 text-sm text-mute">Open a project first to view or edit its KREVU.md.</p>
+          ) : (
+            <div className="flex flex-col gap-3" data-testid="project-notes-editor">
+              <div className="h-64 overflow-hidden rounded-[10px] border border-line bg-ink">
+                {notesLoaded ? (
+                  <Suspense fallback={<Loading label="Loading notes editor" />}>
+                    <CodeEditor path="KREVU.md" value={notesDraft} onChange={setNotesDraft} />
+                  </Suspense>
+                ) : (
+                  <Loading label="Loading KREVU.md" />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={notesBusy || !notesLoaded}
+                  onClick={async () => {
+                    if (!s.projectId) return;
+                    setNotesBusy(true);
+                    try {
+                      const saved = await api.projects.saveNotes(s.projectId, notesDraft);
+                      setNotesSaved(saved.content);
+                      setNotesDraft(saved.content);
+                      toast({ tone: 'pass', text: 'Project notes saved.', detail: `${saved.sizeBytes} B written to KREVU.md.` });
+                    } catch (e) {
+                      toast({ tone: 'fail', text: 'Could not save KREVU.md.', detail: e instanceof Error ? e.message : String(e) });
+                    } finally {
+                      setNotesBusy(false);
+                    }
+                  }}
+                >
+                  Save KREVU.md
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={notesBusy || !notesLoaded}
+                  onClick={async () => {
+                    if (!s.projectId) return;
+                    setNotesBusy(true);
+                    try {
+                      const draft = await api.projects.draftNotes(s.projectId);
+                      setNotesDraft(draft.content);
+                      toast({ tone: 'pass', text: 'Draft ready in the editor.', detail: 'Review it and click Save KREVU.md to write it.' });
+                    } catch (e) {
+                      toast({ tone: 'fail', text: 'Could not generate draft.', detail: e instanceof Error ? e.message : String(e) });
+                    } finally {
+                      setNotesBusy(false);
+                    }
+                  }}
+                >
+                  Generate from this project
+                </Button>
+                {notesDraft !== notesSaved && (
+                  <span className="text-[12px] text-mute" data-testid="notes-unsaved">Unsaved draft — nothing is saved until you click Save.</span>
+                )}
+              </div>
+            </div>
+          )}
+        </Section>
+
+        <Section id="templates" title="Task templates" intro="Plain-text prompts listed when you type / in the prompt box. Templates fill the box for you to edit; they never run on their own.">
+          <TemplatesSection />
+        </Section>
+
         <Section id="approvals" title="Approvals" intro="Where the crew stops and waits for you.">
           <Toggle id="appr-plan" label="Approve every plan" detail="Always on. The crew writes no code until you approve the plan." checked disabled onChange={() => {}} />
           <Toggle id="appr-write" label="Approve each file write" detail="The crew asks before it creates or changes each file. Switch off once you trust it." checked={s.approvals.gateBeforeWrite} onChange={(v) => api.settings.update({ approvals: { gateBeforeWrite: v } })} />
+          <Toggle
+            id="learn-approvals"
+            label="Learn from my approvals"
+            detail="Optional local hints from your past plan and diff decisions (skill names and counts only, never prompts or file contents). Clearable anytime."
+            checked={!!s.learnFromApprovals}
+            onChange={(v) => api.settings.update({ learnFromApprovals: v })}
+          />
+          {api.settings.clearLearning && (
+            <div className="mb-3">
+              <Button size="sm" onClick={async () => {
+                await api.settings.clearLearning?.();
+                toast({ tone: 'pass', text: 'Cleared learned approval history.' });
+              }}>Clear learned hints</Button>
+            </div>
+          )}
+          <ApprovalRulesSection />
         </Section>
+
+        <Section id="ide" title="Embedded IDE" intro="Sandboxed VS Code for the current run's working copy.">
+          <Toggle
+            id="ide-completion"
+            label="IDE ghost-text completion"
+            detail="Optional inline suggestions in the IDE tab. Off by default; each suggestion makes one cost-checked model call under the run's cap."
+            checked={!!s.ideCompletionEnabled}
+            onChange={(v) => api.settings.update({ ideCompletionEnabled: v })}
+          />
+        </Section>
+
+        {api.settings.hooks && (
+          <Section id="hooks" title="Sandbox hooks" intro="Commands you choose here to run before or after matching tools inside the offline container. Hooks can never alter tool decisions or bypass gates.">
+            <HooksSection />
+          </Section>
+        )}
 
         <Section id="cost" title="Cost cap" intro="A run pauses when it reaches this cost, so you can raise the cap or stop.">
           <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
@@ -160,6 +289,26 @@ export function SettingsPage() {
 
         <Section id="account" title="Account" intro="You are signed in on this machine.">
           <Button onClick={() => { api.auth.signOut(); navigate('/login'); }}>Sign out</Button>
+          {api.auth.passcodeStatus && <PasscodeControl />}
+          <div className="mt-5 border-t border-line pt-4" data-testid="retention-settings">
+            <label htmlFor="retention-days" className="block font-mono text-[11px] uppercase text-mute">
+              Data retention (days · 0 keeps forever)
+            </label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                id="retention-days"
+                type="number"
+                min={0}
+                value={s.retentionDays ?? 30}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 0) api.settings.update({ retentionDays: n });
+                }}
+                className="h-9 w-28 rounded-[8px] bg-graphite px-3 font-mono text-sm text-bone"
+              />
+              <span className="text-xs text-mute">Controls pruning of old run screenshots and rewind snapshots.</span>
+            </div>
+          </div>
         </Section>
       </div>
 
@@ -177,6 +326,115 @@ export function SettingsPage() {
           }}>Reset</Button>
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+function PasscodeControl() {
+  const { auth } = useApi();
+  const [status, setStatus] = useState(() => auth.passcodeStatus?.() ?? { enabled: false, authenticated: true });
+  const [current, setCurrent] = useState('');
+  const [nextPass, setNextPass] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => auth.subscribe(() => setStatus(auth.passcodeStatus?.() ?? { enabled: false, authenticated: true })), [auth]);
+
+  return (
+    <div className="mt-5 border-t border-line pt-4" data-testid="passcode-settings">
+      <p className="m-0 text-sm font-medium text-bone">Local passcode · <span className="text-mute">{status.enabled ? 'On' : 'Off'}</span></p>
+      <p className="m-0 mt-1 text-[13px] text-mute">
+        Optional single-user lock (PBKDF2 hash on disk). The API still listens on 127.0.0.1 only. Reset on this machine with <code className="font-mono text-bone">dotnet run --project api/Krevu.Api -- --reset-passcode</code>.
+      </p>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!auth.setPasscode) return;
+        const r = await auth.setPasscode(status.enabled ? current : undefined, nextPass);
+        setMsg(r.message ?? (r.ok ? 'Saved.' : 'Failed.'));
+        if (r.ok) { setCurrent(''); setNextPass(''); }
+      }}>
+        {status.enabled && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="pass-current" className="font-mono text-[11px] uppercase text-mute">Current</label>
+            <input id="pass-current" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className="h-9 w-40 rounded-[8px] bg-graphite px-2.5 text-sm text-bone" />
+          </div>
+        )}
+        <div className="flex flex-col gap-1">
+          <label htmlFor="pass-new" className="font-mono text-[11px] uppercase text-mute">{status.enabled ? 'New passcode' : 'Set passcode'}</label>
+          <input id="pass-new" type="password" value={nextPass} onChange={(e) => setNextPass(e.target.value)} placeholder="4+ characters" className="h-9 w-44 rounded-[8px] bg-graphite px-2.5 text-sm text-bone" />
+        </div>
+        <Button type="submit" disabled={nextPass.length < 4 || (status.enabled && !current)}>{status.enabled ? 'Change' : 'Enable passcode'}</Button>
+        {status.enabled && auth.disablePasscode && (
+          <Button type="button" disabled={!current} onClick={async () => {
+            const r = await auth.disablePasscode!(current);
+            setMsg(r.message ?? (r.ok ? 'Passcode turned off.' : 'Failed.'));
+            if (r.ok) { setCurrent(''); setNextPass(''); }
+          }}>Turn off</Button>
+        )}
+      </form>
+      {msg && <p role="status" className="m-0 mt-2 text-[12px] text-mute">{msg}</p>}
+    </div>
+  );
+}
+
+function HooksSection() {
+  const { settings } = useApi();
+  const [hooks, setHooks] = useState<HookSpec[]>([]);
+  const [phase, setPhase] = useState<'pre' | 'post'>('post');
+  const [toolPattern, setToolPattern] = useState('fs.write');
+  const [command, setCommand] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    void settings.hooks?.().then(setHooks).catch(() => {});
+  }, [settings]);
+
+  return (
+    <div data-testid="hooks-settings">
+      {hooks.length > 0 && (
+        <ul className="mb-3 space-y-2 p-0 list-none">
+          {hooks.map((h) => (
+            <li key={h.id} className="flex items-center justify-between gap-2 rounded-[8px] bg-graphite px-3 py-2 text-xs">
+              <div className="min-w-0 flex-1 font-mono text-bone truncate">
+                <span className="uppercase text-mute">{h.phase}</span> {h.toolPattern} → {h.command}
+              </div>
+              <Button size="sm" onClick={async () => {
+                await settings.removeHook?.(h.id);
+                setHooks((prev) => prev.filter((x) => x.id !== h.id));
+              }}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!settings.addHook) return;
+        setErr(null);
+        try {
+          const created = await settings.addHook({ phase, toolPattern, command });
+          setHooks((prev) => [...prev, created]);
+          setCommand('');
+        } catch (ex) {
+          setErr(ex instanceof Error ? ex.message : String(ex));
+        }
+      }}>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="hook-phase" className="font-mono text-[11px] uppercase text-mute">Phase</label>
+          <select id="hook-phase" value={phase} onChange={(e) => setPhase(e.target.value as 'pre' | 'post')} className="h-9 rounded-[8px] bg-graphite px-2.5 text-sm text-bone">
+            <option value="pre">pre</option>
+            <option value="post">post</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="hook-pattern" className="font-mono text-[11px] uppercase text-mute">Tool</label>
+          <input id="hook-pattern" value={toolPattern} onChange={(e) => setToolPattern(e.target.value)} className="h-9 w-36 rounded-[8px] bg-graphite px-2.5 font-mono text-sm text-bone" />
+        </div>
+        <div className="flex flex-col gap-1 flex-1 min-w-48">
+          <label htmlFor="hook-command" className="font-mono text-[11px] uppercase text-mute">Command</label>
+          <input id="hook-command" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="e.g. pytest -q" className="h-9 rounded-[8px] bg-graphite px-2.5 font-mono text-sm text-bone" />
+        </div>
+        <Button type="submit" disabled={!toolPattern.trim() || !command.trim()}>Add hook</Button>
+      </form>
+      {err && <p role="alert" className="m-0 mt-2 text-[12px] text-fail">{err}</p>}
     </div>
   );
 }

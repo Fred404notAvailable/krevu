@@ -88,6 +88,35 @@ public sealed class WorkerClient(WorkerLink link, IHttpClientFactory http, ILogg
         }
         return false;
     }
+
+    public async Task<(DraftProjectNotesResponse? Draft, string? Problem)> DraftNotesAsync(string projectId, double costCap, CancellationToken ct = default)
+    {
+        if (link.State != WorkerState.Running || link.Token is not { } token)
+            return (null, "The worker is not running.");
+        var payload = new System.Text.Json.Nodes.JsonObject { ["projectId"] = projectId, ["costCap"] = costCap }.ToJsonString();
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{link.Port}/notes/draft")
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(60));
+            using var res = await http.CreateClient("worker").SendAsync(req, cts.Token);
+            var text = await res.Content.ReadAsStringAsync(cts.Token);
+            if (!res.IsSuccessStatusCode)
+            {
+                var err = System.Text.Json.Nodes.JsonNode.Parse(text)?["message"]?.GetValue<string>();
+                return (null, err ?? $"Draft failed (HTTP {(int)res.StatusCode}).");
+            }
+            return (KrevuJson.Read<DraftProjectNotesResponse>(text), null);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return (null, "Could not reach the worker while drafting project notes.");
+        }
+    }
 }
 
 /// <summary>

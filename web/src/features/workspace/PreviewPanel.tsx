@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api';
 import type { PreviewSessionInfo } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Loading } from '../../components/Loading';
+import { OutputPanel } from './OutputPanel';
+import { buildShowcaseHtml } from './showcase';
+import { useWorkspace } from './store';
 import type { Current } from './useCurrent';
+import { VisualCheck } from './VisualCheck';
 
 const PREVIEW_WIDTHS: ReadonlyArray<{ id: 'desktop' | 'tablet' | 'mobile'; label: string; px: number }> = [
   { id: 'desktop', label: 'Desktop (1280)', px: 1280 },
@@ -12,10 +16,12 @@ const PREVIEW_WIDTHS: ReadonlyArray<{ id: 'desktop' | 'tablet' | 'mobile'; label
 ];
 
 /**
- * Authenticated same-origin preview of the app running inside the run's sandbox at three widths.
+ * Authenticated same-origin preview of the app running inside the run's sandbox at three widths,
+ * with automatic fallback to the static HTML showcase, Visual Check screenshots, or Console/Output runner.
  */
 export function PreviewPanel({ cur }: { cur: Current }) {
   const api = useApi();
+  const ws = useWorkspace();
   const runId = cur.runId ?? undefined;
   const finished = cur.view?.status === 'done' || cur.view?.status === 'failed';
   const [widthId, setWidthId] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
@@ -27,6 +33,10 @@ export function PreviewPanel({ cur }: { cur: Current }) {
   const activeSession = session && session.runId === runId ? session.info : null;
   const activeErr = err && err.runId === runId ? err.msg : null;
   const widthPx = PREVIEW_WIDTHS.find((w) => w.id === widthId)?.px ?? 1280;
+
+  const showcase = useMemo(() => buildShowcaseHtml(cur.files), [cur.files]);
+  const shots = cur.view?.visual?.shots ?? [];
+  const showFallback = !!runId && (!canLaunch || !!activeErr);
 
   useEffect(() => {
     if (!canLaunch || !runId || !api.runs.startPreviewSession) return;
@@ -44,10 +54,23 @@ export function PreviewPanel({ cur }: { cur: Current }) {
     return () => { alive = false; };
   }, [api, canLaunch, runId, attempt]);
 
+  const modeBadge = canLaunch && !activeErr
+    ? null
+    : showcase.html
+      ? `Static showcase (${showcase.entry}) · ${finished ? 'sandbox closed' : 'local preview'}`
+      : shots.length > 0
+        ? `Visual check (${shots.length} viewports) · ${finished ? 'sandbox closed' : 'local preview'}`
+        : `Output runner · ${finished ? 'sandbox closed' : 'local preview'}`;
+
   return (
     <div role="tabpanel" aria-labelledby="tab-preview" className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[12px] text-mute">
         <span>Sandbox preview (authenticated proxy, no host port).</span>
+        {modeBadge && (
+          <span className="rounded-[6px] border border-line bg-graphite px-2 py-0.5 text-[11px] text-bone">
+            {modeBadge}
+          </span>
+        )}
         <div role="group" aria-label="Preview width" className="ml-auto flex items-center gap-1">
           {PREVIEW_WIDTHS.map((w) => (
             <button
@@ -61,6 +84,15 @@ export function PreviewPanel({ cur }: { cur: Current }) {
             </button>
           ))}
         </div>
+        {runId && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => { ws.setTermTab('output'); ws.setTerminal('open'); }}
+          >
+            Output console
+          </Button>
+        )}
         {activeErr && canLaunch && (
           <Button size="sm" onClick={() => { setErr(null); setAttempt((n) => n + 1); }}>Retry</Button>
         )}
@@ -70,14 +102,6 @@ export function PreviewPanel({ cur }: { cur: Current }) {
         <p className="m-auto p-6 text-center text-sm text-mute">Start a run to preview its sandbox web server.</p>
       )}
 
-      {runId && finished && (
-        <p className="m-auto p-6 text-center text-sm text-mute">This run has ended and its sandbox preview is closed.</p>
-      )}
-
-      {runId && !finished && !api.runs.startPreviewSession && (
-        <p className="m-auto p-6 text-center text-sm text-mute">The live sandbox preview serves the running web app with the real API and Docker.</p>
-      )}
-
       {canLaunch && !activeSession && !activeErr && (
         <div className="m-auto p-6">
           <Loading label="Starting sandbox preview" />
@@ -85,7 +109,7 @@ export function PreviewPanel({ cur }: { cur: Current }) {
       )}
 
       {canLaunch && activeErr && (
-        <p role="alert" className="m-auto max-w-md p-6 text-center text-sm text-bone">{activeErr}</p>
+        <p role="alert" className="shrink-0 border-b border-line bg-graphite/60 px-3 py-2 text-center text-xs text-bone">{activeErr}</p>
       )}
 
       {canLaunch && activeSession && (
@@ -98,6 +122,35 @@ export function PreviewPanel({ cur }: { cur: Current }) {
             style={{ width: `${widthPx}px`, maxWidth: '100%' }}
             className="h-full shrink-0 rounded-[8px] border border-line bg-ink"
           />
+        </div>
+      )}
+
+      {showFallback && showcase.html && (
+        <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-graphite/40 p-3">
+          <iframe
+            key={`${runId ?? 'none'}:${showcase.entry}`}
+            data-testid="site-showcase-frame"
+            title="Static showcase preview"
+            sandbox="allow-scripts"
+            srcDoc={showcase.html}
+            style={{ width: `${widthPx}px`, maxWidth: '100%' }}
+            className="h-full min-h-[260px] shrink-0 rounded-[8px] border border-line bg-ink"
+          />
+        </div>
+      )}
+
+      {showFallback && !showcase.html && shots.length > 0 && cur.view && (
+        <div className="min-h-0 flex-1 overflow-auto p-3" data-testid="site-visual-fallback">
+          <p className="m-0 mb-2 text-[12px] text-mute">
+            No static <code className="font-mono text-bone">index.html</code> entrypoint found in this run. Showing Visual Check screenshots; click <strong className="text-bone">Output console</strong> above to run commands.
+          </p>
+          <VisualCheck view={cur.view} />
+        </div>
+      )}
+
+      {showFallback && !showcase.html && shots.length === 0 && (
+        <div className="flex min-h-0 flex-1 flex-col" data-testid="site-output-fallback">
+          <OutputPanel view={cur.view} files={cur.files} />
         </div>
       )}
     </div>

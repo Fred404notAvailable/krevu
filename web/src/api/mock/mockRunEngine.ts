@@ -24,6 +24,7 @@ import {
 } from './script.ts';
 import { toProjectNotes } from './mockProjects.ts';
 import { Emitter, uid, type KeyValueStore } from './storage.ts';
+import { buildMockWebFiles } from './webShowcase.ts';
 
 /** Epoch milliseconds as the contract's ISO 8601 time. */
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -101,8 +102,8 @@ interface Step {
   run: () => void;
 }
 
-/** A prompt about a web page: the mock's run then has a front end for the visual check to look at. */
-const WEB_PROMPT = /\b(web ?page|website|landing page|front ?end|frontend|home ?page)\b/i;
+/** A prompt about a web page: the mock's run builds front-end files for the showcase and visual check. */
+const WEB_PROMPT = /\b(web ?page|website|landing page|front ?end|frontend|home ?page|web ?app|portfolio|html)\b/i;
 
 const ACTIVE: RunPhase[] = ['planning', 'building', 'testing', 'healing'];
 
@@ -451,6 +452,26 @@ export class MockRunEngine {
           st(1200, write('server')),
           st(800, () => devDone('db', 'Schema and queries written.')),
           st(1200, () => { prog('developer', 'Set tokens to expire after 15 minutes', undefined, 'api_backend'); log('auth: signToken expiresIn=15m', 'developer', 'stdout', 'api_backend'); this.cost(s, 0.02, 2200); }),
+          ...(WEB_PROMPT.test(s.prompt) ? [
+            st(900, () => {
+              dev('frontend', 'Writing index.html, styles.css and interactive script');
+              for (const f of buildMockWebFiles(s.prompt)) {
+                if (s.skippedWrites.includes(f.path)) continue;
+                if (s.editedPaths.includes(f.path)) {
+                  prog('developer', `Kept your version of ${f.path}.`, undefined, 'frontend');
+                  continue;
+                }
+                const requestId = uid('req');
+                this.emit(s, 'tool.requested', { requestId, agent: 'developer', subagent: 'frontend', tool: 'write_file', arguments: { path: f.path } });
+                this.emit(s, 'tool.decided', { requestId, decision: 'allowed', reason: 'The plan lets this task write this file.' });
+                this.writeFile(s, 'developer', f.path, f.content, 'frontend');
+                this.emit(s, 'tool.result', { requestId, ok: true, summary: `Created ${f.path}` });
+                prog('developer', `Created ${f.path}`, `write_file ${f.path}`, 'frontend');
+              }
+              devDone('frontend', 'HTML, CSS and interactive script written.');
+              this.cost(s, 0.03, 3500);
+            }),
+          ] : []),
           st(900, () => {
             devDone('api_backend', 'Auth and routes written and wired in.');
             this.go(s, 'testing', -1);

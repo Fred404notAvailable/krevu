@@ -1,224 +1,138 @@
-# Architecture (Phase 2)
+# System Architecture
 
-Three processes on one machine. The browser shows the app; the C# API owns
-the data and every decision about tools; the Python worker runs the crew.
+Krevu separates presentation, security/state control, autonomous agent orchestration, and code execution into four strict layers so untrusted model outputs and generated code never gain direct control of the host system.
 
+```mermaid
+flowchart LR
+    subgraph Client["1. Presentation Layer"]
+        UI["React 19 Web UI\nWorkspace · Templates · Output/Site\nIDE · Costs · Settings"]
+    end
+
+    subgraph Control["2. Control Plane (Krevu.Api · .NET 10)"]
+        Proxy["Nginx / Vite Proxy"]
+        Auth["Guards & UserAuthService\nPBKDF2 · SQLite Sessions · RBAC\nRate Limiter · Origin/Host Check"]
+        Gate["Tool Gate & PathGuard\nBUILTIN_AGENT_TOOLS · SecretMask"]
+        Sched["RunQueueService & Reaper\nMaxConcurrentRuns · Stack Auto-Detect"]
+        SQLite[("krevu.db\nEF Core SQLite")]
+    end
+
+    subgraph Runtime["3. Worker Runtime (Python LangGraph)"]
+        Sup["WorkerSupervisor\nPer-Launch Random Port + Bearer Token"]
+        LG["LangGraph State Machine\ncheckpoints.db (SQLite)"]
+        Dev["Developer Coordinator\nSingle-Agent Stack Specialists\nPython · Java · React · Web · .NET · Node"]
+    end
+
+    subgraph Exec["4. Isolated Sandboxes & Monitoring"]
+        Cont["Docker Sandboxes (--network none)\nbuild · test · scan · browser preview"]
+        Obs["Prometheus :9090 -> Grafana :3000\nGET /metrics"]
+    end
+
+    UI --> Proxy --> Auth
+    Auth --> Gate
+    Auth <--> SQLite
+    Gate --> Sched
+    Sup --> LG --> Dev
+    Sched <-->|"HTTP /commands\n/internal/events · /internal/tool"| LG
+    Gate --> Cont
+    Obs -->|"scrapes /metrics"| Auth
 ```
- browser (web app)                C# API (Krevu.Api)                 Python worker
- ─────────────────                ──────────────────                 ─────────────
-  REST  /api/...      ───────▶    127.0.0.1:5317       ── commands ──▶  127.0.0.1:<random>
-  WS    /api/runs/{id}/stream ◀── SQLite, secrets      ◀── events ───   POST /internal/events
-                                  tool policy, audit   ◀── tools ────   POST /internal/tool
+
+---
+
+## 1. Processes, Bindings & Deployment Topologies
+
+- **Local Development (`scripts\dev.ps1`):**
+  - `Krevu.Api` binds `127.0.0.1:5317` (`KREVU_API_HOST`, `KREVU_API_PORT`), starts the Python worker as a child process inside a Windows Job Object on a random `127.0.0.1` port with a per-launch 32-byte `KREVU_TOKEN`, and serves the local machine.
+  - `web` runs on Vite (`127.0.0.1:5173`) with `VITE_API=real` and proxies `/api` (HTTP + WebSocket) and `/health` to `Krevu.Api`. Without `VITE_API=real`, the frontend can run standalone against its in-browser mock engine.
+- **Containerized / AWS EC2 (`docker-compose.yml`):**
+  - `krevu-web` serves the built React app via Nginx on port `80` (`KREVU_WEB_PORT`) and reverse-proxies `/api/*`, `/health`, and WebSocket upgrades to `krevu-api:5317`.
+  - `krevu-api` binds `0.0.0.0:5317`, mounts `/var/run/docker.sock` to spawn sibling sandbox containers, and persists SQLite data in volume `krevu_data` (`/data`).
+  - `prometheus` (`:9090`) scrapes `krevu-api:5317/metrics` every `15s` and evaluates `deploy/monitoring/prometheus/alerts.yml`.
+  - `grafana` (`:3000`) renders pre-provisioned datasources and Krevu dashboards.
+- **Kubernetes (`deploy/k8s/`):** Kustomize definitions deploy `krevu-api`, `krevu-web`, PVCs, Ingress, and an optional `ServiceMonitor` for `kube-prometheus-stack`.
+
+---
+
+## 2. Authentication, Sessions & RBAC (`Krevu.Api`)
+
+Authentication and authorization are handled cleanly by `UserAuthService` (`api/Krevu.Api/Services/UserAuthService.cs`), `PasscodeService`, and `Guards` (`api/Krevu.Api/Http/Guards.cs`):
+
+- **User Accounts & Persistent Sessions:**
+  - `Users` and `UserSessions` tables in `krevu.db` (migration `20261209053506_UserAccountsAuth`).
+  - Passwords hashed with PBKDF2-SHA256 (`210,000` iterations via `PasscodeService.HashPasscode`).
+  - Per-email failed-login lockout after `5` consecutive failures (`LockoutThreshold = 5`, backoff up to `15m`).
+  - Sessions issue both a Bearer token and an `HttpOnly` `krevu_session` cookie (`ShortSession = 12h`, `LongSession = 7d`), surviving API restarts via SQLite.
+- **Startup Modes:**
+  - **Open local dev:** When `KREVU_REQUIRE_AUTH` is false, local passcode is unset, and `Users` is empty, localhost usage works seamlessly without login friction.
+  - **Enforced auth:** As soon as any user registers (or `KREVU_REQUIRE_AUTH=1` / legacy passcode is enabled), every non-exempt `/api/*` route requires a valid session (`401 Unauthorized` otherwise).
+  - **Admin Bootstrap:** The first registered user automatically receives role `admin`, or an admin can be pre-seeded at startup via `KREVU_ADMIN_EMAIL` and `KREVU_ADMIN_PASSWORD`. Subsequent signups default to `developer`.
+- **Role-Based Access Control (`admin`, `developer`, `viewer`):**
+  - `admin`: Full access, including `/api/users*`, `/api/secrets/*`, `/api/data/*`, `/api/sandbox/prune`, `/api/auth/passcode*`, and mutating `/api/settings*`, `/api/crew*`, `/api/hooks*`, `/api/approval-rules*`. Cannot demote or disable the last active admin (`409 Conflict`). Role/status updates invalidate existing sessions for the target user.
+  - `developer`: Full workspace/run execution access (`/api/projects*`, `/api/chats*`, `/api/runs*`, `/exec`, `/api/templates*`, `/api/ide/*`), read-only access to `/api/sandbox/status`; receives `403 Forbidden` on admin routes.
+  - `viewer`: Strictly read-only (`GET` / `HEAD`); mutating API calls return `403 Forbidden`.
+
+---
+
+## 3. Agent Orchestration & Token Optimization (`worker/`)
+
+When `KREVU_WORKER_ENGINE=graph` (default), runs execute as a stateful LangGraph pipeline (`worker/krevu_worker/graph/runner.py`) checkpointed per run ID in `<dataDir>/worker/checkpoints.db`:
+
+```text
+prompt_optimizer -> architect -> open_gate1 -> gate1 --(approve/edit)--> develop (waves) -> qa -> security -> review -> open_review -> review_gate -> export -> commit
+                         ^------- reject (max 3) --+                         ^-------------- heal / secfix / revfix / changes (bounded) --------------+
 ```
 
-The web app keeps its mock backend and uses it by default. `VITE_API=real`
-selects the HTTP + WebSocket client instead (Step 6).
+- **Human Interrupts:** `gate1` (plan approval/editing), `review_gate` (diff approval / request changes), and `handback` suspend execution cleanly as LangGraph interrupts and persist state to SQLite.
+- **Developer Wave Coordinator & Single-Agent Stack Specialization (`worker/krevu_worker/agents/developer.py`):**
+  - Tasks in a wave never share overlapping `filesAllowed`.
+  - When `KREVU_SINGLE_AGENT=1` (default in Docker Compose and auto-enabled when running on Groq), only one specialized sub-agent executes at a time (`STACK_SPECIALISTS`: `python`, `java`, `react`, `web`, `dotnet`, `node`) matched from target file extensions, runs quick `check.run` validation (up to `2` internal retries), emits compacted summaries between sequential handoffs, and terminates before the next specialist starts—drastically lowering peak prompt tokens and `429` rate-limit errors.
+- **Retry & Cost Controls:** Built-in exponential retry/backoff for transient provider throttling (`worker/krevu_worker/model/retry.py`), per-call cost checks against the run budget (`costCapUsd` with `raise_cap` recovery), and configurable turn budgets (`MAX_TURNS = 10`, `FIX_MAX_TURNS = 16`).
 
-## Decided
+---
 
-These were decided before Phase 2 and are recorded here as given.
+## 4. Concurrency Queue, Stack Auto-Detection & Sandboxes (`Krevu.Api`)
 
-| Topic | Decision |
-|---|---|
-| Browser to API | REST plus a WebSocket event stream. The client sends `afterSeq`; the API replays the stored events after it, then goes live. |
-| API to worker | The worker is a child process of the API. Both sides speak HTTP on 127.0.0.1, each on a random port, with a per-launch token passed in environment variables. The API sends commands; the worker sends events and tool requests. A tool request is a blocking call. |
-| Binding | The API listens on 127.0.0.1 only. `/internal/...` needs the token. WebSocket and CORS check `Origin`. |
-| Order | The API gives every event a per-run, strictly increasing `seq`. |
-| Restart | When the API starts, runs that were in progress are marked `interrupted` and keep their events. |
+- **Bounded Run Queue (`RunQueueService`):** Enforces `KREVU_MAX_CONCURRENT_RUNS` (default `2` in `docker-compose.yml`, `0` = unlimited). Excess runs stay valid in `planning` state FIFO and dispatch automatically whenever an active run completes, stops, fails, or is recovered.
+- **Sandbox Reaper (`SandboxReaperService`):** Background hosted service that periodically reaps idle/expired sandbox containers to prevent disk and memory exhaustion on single-node VM deployments (like EC2).
+- **Stack Auto-Detection (`SandboxSpec.Detect`):** Inspects `.krevu/sandbox.json` if present, or automatically selects the `node`, `dotnet`, or `python` toolchain, check command, test command, and static/dev server preview configuration.
+- **Network Isolation:** Coding, build, check, test, database migration, security scan (`deps`, Semgrep/OSV/Trivy), and headless browser verification containers execute with `--network none`; controlled network access is granted solely during Gate-1-approved `deps.install`.
 
-## How the decisions are carried out
+---
 
-**Ports.** The API listens on `http://127.0.0.1:5317` (`KREVU_API_PORT`
-overrides it). It picks a free port for the worker when it starts it. The web
-dev server stays on 5173 and proxies `/api` and `/health` (including the
-WebSocket) to the API, so the browser sees one origin.
+## 5. Defense-in-Depth Trust Boundaries & Guardrails
 
-**Data folder.** `%LOCALAPPDATA%\Krevu\` (`KREVU_DATA_DIR` overrides it):
-`krevu.db` (SQLite) and `logs\`. Model keys are not in it: they go to the
-Windows Credential Manager (target `Krevu/model-key/<id>`).
+1. **API & HTTP Perimeter (`Guards`):**
+   - Origin/Host allowlisting (`KREVU_ALLOWED_ORIGINS`) for both REST and WebSocket upgrades, plus `AllowCredentials()` scoped exclusively to the explicit origin predicate.
+   - Security response headers on `/api/*` and `/internal/*`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+   - Per-IP sliding-window rate limiter (`KREVU_RATE_LIMIT_PER_MINUTE`, default `120`) guarding authentication and mutation routes (`/api/runs`, `/exec`, `/api/users/*`, `/api/secrets/*`, etc.).
+   - `/internal/*` routes require matching the per-launch `KREVU_TOKEN` Bearer header before payload processing.
+2. **Tool Policy & Filesystem Confinement (`WorkTools`, `PathGuard`, `BUILTIN_AGENT_TOOLS`):**
+   - Worker never opens workspace files directly; every file read/write/command goes through `POST /internal/tool`.
+   - Each agent role has a non-extensible tool ceiling (`BUILTIN_AGENT_TOOLS`) enforced in both worker and API.
+   - `PathGuard` blocks traversal (`..`), UNC/device paths, ADS, symlinks/junctions escaping `/workspace`, and forbidden vault/repo roots.
+   - Protected config paths (e.g., `.env`, `.krevu/sandbox.json`), dangerous shell/privilege/encoding pipelines (`curl|sh`, `sudo`, `dd`, `base64 -d | sh`), files > `512 KiB`, and Trojan Source bidirectional Unicode characters are refused deterministically.
+3. **Secrets & Prompt Data Fencing:**
+   - API keys are kept outside `krevu.db` (Windows Credential Manager or `FileSecretStore` outside config) and scrubbed by `SecretMask` (`api/Krevu.Api/Services/SecretMask.cs` & `worker/krevu_worker/secrets.py`) across Bearer tokens, connection strings, `sk-...`, `gsk_...`, and Hugging Face tokens.
+   - All file contents, tool answers, attachments, and custom instructions are wrapped in per-run random nonces (`as_data`) with explicit prompt instructions treating wrapped blocks strictly as untrusted data.
 
-**Worker launch.** The API starts `worker\.venv\Scripts\python -m krevu_worker`
-with these environment variables:
+---
 
-| Variable | Meaning |
-|---|---|
-| `KREVU_API_URL` | `http://127.0.0.1:<api port>` |
-| `KREVU_WORKER_PORT` | The port the worker listens on |
-| `KREVU_TOKEN` | 32 random bytes, base64url, new on every launch |
+## 6. Endpoint Inventory
 
-Both directions send `Authorization: Bearer <token>`. The token is never
-logged, stored or returned. The worker is put in a Windows job object with
-"kill on job close", so it dies with the API even if the API is killed. If it
-exits, the supervisor starts it again (1 s, 2 s, 4 s ... up to 30 s apart) with
-a new port and token; `/health` says `restarting` meanwhile. Runs the worker was
-playing when it died are marked `interrupted`.
+All contracts are validated against `contracts/schema/api.schema.json`.
 
-**Commands (API → worker).** `POST /commands` on the worker with one
-`WorkerCommand` (`start_run`, `resume_run`, `stop_run`); the worker answers
-`202` at once and acts in the background. `GET /health` on the worker answers
-`200` when it is ready.
-
-**Events (worker → API).** `POST /internal/events` with one `RunEvent`. The
-API validates it against the schema, gives it the next `seq` for its run in the
-same database transaction that stores it, pushes it to the run's WebSocket
-subscribers, and answers `EventAck {seq}`. The worker sends events one at a
-time and in order, so the stored order is the order the worker produced.
-Events are append-only; `(runId, seq)` is unique.
-
-**Tool requests (worker → API).** `POST /internal/tool` with a `ToolRequest`;
-the answer is a `ToolResponse`, and the worker waits for it. The API decides by
-policy, writes an audit row for every request (allowed or not), and does not
-run tools in Phase 2:
-
-| Request | Answer |
-|---|---|
-| A read-only tool (`read_file`, `list_files`, `search`) on paths inside the project's workspace | `tool_result` with `{"executed": false}`: allowed, but not run in Phase 2 |
-| Any path outside the workspace, or in or containing a forbidden root | `tool_error`, code `denied` |
-| Anything else (writes, commands, network) | `tool_needs_approval` with a new gate; the worker waits for `resume_run` on that gate |
-
-Paths are checked by the path confinement function (Step 4,
-`Krevu.Api.Services.PathGuard`): `..` segments, UNC paths, device paths
-(`\\?\`, `\\.\`, CON, NUL, COM1 ...), alternate data streams, drive-relative
-paths and names ending in a dot or space are refused from the text alone; then
-the path is canonicalized, every symbolic link and junction along it (and along
-the workspace root) is followed, and the result must be inside the workspace,
-compared case-insensitively. Forbidden roots come from
-`vault-tools/devcrew.config.yaml` (`mcp.forbidden_roots`) plus the Krevu repo
-and the vault data folder, which are always added, as the vault tools do. A
-workspace may not be, be inside or contain a forbidden root; such a folder is
-refused when opened as a project (`403`) and every path in it is denied.
-
-**What the API writes itself.** The worker does not know which chat a run
-belongs to, so the API writes `run.started` (seq 1) when it creates the run and
-then sends `start_run`. The crew's messages in the chat ("Plan ready for your
-review.", "Tests pass.", "Done. ...") are written by the API when the events
-that cause them are stored, with the mock engine's words
-(`ChatService.SayForEventAsync`). The run summary's phase, pause and cost
-follow the events the same way the mock's do (`RunState`). If the worker cannot
-be reached, Stop ends the run itself (`run.stopped`, then `run.failed`).
-
-**Restart.** On start, before it accepts requests, the API finds every run
-whose phase is not `done`, `failed` or `interrupted`, sets the phase to
-`interrupted`, and appends one event to it: `run.failed` with reason
-`interrupted`. Its earlier events are kept and replayed as usual.
-
-**Origin and host checks.** Allowed origins are the API's own
-(`http://127.0.0.1:5317`, `http://localhost:5317`) and the web dev server's
-(`http://localhost:5173`, `http://127.0.0.1:5173`); `KREVU_ALLOWED_ORIGINS`
-replaces the list. A REST request whose `Origin` is not on the list is refused
-with `403`. A WebSocket upgrade must carry an allowed `Origin`; one without it
-or with another is refused with `403`. The `Host` header must be `127.0.0.1`
-or `localhost`, which stops DNS rebinding. `/internal/...` refuses any request
-without the right token (`401`) before reading its body.
-
-**Validation.** Every request body is checked against `contracts/schema`
-(the C# contracts library embeds the schema files) before it is used. An
-invalid body gets `400` with an `ApiError` (`invalid_body`, one line per
-problem in `details`).
-
-**Logs.** Structured (JSON lines) to `logs\api-<date>.jsonl` and the console.
-A redacting layer replaces any value whose name contains `key`, `token`,
-`secret`, `password` or `authorization`, and anything that looks like a bearer
-token or an API key (`sk-...`), with `[redacted]`.
-
-**Running it.** `scripts\dev.ps1` builds and starts the API (which starts the
-worker), starts the web app with `VITE_API=real` on 5173, waits for `/health`
-and prints the address. Vite forwards `/api` (WebSocket included) and `/health`
-to the API (`KREVU_API_URL`). Ctrl+C stops both; the worker sits in the API's
-job object and goes with it. Options: `-ApiPort`, `-WebPort`, `-DataDir`,
-`-WorkerSpeed`. Without `VITE_API=real` the web app uses the mock, as before.
-
-## The worker's graph (Phase 3)
-
-`KREVU_WORKER_ENGINE=graph` (the default) plays each run as a LangGraph graph
-(`worker/krevu_worker/graph/runner.py`):
-
-    prompt_optimizer -> architect -> open_gate1 -> gate1 -approve/edit-> develop (waves) -> qa -> security -> review
-                            ^-------- reject (at most 3 plans) --+                     heal, secfix, revfix: back to qa
-                                                                  open_review -> review_gate -> export -> commit
-                                                                  (changes: back to qa; roundcap: hand back)
-
-- **Every node is real** (Phase 5): the Prompt Optimizer, the Architect, the Developer (`develop`
-  and the fix nodes `heal`, `secfix`, `revfix`, `changes`), QA, Security, Review and DevOps
-  (`commit`), on the model (docs/model.md) and the API's tools. docs/agents.md says what each
-  does; docs/security-review-devops.md has the loops, their counters and the git rules. The
-  Phase 2 fake engine (`KREVU_WORKER_ENGINE=fake`) is kept only for the Phase 2 scenarios; the
-  graph uses nothing from it.
-- **Real pauses.** `gate1`, `review_gate` and `handback` are LangGraph
-  interrupts. The checkpoint is saved and the run's thread ends.
-- **Checkpoints.** SQLite at `<data folder>/worker/checkpoints.db`, with one
-  thread per run ID. The API passes `KREVU_DATA_DIR`. A per-run cost ledger
-  sits in the same file.
-- **Restarts.**
-  - On an API restart or a worker crash, a run in the middle of a step is
-    marked `interrupted` (`ResumePhase` remembers its phase) and flagged
-    `RecoverPending`.
-  - A run waiting at a gate or a hand-back is left as it is.
-  - When a worker launch is ready, the API sends `recover_run` for both. A
-    waiting run goes on waiting and can be answered. An interrupted run
-    restarts from its last completed node, and its `run.resumed` puts it back
-    in its phase.
-  - A node that did not finish runs again from its start, so its first events
-    can appear twice.
-- **Stop, pause and the cap.** These are checked before every model call,
-  every tool call and between scripted steps. A run stopped at its cap
-  (`run.stopped` `cost_cap`) continues from where it stopped after `raise_cap`.
-- **The model key** (`KREVU_MODEL=deepseek` only).
-  - When the supervisor starts the worker, it reads the newest key for
-    `config/model.json`'s provider from the credential store and sets
-    `KREVU_DEEPSEEK_API_KEY` in the worker's environment.
-  - It never inherits the variable from its own environment, and in scripted
-    mode it never sets it.
-  - Storing or removing a key starts the worker again at once.
-  - The key is added to the log redactor. It is never in a command, event, log
-    line, file or prompt.
-- **The fake engine.** `KREVU_WORKER_ENGINE=fake` plays the Phase 2 script
-  without checkpoints. The golden end-to-end tests use it.
-
-## Endpoints
-
-All bodies are in `contracts/schema/api.schema.json` unless named otherwise.
-
-| Method and path | Body | Answer | `useApi()` |
+| Group | Endpoint(s) | Auth / Role | Purpose |
 |---|---|---|---|
-| `GET /health` | | `HealthReport` | |
-| `GET /api/projects` | | `ProjectList` | `projects.list` |
-| `GET /api/projects/{id}` | | `Project` | `projects.get` |
-| `POST /api/projects` | `OpenProjectRequest` | `Project` | `projects.add` |
-| `POST /api/projects/demo` | | `Project` | `projects.addDemo` |
-| `GET /api/projects/{id}/files` | | `ProjectFileList` | `projects.files` |
-| `GET /api/chats` | | `ChatList` | `chats.list`, `chats.get` |
-| `POST /api/chats` | `CreateChatRequest` | `Chat` | `chats.create` |
-| `GET /api/chats/{id}` | | `Chat` (404 when removed) | (opening a chat) |
-| `PATCH /api/chats/{id}` | `ChatPatch` | `Chat` | `chats.rename`, `pin`, `archive`, `remove` (`removed: true`), `restore` (`removed: false`) |
-| `POST /api/chats/{id}/messages` | `AppendMessageRequest` | `Chat` | `chats.append` |
-| `POST /api/runs` | `StartRunRequest` | `StartRunResult` | `runs.start` |
-| `GET /api/runs` | | `RunList` | `runs.list` |
-| `GET /api/runs/{id}` | | `RunSummary` | `runs.get` |
-| `GET /api/runs/{id}/events?afterSeq=n` | | `EventList` | `runs.events` |
-| `POST /api/runs/{id}/gates/{gateId}` | `ResolveGateRequest` | `204` | `runs.approve`, `runs.reject` |
-| `POST /api/runs/{id}/stop` | | `204` | `runs.stop` |
-| `GET /api/settings` | | `Settings` | `settings.get` |
-| `PATCH /api/settings` | `SettingsPatch` | `Settings` | `settings.update` |
-| `PUT /api/secrets/model-key` | `StoreModelKeyRequest` | `204` | `settings.addModelKey` |
-| `POST /api/runs/{id}/pause` | | `202` | `runs.pause`: `pause_run`; the worker pauses before its next step (`run.paused`) |
-| `POST /api/runs/{id}/continue` | | `202` | `runs.resume`: `continue_run` (`run.resumed`) |
-| `POST /api/runs/{id}/cap` | `RaiseCapRequest` | `202` | `runs.raiseCap`: `raise_cap` with the new cap; a run stopped at its cap continues |
-| `POST /api/runs/{id}/recover` | | `202` (409 unless interrupted) | `runs.recover`: `recover_run`; the run continues from its checkpoint |
-| `DELETE /api/secrets/model-key/{id}` | | `204` | `settings.removeModelKey` |
-| `POST /api/secrets/model-key/test` | `TestModelKeyRequest` | `TestModelKeyResult` | `settings.testModelKey`: with `KREVU_MODEL=deepseek`, one tiny call (`max_tokens` 1) with the typed or stored key; with the scripted model, nothing is called |
-| `WS /api/runs/{id}/stream?afterSeq=n` | | `SequencedEvent` messages | `runs.subscribe` |
-| `POST /internal/events` | `RunEvent` | `EventAck` | worker only |
-| `POST /internal/tool` | `ToolRequest` | `ToolResponse` | worker only |
-
-**The stream.** After the upgrade the API sends every stored event with
-`seq > afterSeq`, oldest first, then each new one as it is stored, each as one
-`SequencedEvent` text message. Replay and live hand over under one lock per
-run, so no event is sent twice or skipped. The client remembers the last `seq`
-it saw and reconnects with it.
-
-**Not in Phase 2.** `useApi()` methods with no endpoint yet (pause, resume,
-steer, stop healing, retry with a hint, roll back, edits during a run, raising
-the cap, renaming, pinning, archiving and removing chats, testing a key,
-checking Docker) keep working in the mock; the real client answers them
-locally or reports them as not available.
+| **Health & Metrics** | `GET /health`, `GET /metrics` | Open | API/DB/worker liveness + Prometheus exposition |
+| **Auth & RBAC** | `GET /api/users/me`, `POST /api/users/register`, `POST /api/users/login`, `POST /api/users/logout` | Open / Session | Multi-user authentication & session lifecycle |
+| | `GET /api/users`, `PATCH /api/users/{id}` | `admin` | Team user listing, role assignment & enable/disable |
+| | `GET /api/auth/status`, `POST /api/auth/passcode`, `POST /api/auth/login`, `POST /api/auth/logout` | Open / `admin` | Legacy single-passcode mode |
+| **Projects & Templates** | `GET/POST /api/projects`, `POST /api/projects/demo`, `GET /api/projects/{id}/files`, `POST /api/projects/{id}/notes` | `viewer` (read) / `developer` | Workspace indexing, file search & project notes |
+| | `GET/POST /api/templates`, `DELETE /api/templates/{id}` | `viewer` (read) / `developer` | Custom reusable templates |
+| **Chats & Runs** | `GET/POST /api/chats`, `PATCH /api/chats/{id}`, `POST /api/chats/{id}/messages` | `viewer` (read) / `developer` | Conversation & prompt attachment management |
+| | `GET/POST /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/events`, `WS /api/runs/{id}/stream` | `viewer` (read) / `developer` | Run creation, history & live event streaming |
+| | `POST /api/runs/{id}/gates/{gateId}`, `pause`, `continue`, `stop`, `cap`, `recover`, `exec` | `developer`+ | Gate resolution, flow control & on-demand sandbox execution |
+| **IDE & Preview** | `GET/PUT/DELETE /api/ide/*`, `GET /api/preview/*` | `developer`+ | Embedded sandbox file edits & live site preview proxy |
+| **Secrets, Settings & Ops** | `GET /api/settings`, `PUT/PATCH /api/settings`, `GET/PUT/DELETE/POST /api/secrets/*` | `admin` (writes & secrets) | Model keys, crew profiles, approval rules, hooks, cost cap |
+| | `GET /api/sandbox/status`, `POST /api/sandbox/prune`, `POST /api/data/prune` | `developer` (status) / `admin` (prune) | Container status, queue/sandbox & retention cleanup |
+| **Worker Internal** | `POST /internal/events`, `POST /internal/tool`, `POST /internal/heartbeat` | Worker Bearer Token | Append sequenced events, gate tool calls & worker health |

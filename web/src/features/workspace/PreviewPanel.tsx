@@ -29,17 +29,20 @@ export function PreviewPanel({ cur }: { cur: Current }) {
   const [err, setErr] = useState<{ runId: string; msg: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const canLaunch = !!runId && !finished && !!api.runs.startPreviewSession;
+  const canAutoLaunch = !!runId && !finished && !!api.runs.startPreviewSession;
+  const [manualRun, setManualRun] = useState<{ runId: string; seq: number } | null>(null);
+  const manualWanted = !!runId && finished && !!api.runs.startPreviewSession && manualRun?.runId === runId;
   const activeSession = session && session.runId === runId ? session.info : null;
   const activeErr = err && err.runId === runId ? err.msg : null;
   const widthPx = PREVIEW_WIDTHS.find((w) => w.id === widthId)?.px ?? 1280;
+  const shouldRun = canAutoLaunch || manualWanted;
 
   const showcase = useMemo(() => buildShowcaseHtml(cur.files), [cur.files]);
   const shots = cur.view?.visual?.shots ?? [];
-  const showFallback = !!runId && (!canLaunch || !!activeErr);
+  const showFallback = !!runId && !activeSession && (!shouldRun || !!activeErr);
 
   useEffect(() => {
-    if (!canLaunch || !runId || !api.runs.startPreviewSession) return;
+    if (!shouldRun || !runId || !api.runs.startPreviewSession) return;
     let alive = true;
     api.runs.startPreviewSession(runId)
       .then((info) => {
@@ -52,9 +55,17 @@ export function PreviewPanel({ cur }: { cur: Current }) {
         setErr({ runId, msg: e instanceof Error ? e.message : 'Preview server did not start.' });
       });
     return () => { alive = false; };
-  }, [api, canLaunch, runId, attempt]);
+  }, [api, shouldRun, runId, attempt, manualRun?.seq]);
 
-  const modeBadge = canLaunch && !activeErr
+  const stopPreview = () => {
+    if (!runId) return;
+    setManualRun(null);
+    setSession((s) => (s?.runId === runId ? null : s));
+    setErr((e) => (e?.runId === runId ? null : e));
+    api.runs.stopPreviewSession?.(runId).catch(() => {});
+  };
+
+  const modeBadge = (shouldRun && !activeErr) || activeSession
     ? null
     : showcase.html
       ? `Static showcase (${showcase.entry}) · ${finished ? 'sandbox closed' : 'local preview'}`
@@ -93,8 +104,38 @@ export function PreviewPanel({ cur }: { cur: Current }) {
             Output console
           </Button>
         )}
-        {activeErr && canLaunch && (
-          <Button size="sm" onClick={() => { setErr(null); setAttempt((n) => n + 1); }}>Retry</Button>
+        {runId && finished && !manualWanted && !activeSession && api.runs.startPreviewSession && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => { setErr(null); setManualRun((m) => ({ runId, seq: (m?.seq ?? 0) + 1 })); }}
+          >
+            Start preview
+          </Button>
+        )}
+        {activeSession?.windowUrl && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => window.open(activeSession.windowUrl, '_blank', 'noopener,noreferrer')}
+          >
+            Open in browser
+          </Button>
+        )}
+        {activeSession && api.runs.stopPreviewSession && (
+          <Button size="sm" variant="ghost" onClick={stopPreview}>Stop preview</Button>
+        )}
+        {activeErr && (canAutoLaunch || manualWanted) && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setErr(null);
+              if (finished && runId) setManualRun((m) => ({ runId, seq: (m?.seq ?? 0) + 1 }));
+              else setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
         )}
       </div>
 
@@ -102,17 +143,17 @@ export function PreviewPanel({ cur }: { cur: Current }) {
         <p className="m-auto p-6 text-center text-sm text-mute">Start a run to preview its sandbox web server.</p>
       )}
 
-      {canLaunch && !activeSession && !activeErr && (
+      {shouldRun && !activeSession && !activeErr && (
         <div className="m-auto p-6">
           <Loading label="Starting sandbox preview" />
         </div>
       )}
 
-      {canLaunch && activeErr && (
+      {shouldRun && activeErr && (
         <p role="alert" className="shrink-0 border-b border-line bg-graphite/60 px-3 py-2 text-center text-xs text-bone">{activeErr}</p>
       )}
 
-      {canLaunch && activeSession && (
+      {activeSession && (
         <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-graphite/40 p-3">
           <iframe
             key={`${runId}:${activeSession.previewToken}`}

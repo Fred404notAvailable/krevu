@@ -205,16 +205,28 @@ public sealed class IdeProxy
         return null;
     }
 
+    public Task<(string Container, int Port, string Token)> StartPreviewBridgeSessionAsync(string runId, string projectFolder, bool isFinished = false, CancellationToken ct = default) =>
+        StartPreviewSessionInternalAsync(runId, projectFolder, isFinished, ct);
+
+    private async Task<(string Container, int Port, string Token)> StartPreviewSessionInternalAsync(string runId, string projectFolder, bool isFinished, CancellationToken ct)
+    {
+        var (container, port) = await _sandbox.EnsurePreviewServerAsync(runId, projectFolder, isFinished, ct);
+        var session = _previews.AddOrUpdate(
+            runId,
+            _ => new PreviewSession(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), container, port),
+            (_, old) => old with { ContainerName = container, Port = port });
+        return (session.ContainerName, session.Port, session.Token);
+    }
+
     public async Task<IResult> StartPreviewSessionAsync(string runId, string projectFolder, CancellationToken ct)
     {
-        var (container, port) = await _sandbox.EnsurePreviewServerAsync(runId, projectFolder, ct);
-        var session = _previews.GetOrAdd(runId, _ => new PreviewSession(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), container, port));
+        var (container, port, token) = await StartPreviewSessionInternalAsync(runId, projectFolder, false, ct);
         return Results.Json(new
         {
-            url = $"/api/runs/{runId}/preview/?krevu_preview_token={session.Token}",
-            previewToken = session.Token,
-            port = session.Port,
-            containerName = session.ContainerName,
+            url = $"/api/runs/{runId}/preview/?krevu_preview_token={token}",
+            previewToken = token,
+            port,
+            containerName = container,
         });
     }
 
@@ -275,7 +287,7 @@ public sealed class IdeProxy
         };
         if (ctx.WebSockets.IsWebSocketRequest)
         {
-            await ProxyWebSocketAsync(ctx, handler, upstreamPath, qs);
+            await ProxyWebSocketAsync(ctx, handler, session.Port, upstreamPath, qs);
             return;
         }
         using var invoker = new HttpMessageInvoker(handler);
@@ -298,7 +310,11 @@ public sealed class IdeProxy
         ctx.Response.StatusCode = (int)resp.StatusCode;
         foreach (var (k, v) in resp.Headers)
         {
-            if (!SkipResponseHeader(k)) ctx.Response.Headers[k] = v.ToArray();
+            if (SkipResponseHeader(k)) continue;
+            if (string.Equals(k, "Set-Cookie", StringComparison.OrdinalIgnoreCase))
+                ctx.Response.Headers.AppendCommaSeparatedValues("Set-Cookie", [.. v.Select(NormalizeLocalSetCookie)]);
+            else
+                ctx.Response.Headers[k] = v.ToArray();
         }
         foreach (var (k, v) in resp.Content.Headers)
         {
@@ -388,7 +404,7 @@ public sealed class IdeProxy
 
         if (ctx.WebSockets.IsWebSocketRequest)
         {
-            await ProxyWebSocketAsync(ctx, handler, upstreamPath, qs);
+            await ProxyWebSocketAsync(ctx, handler, 8080, upstreamPath, qs);
             return;
         }
 
@@ -439,14 +455,14 @@ public sealed class IdeProxy
         await resp.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
     }
 
-    private static async Task ProxyWebSocketAsync(HttpContext ctx, SocketsHttpHandler handler, string upstreamPath, string qs)
+    internal static async Task ProxyWebSocketAsync(HttpContext ctx, SocketsHttpHandler handler, int targetPort, string upstreamPath, string qs)
     {
         using var invoker = new HttpMessageInvoker(handler);
         using var upstream = new ClientWebSocket();
         foreach (var proto in ctx.WebSockets.WebSocketRequestedProtocols)
             upstream.Options.AddSubProtocol(proto);
 
-        await upstream.ConnectAsync(new Uri($"ws://127.0.0.1:8080{upstreamPath}{qs}"), invoker, ctx.RequestAborted);
+        await upstream.ConnectAsync(new Uri($"ws://127.0.0.1:{targetPort}{upstreamPath}{qs}"), invoker, ctx.RequestAborted);
         using var downstream = await ctx.WebSockets.AcceptWebSocketAsync(upstream.SubProtocol);
 
         static async Task Pump(WebSocket src, WebSocket dst, CancellationToken ct)
@@ -489,13 +505,22 @@ public sealed class IdeProxy
         return pairs.Count == 0 ? "" : "?" + string.Join('&', pairs);
     }
 
-    private static bool SkipRequestHeader(string name) =>
+    internal static string NormalizeLocalSetCookie(string raw)
+    {
+        var parts = raw.Split(';').Select(p => p.Trim()).Where(p =>
+            p.Length > 0
+            && !string.Equals(p, "Secure", StringComparison.OrdinalIgnoreCase)
+            && !p.StartsWith("Domain=", StringComparison.OrdinalIgnoreCase));
+        return string.Join("; ", parts);
+    }
+
+    internal static bool SkipRequestHeader(string name) =>
         name.Equals("Cookie", StringComparison.OrdinalIgnoreCase)
         || name.Equals("X-Krevu-Ide-Token", StringComparison.OrdinalIgnoreCase)
         || name.Equals("Host", StringComparison.OrdinalIgnoreCase)
         || name.Equals("Origin", StringComparison.OrdinalIgnoreCase);
 
-    private static bool SkipResponseHeader(string name) =>
+    internal static bool SkipResponseHeader(string name) =>
         name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase)
         || name.Equals("X-Frame-Options", StringComparison.OrdinalIgnoreCase)
         || name.Equals("Content-Security-Policy", StringComparison.OrdinalIgnoreCase);
@@ -508,7 +533,7 @@ public sealed class IdeProxy
         ConnectCallback = (_, _) => ValueTask.FromResult<Stream>(new BridgeProcessStream(SandboxService.StartIdeBridge(containerName))),
     };
 
-    private sealed class BridgeProcessStream(Process proc) : Stream
+    internal sealed class BridgeProcessStream(Process proc) : Stream
     {
         private readonly Stream _in = proc.StandardInput.BaseStream;
         private readonly Stream _out = proc.StandardOutput.BaseStream;

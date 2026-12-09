@@ -131,8 +131,10 @@ export interface DiffLineComment {
 
 export interface PreviewSessionInfo {
   url: string;
+  windowUrl?: string;
   previewToken: string;
   port: number;
+  hostPort?: number;
   containerName: string;
 }
 

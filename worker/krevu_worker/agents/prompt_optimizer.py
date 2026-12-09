@@ -22,7 +22,7 @@ from .project_notes import NOTES_RULE, read_notes
 AGENT = "prompt_optimizer"
 MAX_SKILLS = 3
 MIN_SKILLS = 2
-CANDIDATES = 8
+CANDIDATES = 20
 EXCERPT_CHARS = 1500
 REASON_CHARS = 200
 
@@ -32,6 +32,8 @@ def system_prompt(nonce: str) -> str:
         "You are Krevu's Prompt Optimizer. A crew of agents will build what the user asks for. "
         "Pick the 2 or 3 skills from the vault that will help the crew most, never more than 3, "
         "and give each a one-line reason (under 200 characters) tied to the user's request.\n"
+        "Match the requested tech stack: avoid framework-specific skills (like Tailwind or React) when building plain HTML/CSS/JS; "
+        "prefer stack-agnostic design/validation skills (e.g. frontend-design, ui-visual-validator, theme-factory) when building standalone UI pages.\n"
         "Choose only from the candidate skills listed. Answer with JSON only, in exactly this shape:\n"
         '{"skills": [{"name": "<candidate name>", "reason": "<one line>"}]}\n'
         + NOTES_RULE + "\n"

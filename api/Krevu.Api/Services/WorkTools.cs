@@ -291,6 +291,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                     var before = await TryReadAsync(work.RunId, path!, ct);
                     await sandbox.WriteFileAsync(work.RunId, path!, bytes, ct);
                     await MarkAgentEditAsync(work.RunId, path!, ct);
+                    if (IsSpecManifestPath(path)) await sandbox.RefreshSpecAsync(work.RunId, ct);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["created"] = before is null, ["bytes"] = bytes.Length, ["lines"] = LineDiff.Lines(content).Length });
                 }
                 case "fs.patch":
@@ -315,6 +316,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                     if (ContentProblem(text) is { } patchProblem) return ToolOutcome.Error("invalid_arguments", patchProblem + ".");
                     await sandbox.WriteFileAsync(work.RunId, path!, Encoding.UTF8.GetBytes(text), ct);
                     await MarkAgentEditAsync(work.RunId, path!, ct);
+                    if (IsSpecManifestPath(path)) await sandbox.RefreshSpecAsync(work.RunId, ct);
                     var (added, removed) = LineDiff.Count(current, text);
                     return ToolOutcome.Ok(new JsonObject { ["path"] = path, ["edits"] = edits.Count, ["added"] = added, ["removed"] = removed });
                 }
@@ -326,6 +328,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 case "shell.run":
                     return Exec(await sandbox.ExecAsync(work.RunId, Str("command")!, ct: ct));
                 case "check.run":
+                    if (spec.Check is null) spec = await sandbox.RefreshSpecAsync(work.RunId, ct);
                     if (spec.Check is null) return ToolOutcome.Ok(new JsonObject { ["skipped"] = true, ["note"] = "The project has no build or typecheck command." });
                     return Exec(await sandbox.ExecAsync(work.RunId, spec.Check, ct: ct), spec.Check);
                 case "serve.start":
@@ -444,6 +447,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 }
                 case "test.run":
                 {
+                    if (spec.Test is null) spec = await sandbox.RefreshSpecAsync(work.RunId, ct);
                     if (spec.Test is null) return ToolOutcome.Error("not_found", "The project has no test command (add one to package.json, or name it in .krevu/sandbox.json).");
                     var cmd = FormatTestCommand(spec, Str("suite"));
                     var exec = await sandbox.ExecAsync(work.RunId, cmd, sandbox.Options.TestTimeout, ct: ct);
@@ -625,6 +629,10 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             ["log"] = SecretMask.Text(log.Stdout),
         });
     }
+
+    private static bool IsSpecManifestPath(string? path)
+        => path is "package.json" or "package-lock.json" or ".krevu/sandbox.json" or "requirements.txt" or "pyproject.toml"
+           || (path?.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ?? false);
 
     private static ToolOutcome Exec(ExecResult r, string? command = null)
     {

@@ -37,6 +37,26 @@ describe('Part C Workspace UI essentials', () => {
     expect(html).toContain('Sandbox preview (authenticated proxy, no host port).');
   });
 
+  it('offers Start preview on finished runs when startPreviewSession is available', () => {
+    const api = createMockApi({ store: memoryStore() });
+    const withPreview = {
+      ...api,
+      runs: {
+        ...api.runs,
+        startPreviewSession: async () => ({ url: '/preview/1', windowUrl: 'http://127.0.0.1:4100/_krevu_preview?token=t', previewToken: 't', port: 3000, containerName: 'c' }),
+      },
+    };
+    const finishedCur = { ...makeCur(), view: { status: 'done' } as Current['view'] };
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ApiContext.Provider value={withPreview}>
+          <PreviewPanel cur={finishedCur} />
+        </ApiContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(html).toContain('Start preview');
+  });
+
   it('renders Replay & rewind controls from stored run events', async () => {
     const api = createMockApi({ store: memoryStore() });
     const proj = await api.projects.addDemo();

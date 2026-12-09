@@ -495,6 +495,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     ideState: (id) => call<IdeSyncState>('GET', `/api/runs/${id}/ide/state`),
     startPreviewSession: (id) => call<PreviewSessionInfo>('POST', `/api/runs/${id}/preview/session`),
     exec: (id, req) => call<RunExecResult>('POST', `/api/runs/${id}/exec`, req),
+    stopPreviewSession: (id) => call<{ ok: boolean }>('POST', `/api/runs/${id}/preview/stop`),
     snapshots: async (id) => (await call<{ snapshots: SnapshotSummary[] }>('GET', `/api/runs/${id}/snapshots`)).snapshots,
     rewind: (id, snapshotId) => call<{ ok: boolean; restored?: SnapshotSummary }>('POST', `/api/runs/${id}/rewind`, { snapshotId }),
     undoRun: async (id) => {

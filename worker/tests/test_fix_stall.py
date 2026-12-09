@@ -49,9 +49,9 @@ def test_a_major_comment_still_asks_for_changes(tmp_path):
 # ------------------------------------------------------------------ the call budgets
 
 def test_fix_tasks_get_more_calls_than_plan_tasks():
-    assert developer_agent.turns_for("db") == developer_agent.MAX_TURNS == 10
+    assert developer_agent.turns_for("db") == developer_agent.MAX_TURNS == 16
     for tid in ("fix-1", "fix-sec-2", "changes-rev-1", "changes-3"):
-        assert developer_agent.turns_for(tid) == developer_agent.FIX_MAX_TURNS == 16
+        assert developer_agent.turns_for(tid) == developer_agent.FIX_MAX_TURNS == 20
 
 
 def test_a_plan_task_that_runs_out_of_calls_still_fails_the_run(tmp_path):
@@ -59,7 +59,7 @@ def test_a_plan_task_that_runs_out_of_calls_still_fails_the_run(tmp_path):
     h.start()
     assert h.answer("approve")
     finish(h, "run.failed")
-    assert "did not finish task db within 10 model calls" in h.events[-1]["payload"]["message"]
+    assert "did not finish task db within 16 model calls" in h.events[-1]["payload"]["message"]
 
 
 # ------------------------------------------------------------------ a stalled fix hands back, its edits undone
@@ -75,9 +75,9 @@ def test_a_review_fix_that_runs_out_of_calls_goes_back_to_gate_2_with_its_edits_
     h.wait_type("review.verdict")
     before = dict(h.tools.sandbox or {}).get("src/db.ts")
     gate = h.gate(2)
-    assert calls(h, "revfix") == 16
+    assert calls(h, "revfix") == 20
     assert h.tools.sandbox["src/db.ts"] == before                    # the unfinished edit was undone
-    assert "could not finish the Review agent's changes within 16 model calls" in gate["detail"]
+    assert "could not finish the Review agent's changes within 20 model calls" in gate["detail"]
     assert "run.failed" not in h.types()
     assert h.types().count("tests.started") == 1                      # straight to Gate 2: nothing new to test
     assert h.run.state().review_rounds == 1 and h.run.state().fix_stalled is None
@@ -92,7 +92,7 @@ def test_a_heal_attempt_that_runs_out_of_calls_hands_back_like_healing_out_of_at
     h.start()
     assert h.answer("approve")
     ex = h.wait_type("heal.exhausted")["payload"]
-    assert ex["reason"] == "limit" and "used its 16 model calls without finishing" in ex["detail"]
+    assert ex["reason"] == "limit" and "used its 20 model calls without finishing" in ex["detail"]
     h.wait(lambda ev: h.run.waiting())
     assert "// half done" not in h.tools.sandbox["src/users.ts"]
     assert "run.failed" not in h.types()
@@ -105,7 +105,7 @@ def test_the_persons_changes_that_run_out_of_calls_go_back_to_gate_2(tmp_path):
     before = h.tools.sandbox["src/db.ts"]
     assert h.answer("edit", comment="Add paging to the users list.", n=2)
     gate = h.gate(3)
-    assert calls(h, "changes") == 16
+    assert calls(h, "changes") == 20
     assert h.tools.sandbox["src/db.ts"] == before
-    assert "could not finish the changes you asked for within 16 model calls" in gate["detail"]
+    assert "could not finish the changes you asked for within 20 model calls" in gate["detail"]
     assert "run.failed" not in h.types()

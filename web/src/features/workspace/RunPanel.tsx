@@ -164,7 +164,7 @@ function StateCards({ cur }: { cur: Current }) {
         {v.outcome?.detail && <p className="m-0 mt-2 text-[13px] text-mute" data-testid="finished-detail">{v.outcome.detail}</p>}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>
-          <Button size="md" variant="ghost" onClick={() => ws.setTab('preview')}>View output</Button>
+          <Button size="md" variant="ghost" onClick={() => ws.setTab('preview')}>Open preview</Button>
           <Button size="md" variant="ghost" onClick={() => setSaveTplOpen(true)}>Save template</Button>
           <Button size="md" variant="ghost" onClick={() => { if (cur.chat) { download(`krevu-${slug(cur.chat.title)}.md`, runReport(cur.chat, v)); toast({ tone: 'pass', text: 'Report exported.', detail: 'Saved as a Markdown file.' }); } }}>Export</Button>
           {runs.undoRun && v.commit?.sha && cur.runId && (

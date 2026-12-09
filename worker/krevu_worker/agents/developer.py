@@ -34,11 +34,11 @@ from .project_notes import NOTES_RULE
 AGENT = "developer"
 SUBAGENTS = ("db", "api_backend", "frontend", "test_engineer")
 #: Model calls per attempt of a task (a turn may make several tool calls).
-MAX_TURNS = 10
+MAX_TURNS = 16
 #: A fix task (a heal attempt fix-N, a security round fix-sec-N, a review round changes-rev-N, the person's changes
 #: changes-N) reads more before it edits: it gets more calls. When it still does not finish, the run hands back
 #: (OutOfTurns) instead of failing.
-FIX_MAX_TURNS = 16
+FIX_MAX_TURNS = 20
 FIX_PREFIXES = ("fix-", "changes-")
 
 
@@ -180,7 +180,9 @@ def system_prompt(subagent: str, nonce: str, specialist: str | None = None) -> s
         f"You are Krevu's {LABELS[subagent]}, one of the Developer's sub-agents. You own {ROLE[subagent]}.\n"
         + spec_line
         + "You work on a copy of the project in a sandbox. Do the one task you are given, then call finish.\n"
-        "Write only the files listed as yours; any other write is refused. Read before you change a file you did not create. "
+        "You have a short turn budget: batch independent fs_list and fs_read calls together in one turn, never call fs_read "
+        "on a directory, write only files listed in your task's filesAllowed (other writes are refused), and write early so you can call finish.\n"
+        "Read before you change a file you did not create. "
         "Prefer fs_patch for small changes to existing files and fs_write for new files. Keep the code small, clear and "
         "working; do not add dependencies. Never delete or skip a test unless your task says so.\n"
         + NOTES_RULE + "\n"

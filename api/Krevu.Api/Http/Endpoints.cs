@@ -395,11 +395,33 @@ public static class Endpoints
             ide.HandleAsync(ctx, id, rest));
 
         // --- live sandbox preview proxy, snapshots, rewind, and post-export undo (Part C) ---
-        app.MapPost("/api/runs/{id}/preview/session", async (string id, RunService runs, ProjectService projects, IdeProxy ide, CancellationToken ct) =>
+        app.MapPost("/api/runs/{id}/preview/session", async (string id, RunService runs, ProjectService projects, PreviewHostService previewHost, CancellationToken ct) =>
         {
             if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
             if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
-            return await ide.StartPreviewSessionAsync(id, project.Folder, ct);
+            try
+            {
+                var info = await previewHost.StartAsync(id, project.Folder, run.Phase is "done" or "failed", ct);
+                return Results.Json(new
+                {
+                    url = info.IframeUrl,
+                    windowUrl = info.WindowUrl,
+                    previewToken = info.PreviewToken,
+                    port = info.ContainerPort,
+                    hostPort = info.HostPort,
+                    containerName = info.ContainerName,
+                }, CrewProfileService.WebJson);
+            }
+            catch (Krevu.Api.Sandbox.SandboxException ex)
+            {
+                return Wire.Error(ex.Code == "not_found" ? 404 : 400, ApiErrorError.InvalidBody, ex.Message);
+            }
+        });
+        app.MapPost("/api/runs/{id}/preview/stop", async (string id, RunService runs, PreviewHostService previewHost, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is null) return Wire.NotFound($"run {id}");
+            await previewHost.StopAsync(id, ct);
+            return Results.Json(new { ok = true }, CrewProfileService.WebJson);
         });
         app.Map("/api/runs/{id}/preview/{**rest}", (HttpContext ctx, string id, string? rest, IdeProxy ide) =>
             ide.HandlePreviewAsync(ctx, id, rest));

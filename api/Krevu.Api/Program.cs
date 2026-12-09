@@ -85,6 +85,7 @@ builder.Services.AddSingleton<IdeSyncService>();
 builder.Services.AddSingleton<IIdeCompleter, WorkerIdeCompleter>();
 builder.Services.AddSingleton<IdeCompletionService>();
 builder.Services.AddSingleton<IdeProxy>();
+builder.Services.AddSingleton<PreviewHostService>();
 // Phase 7: the MCP host (docs/mcp-host.md): approved servers only, run inside the sandbox, reached through the tool gate.
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpRegistry>(sp => new Krevu.Api.Mcp.McpRegistry(sp.GetRequiredService<KrevuOptions>().Vault));
 builder.Services.AddSingleton<Krevu.Api.Mcp.IMcpLauncher, Krevu.Api.Mcp.DockerMcpLauncher>();

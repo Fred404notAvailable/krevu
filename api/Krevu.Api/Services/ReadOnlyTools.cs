@@ -65,7 +65,7 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
     public const int MaxReadChars = 64 * 1024;
     public const long MaxFileBytes = 4 * 1024 * 1024;
     public const int BinaryProbeBytes = 8 * 1024;
-    public const int MaxSkills = 10;
+    public const int MaxSkills = 20;
     public const int MaxDescriptionChars = 300;
     public const int MaxSkillChars = 24 * 1024;
 
@@ -160,16 +160,45 @@ public sealed partial class ReadOnlyTools(VaultSettings vault)
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")] private static partial Regex Words();
 
+    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the", "and", "for", "with", "use", "using", "in", "on", "to", "of", "as", "at", "by", "from", "or", "an",
+        "is", "are", "be", "that", "this", "it", "my", "our", "your", "build", "create", "make", "add", "show",
+        "just", "some", "where", "can", "file", "files", "page", "app", "application", "new", "info", "information",
+        "data", "sample", "realistic",
+    };
+
+    private static readonly Dictionary<string, string[]> Synonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["html"] = ["frontend", "ui", "design", "accessibility"],
+        ["css"] = ["frontend", "ui", "design", "theme"],
+        ["styles"] = ["frontend", "design", "theme"],
+        ["website"] = ["frontend", "ui", "design"],
+        ["webpage"] = ["frontend", "ui", "design"],
+        ["landing"] = ["frontend", "design", "ui"],
+        ["dashboard"] = ["frontend", "ui", "design"],
+    };
+
     public ToolOutcome SearchSkills(string query)
     {
-        var words = Words().Matches(query).Select(m => m.Value.ToLowerInvariant()).Where(w => w.Length > 1).Distinct().Take(20).ToList();
+        var rawWords = Words().Matches(query).Select(m => m.Value.ToLowerInvariant()).Where(w => w.Length > 1).Distinct().ToList();
+        var filtered = rawWords.Where(w => !StopWords.Contains(w)).ToList();
+        var baseWords = filtered.Count > 0 ? filtered : rawWords;
+        var expanded = new List<string>(baseWords);
+        foreach (var w in baseWords)
+        {
+            if (!Synonyms.TryGetValue(w, out var syns)) continue;
+            foreach (var s in syns)
+                if (!expanded.Contains(s, StringComparer.OrdinalIgnoreCase)) expanded.Add(s);
+        }
+        var words = expanded.Take(24).ToList();
         if (words.Count == 0) return ToolOutcome.Error("invalid_arguments", "The query has no words to search for.");
         using var c = Open();
         if (c is null) return ToolOutcome.Error("failed", "The skill vault is not available.");
         using var cmd = c.CreateCommand();
         cmd.Parameters.AddWithValue("$q", string.Join(" OR ", words.Select(w => $"\"{w}\"")));
         cmd.CommandText = "SELECT s.slug, s.description FROM skills_fts f JOIN skills s ON s.id = f.rowid " +
-                          $"WHERE skills_fts MATCH $q AND {Approved(cmd)} ORDER BY bm25(skills_fts) LIMIT 50";
+                          $"WHERE skills_fts MATCH $q AND {Approved(cmd)} ORDER BY bm25(skills_fts, 20.0, 8.0, 1.0) LIMIT 50";
         var skills = new JsonArray();
         using var r = cmd.ExecuteReader();
         while (r.Read() && skills.Count < MaxSkills)

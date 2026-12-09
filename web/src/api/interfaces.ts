@@ -152,6 +152,8 @@ export interface RunsApi {
   startPreviewSession?: (runId: string) => Promise<PreviewSessionInfo>;
   /** Execute a command/test/check inside the run's active sandbox container. */
   exec?: (runId: string, req: { action: 'test' | 'check' | 'custom'; command?: string }) => Promise<RunExecResult>;
+  /** Stop the running preview server and release its ephemeral preview host. */
+  stopPreviewSession?: (runId: string) => Promise<{ ok: boolean }>;
   /** List size-capped per-step workspace snapshots for rewind. */
   snapshots?: (runId: string) => Promise<SnapshotSummary[]>;
   /** Restore sandbox workspace to a chosen completed-step snapshot and pause. */

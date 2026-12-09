@@ -277,4 +277,29 @@ public class SandboxServiceTests
         Assert.Empty(await restarted.ContainersAsync());
         Assert.False(restarted.Exists(f.RunId));
     }
+
+    [DockerFact]
+    public async Task CreateAllowsEmptyProjectFolderWithoutTarShortRead()
+    {
+        using var f = new SandboxFixture();
+        var emptyDir = Directory.CreateTempSubdirectory("krevu-empty-proj-").FullName;
+        try
+        {
+            var spec = await f.Sandbox.CreateAsync(f.RunId, emptyDir);
+            Assert.Equal("node", spec.Stack);
+            Assert.Null(spec.Test);
+            await f.Sandbox.WriteFileAsync(f.RunId, "index.html", "<h1>Fresh</h1>\n"u8.ToArray());
+            await f.Sandbox.WriteFileAsync(f.RunId, "package.json", "{\"name\":\"fresh\",\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n"u8.ToArray());
+            var refreshed = await f.Sandbox.RefreshSpecAsync(f.RunId);
+            Assert.Equal("npm test --silent", refreshed.Test);
+            var r = await f.Sandbox.ExecAsync(f.RunId, "cat index.html", TimeSpan.FromSeconds(10));
+            Assert.Equal(0, r.ExitCode);
+            Assert.Contains("Fresh", r.Stdout);
+            await f.Sandbox.DestroyAsync(f.RunId);
+        }
+        finally
+        {
+            try { Directory.Delete(emptyDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 }

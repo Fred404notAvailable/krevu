@@ -86,6 +86,7 @@ public class DockerCli(string exe = "docker")
             try
             {
                 await stdin.CopyToAsync(p.StandardInput.BaseStream, ct);
+                await p.StandardInput.BaseStream.FlushAsync(ct);
             }
             catch (IOException) { /* docker ended early; its exit code says why */ }
             finally

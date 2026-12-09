@@ -62,6 +62,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     private const string Ws = "/workspace";
     private const string User = "1000:1000";
     private readonly ConcurrentDictionary<string, Box> _boxes = new();
+    private readonly ConcurrentDictionary<string, Box> _previewBoxes = new();
     private readonly SemaphoreSlim _images = new(1, 1);
     private readonly SemaphoreSlim _egress = new(1, 1);
     private readonly SemaphoreSlim _create = new(1, 1);
@@ -72,7 +73,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     {
         public string RunId { get; } = runId;
         public string Container { get; } = container;
-        public SandboxSpec Spec { get; } = spec;
+        public SandboxSpec Spec { get; set; } = spec;
         public string Project { get; } = project;
         /// <summary>One network switch at a time per container.</summary>
         public SemaphoreSlim Net { get; } = new(1, 1);
@@ -129,13 +130,19 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
             // diff compares against (owned by root and read-only, so commands cannot change it).
             await using (var tar = await ProjectTarAsync(projectFolder, 1000, ct))
             {
-                var r = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", Ws], tar, TimeSpan.FromMinutes(5), ct: ct);
-                if (!r.Ok) throw new SandboxException("failed", "Copying the project in failed: " + Short(r.Stderr));
+                if (tar is not null)
+                {
+                    var r = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", Ws], tar, TimeSpan.FromMinutes(5), ct: ct);
+                    if (!r.Ok) throw new SandboxException("failed", "Copying the project in failed: " + Short(r.Stderr));
+                }
             }
             await using (var tar = await ProjectTarAsync(projectFolder, 0, ct))
             {
-                var r = await docker.RunAsync(["exec", "-i", "-u", "0:0", name, "tar", "-xf", "-", "-C", "/baseline"], tar, TimeSpan.FromMinutes(5), ct: ct);
-                if (!r.Ok) throw new SandboxException("failed", "Copying the baseline in failed: " + Short(r.Stderr));
+                if (tar is not null)
+                {
+                    var r = await docker.RunAsync(["exec", "-i", "-u", "0:0", name, "tar", "-xf", "-", "-C", "/baseline"], tar, TimeSpan.FromMinutes(5), ct: ct);
+                    if (!r.Ok) throw new SandboxException("failed", "Copying the baseline in failed: " + Short(r.Stderr));
+                }
             }
             var ro = await docker.RunAsync(["exec", "-u", "0:0", name, "chmod", "-R", "a-w", "/baseline"], timeout: TimeSpan.FromSeconds(60), ct: ct);
             if (!ro.Ok) throw new SandboxException("failed", "The baseline could not be made read-only: " + Short(ro.Stderr));
@@ -148,6 +155,48 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         _boxes[runId] = new Box(runId, name, spec, projectFolder);
         log.LogInformation("Sandbox {Container} created ({Stack})", name, spec.Stack);
         return spec;
+    }
+
+    /// <summary>
+    /// Re-reads project manifest files (.krevu/sandbox.json, package.json, requirements.txt, *.csproj) inside the
+    /// container's /workspace so empty or greenfield projects gain Check/Test/Serve commands as soon as created.
+    /// </summary>
+    public virtual async Task<SandboxSpec> RefreshSpecAsync(string runId, CancellationToken ct = default)
+    {
+        var box = Get(runId);
+        var updated = await DetectContainerSpecAsync(box.Container, ct);
+        box.Spec = updated;
+        return updated;
+    }
+
+    private async Task<SandboxSpec> DetectContainerSpecAsync(string containerName, CancellationToken ct)
+    {
+        var list = await ExecContainerAsync(containerName,
+            "find . -maxdepth 4 -type f -not -path './node_modules/*' -not -path './.git/*' -not -path './bin/*' -not -path './obj/*' 2>/dev/null | sed 's|^\\./||'",
+            TimeSpan.FromSeconds(10), ct);
+        var files = new HashSet<string>(
+            list.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
+        async Task<string?> TryReadTextAsync(string rel)
+        {
+            if (!files.Contains(rel)) return null;
+            var cat = await ExecContainerAsync(containerName, $"head -c 65536 {Quote(rel)} 2>/dev/null", TimeSpan.FromSeconds(5), ct);
+            return cat.ExitCode == 0 ? cat.Stdout : null;
+        }
+        var sandboxJson = await TryReadTextAsync(".krevu/sandbox.json");
+        var packageJson = await TryReadTextAsync("package.json");
+        var requirementsTxt = await TryReadTextAsync("requirements.txt");
+        var pyprojectText = await TryReadTextAsync("pyproject.toml");
+        var hasPyFiles = files.Any(f => f.EndsWith(".py", StringComparison.OrdinalIgnoreCase));
+        var hasDotnetFiles = files.Any(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+            || f.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
+            || f.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase));
+        var csprojTexts = new List<string>();
+        foreach (var cs in files.Where(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+            if (await TryReadTextAsync(cs) is { } txt) csprojTexts.Add(txt);
+        return SandboxSpec.DetectFromTexts(
+            sandboxJson, packageJson, files.Contains("package-lock.json"),
+            requirementsTxt, pyprojectText, hasPyFiles, hasDotnetFiles, csprojTexts, files);
     }
 
     /// <summary>The run's sandbox, created from the project when it does not exist yet (the first write, a restart).</summary>
@@ -190,6 +239,7 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         // The browser and IDE sidecars share the sandbox's namespace/volumes: they go first, with everything running in them.
         await RemoveIdeAsync(runId, ct);
         await RemoveBrowserAsync(runId, ct);
+        await RemovePostRunPreviewAsync(runId, ct);
         var r = await docker.RunAsync(["rm", "-f", "-v", ContainerName(runId)], timeout: TimeSpan.FromSeconds(60), ct: ct);
         if (r.Ok) log.LogInformation("Sandbox {Container} removed", ContainerName(runId));
     }
@@ -465,19 +515,25 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     public async Task<string> InspectAsync(string runId, CancellationToken ct = default) =>
         (await docker.RunAsync(["inspect", ContainerName(runId)], timeout: TimeSpan.FromSeconds(30), ct: ct)).Text;
 
-    private async Task<ExecResult> RunInAsync(Box box, string command, TimeSpan timeout, IReadOnlyList<string> env, CancellationToken ct)
+    private Task<ExecResult> RunInAsync(Box box, string command, TimeSpan timeout, IReadOnlyList<string> env, CancellationToken ct)
+        => RunInContainerAsync(box.Container, command, timeout, env, ct);
+
+    private Task<ExecResult> ExecContainerAsync(string containerName, string command, TimeSpan timeout, CancellationToken ct)
+        => RunInContainerAsync(containerName, command, timeout, [], ct);
+
+    private async Task<ExecResult> RunInContainerAsync(string containerName, string command, TimeSpan timeout, IReadOnlyList<string> env, CancellationToken ct)
     {
         List<string> args = ["exec", "-u", User, "-w", Ws];
         foreach (var e in env) { args.Add("-e"); args.Add(e); }
-        args.AddRange([box.Container, "krevu-run", options.OutputCap.ToString(), Ws, command]);
+        args.AddRange([containerName, "krevu-run", options.OutputCap.ToString(), Ws, command]);
         string? pgid = null;
         var r = await docker.RunAsync(args, timeout: timeout, onFirstLine: line => { if (line.StartsWith("KREVU-PID ", StringComparison.Ordinal)) pgid = line[10..].Trim(); }, ct: ct);
         if (r.TimedOut)
         {
             // Kill the command and everything it started; it runs as krevu, so krevu can.
             if (pgid is not null && int.TryParse(pgid, out _))
-                await docker.RunAsync(["exec", "-u", User, box.Container, "kill", "-KILL", "-" + pgid], timeout: TimeSpan.FromSeconds(20), ct: CancellationToken.None);
-            log.LogWarning("Sandbox {Container}: a command passed its {Seconds} s limit and was killed", box.Container, (int)timeout.TotalSeconds);
+                await docker.RunAsync(["exec", "-u", User, containerName, "kill", "-KILL", "-" + pgid], timeout: TimeSpan.FromSeconds(20), ct: CancellationToken.None);
+            log.LogWarning("Sandbox {Container}: a command passed its {Seconds} s limit and was killed", containerName, (int)timeout.TotalSeconds);
             return new ExecResult(137, "", $"Killed after {timeout.TotalSeconds:0} s: the command passed its time limit.", (long)timeout.TotalMilliseconds, true, 0, 0, false, false);
         }
         return Parse(r);
@@ -609,31 +665,230 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     }
 
     /// <summary>Starts or attaches to a web preview server inside the run's sandbox on 127.0.0.1:&lt;port&gt; (no host port exposed).</summary>
-    public async Task<(string ContainerName, int Port)> EnsurePreviewServerAsync(string runId, string projectFolder, CancellationToken ct = default)
+    public async Task<(string ContainerName, int Port)> EnsurePreviewServerAsync(string runId, string projectFolder, bool isFinished = false, CancellationToken ct = default)
     {
-        var spec = await EnsureAsync(runId, projectFolder, ct);
-        var box = Get(runId);
-        var port = spec.Port ?? SandboxSpec.DefaultPort;
-        var hex = port.ToString("X4");
-        var check = await ExecAsync(runId, $"grep -qiE ':{hex} [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null", TimeSpan.FromSeconds(10), ct: ct);
-        if (check.ExitCode != 0)
+        Box box;
+        if (_boxes.TryGetValue(runId, out var activeBox))
         {
-            var root = (await ListAsync(runId, ".", ct)).Any(e => e.Dir && e.Name == "public") ? "public" : ".";
-            var cmd = spec.Serve ?? SandboxSpec.StaticServe(port, root);
-            var safeCmd = "'" + cmd.Replace("'", "'\\''") + "'";
-            var start = await ExecAsync(runId,
-                $"setsid sh -c {safeCmd} >/tmp/krevu-preview.log 2>&1 </dev/null & echo $! >/tmp/krevu-preview.pid",
-                TimeSpan.FromSeconds(20), ct: ct);
-            if (start.ExitCode != 0)
-                throw new SandboxException("failed", "The preview server could not start: " + Short(start.Stderr));
-            var wait = await ExecAsync(runId,
-                $"i=0; while [ $i -lt 30 ]; do grep -qiE ':{hex} [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6 2>/dev/null && exit 0; i=$((i+1)); sleep 0.25; done; exit 1",
-                TimeSpan.FromSeconds(20), ct: ct);
-            if (wait.ExitCode != 0)
-                throw new SandboxException("failed", "The preview server inside the sandbox did not listen on 127.0.0.1:" + port);
+            box = activeBox;
         }
-        return (box.Container, port);
+        else if (isFinished || _closed.ContainsKey(runId))
+        {
+            box = await EnsurePostRunPreviewContainerAsync(runId, projectFolder, ct);
+        }
+        else
+        {
+            await EnsureAsync(runId, projectFolder, ct);
+            box = Get(runId);
+        }
+
+        var existingPort = await FindListeningPortAsync(box.Container, box.Spec.Port ?? SandboxSpec.DefaultPort, ct);
+        if (existingPort is { } alreadyListening)
+            return (box.Container, alreadyListening);
+
+        box.Spec = await DetectContainerSpecAsync(box.Container, ct);
+        var (files, pkgText) = await InspectPreviewWorkspaceAsync(box.Container, ct);
+        var (cmd, port) = SandboxSpec.ResolvePreviewCommand(box.Spec, files, pkgText, entry => ContainerFileLooksLikeServer(box.Container, entry, ct));
+        var safeCmd = Quote(cmd);
+        var start = await ExecContainerAsync(box.Container,
+            $"setsid sh -c {safeCmd} >/tmp/krevu-preview.log 2>&1 </dev/null & echo $! >/tmp/krevu-preview.pid",
+            TimeSpan.FromSeconds(20), ct);
+        if (start.ExitCode != 0)
+            throw new SandboxException("failed", "The preview server could not start: " + Short(start.Stderr));
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(12);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await FindListeningPortAsync(box.Container, port, ct) is { } livePort)
+                return (box.Container, livePort);
+            var alive = await ExecContainerAsync(box.Container,
+                "[ -f /tmp/krevu-preview.pid ] && kill -0 $(cat /tmp/krevu-preview.pid) 2>/dev/null",
+                TimeSpan.FromSeconds(5), ct);
+            if (alive.ExitCode != 0)
+            {
+                var logTail = (await ExecContainerAsync(box.Container, "tail -n 12 /tmp/krevu-preview.log 2>/dev/null", TimeSpan.FromSeconds(5), ct)).Stdout.Trim();
+                throw new SandboxException("failed", "The preview server exited before listening: " + Short(string.IsNullOrEmpty(logTail) ? "(no output)" : logTail));
+            }
+            await Task.Delay(250, ct);
+        }
+        var tail = (await ExecContainerAsync(box.Container, "tail -n 12 /tmp/krevu-preview.log 2>/dev/null", TimeSpan.FromSeconds(5), ct)).Stdout.Trim();
+        throw new SandboxException("failed", $"The preview server inside the sandbox did not listen on 127.0.0.1:{port}." + (string.IsNullOrEmpty(tail) ? "" : " Log: " + Short(tail)));
     }
+
+    public async Task RemovePostRunPreviewAsync(string runId, CancellationToken ct = default)
+    {
+        _previewBoxes.TryRemove(runId, out _);
+        if (!await docker.AvailableAsync(ct)) return;
+        var prevName = $"krevu-prev-{runId}";
+        await docker.RunAsync(["rm", "-f", "-v", prevName], timeout: TimeSpan.FromSeconds(30), ct: ct);
+    }
+
+    public async Task StopPreviewServerAsync(string runId, CancellationToken ct = default)
+    {
+        if (_previewBoxes.ContainsKey(runId))
+        {
+            await RemovePostRunPreviewAsync(runId, ct);
+            return;
+        }
+        if (_boxes.TryGetValue(runId, out var active))
+        {
+            await ExecContainerAsync(active.Container,
+                "[ -f /tmp/krevu-preview.pid ] && kill -TERM -- -$(cat /tmp/krevu-preview.pid) 2>/dev/null; kill -TERM $(cat /tmp/krevu-preview.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/krevu-preview.pid; true",
+                TimeSpan.FromSeconds(15), ct);
+        }
+    }
+
+    private async Task<Box> EnsurePostRunPreviewContainerAsync(string runId, string projectFolder, CancellationToken ct)
+    {
+        if (_previewBoxes.TryGetValue(runId, out var existing))
+        {
+            var running = await docker.RunAsync(["inspect", "-f", "{{.State.Running}}", existing.Container], timeout: TimeSpan.FromSeconds(15), ct: ct);
+            if (running.Ok && running.Text.Trim() == "true") return existing;
+            _previewBoxes.TryRemove(runId, out _);
+        }
+        if (!await docker.AvailableAsync(ct)) throw new SandboxException("failed", "Docker is not running, so the preview cannot start.");
+        if (!Directory.Exists(projectFolder)) throw new SandboxException("not_found", "The project folder does not exist any more.");
+
+        var spec = SandboxSpec.Detect(projectFolder);
+        var image = await EnsureImageAsync(spec.Stack, ct);
+        var name = $"krevu-prev-{runId}";
+        await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: ct);
+        List<string> args =
+        [
+            "run", "-d", "--name", name,
+            "--label", "krevu.sandbox=1", "--label", $"krevu.instance={options.Instance}", "--label", $"krevu.run={runId}",
+            "--label", $"krevu.datadir={options.DataDir}", "--label", "krevu.preview=1",
+            "--init", "--network", "none", "--read-only",
+            "--tmpfs", $"/tmp:rw,exec,nosuid,size={options.TmpSize}",
+            "-v", Ws, "-v", "/home/krevu",
+            "--memory", options.Memory, "--memory-swap", options.Memory, "--cpus", options.Cpus, "--pids-limit", options.Pids.ToString(),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "-u", User, "-w", Ws,
+            image, "sleep", "infinity",
+        ];
+        var run = await docker.RunAsync(args, timeout: TimeSpan.FromSeconds(60), ct: ct);
+        if (!run.Ok) throw new SandboxException("failed", "The preview sandbox container did not start: " + Short(run.Stderr));
+        try
+        {
+            await using var tar = await TryRunBranchTarAsync(projectFolder, runId, ct) ?? await ProjectTarAsync(projectFolder, 1000, ct);
+            if (tar is not null)
+            {
+                var copy = await docker.RunAsync(["exec", "-i", "-u", User, name, "tar", "-xf", "-", "-C", Ws], stdin: tar, timeout: TimeSpan.FromMinutes(3), ct: ct);
+                if (!copy.Ok) throw new SandboxException("failed", "Copying the project for preview failed: " + Short(copy.Stderr));
+            }
+        }
+        catch
+        {
+            await docker.RunAsync(["rm", "-f", "-v", name], timeout: TimeSpan.FromSeconds(30), ct: CancellationToken.None);
+            throw;
+        }
+        var box = new Box(runId, name, spec, projectFolder);
+        _previewBoxes[runId] = box;
+        return box;
+    }
+
+    private static async Task<Stream?> TryRunBranchTarAsync(string projectFolder, string runId, CancellationToken ct)
+    {
+        if (!Directory.Exists(Path.Combine(projectFolder, ".git"))) return null;
+        var branch = GitTools.BranchFor(runId);
+        var gitRef = $"refs/heads/{branch}";
+        try
+        {
+            var verify = new System.Diagnostics.ProcessStartInfo("git")
+            {
+                WorkingDirectory = projectFolder,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            verify.ArgumentList.Add("rev-parse");
+            verify.ArgumentList.Add("--verify");
+            verify.ArgumentList.Add("-q");
+            verify.ArgumentList.Add(gitRef);
+            using (var p = System.Diagnostics.Process.Start(verify))
+            {
+                if (p is null) return null;
+                await p.WaitForExitAsync(ct);
+                if (p.ExitCode != 0) return null;
+            }
+
+            var archive = new System.Diagnostics.ProcessStartInfo("git")
+            {
+                WorkingDirectory = projectFolder,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            archive.ArgumentList.Add("archive");
+            archive.ArgumentList.Add("--format=tar");
+            archive.ArgumentList.Add(gitRef);
+            using var proc = System.Diagnostics.Process.Start(archive);
+            if (proc is null) return null;
+            var ms = new MemoryStream();
+            var copyTask = proc.StandardOutput.BaseStream.CopyToAsync(ms, ct);
+            var errTask = proc.StandardError.ReadToEndAsync(ct);
+            await Task.WhenAll(copyTask, errTask, proc.WaitForExitAsync(ct));
+            if (proc.ExitCode != 0 || ms.Length == 0)
+            {
+                await ms.DisposeAsync();
+                return null;
+            }
+            ms.Position = 0;
+            return ms;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<(HashSet<string> Files, string? PackageJson)> InspectPreviewWorkspaceAsync(string containerName, CancellationToken ct)
+    {
+        var find = await ExecContainerAsync(containerName,
+            "find . -maxdepth 3 -type f -not -path './node_modules/*' -not -path './.git/*' 2>/dev/null | sed 's|^\\./||' | head -n 300",
+            TimeSpan.FromSeconds(10), ct);
+        var files = new HashSet<string>(
+            find.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
+        string? pkg = null;
+        if (files.Contains("package.json"))
+        {
+            var cat = await ExecContainerAsync(containerName, "head -c 65536 package.json 2>/dev/null", TimeSpan.FromSeconds(5), ct);
+            if (cat.ExitCode == 0) pkg = cat.Stdout;
+        }
+        return (files, pkg);
+    }
+
+    private bool ContainerFileLooksLikeServer(string containerName, string relPath, CancellationToken ct)
+    {
+        var r = ExecContainerAsync(containerName,
+            $"grep -qE '(\\.listen\\(|app\\.listen|http\\.serve|Deno\\.serve|Bun\\.serve|FastAPI|Flask|uvicorn)' {Quote(relPath)} 2>/dev/null",
+            TimeSpan.FromSeconds(5), ct).GetAwaiter().GetResult();
+        return r.ExitCode == 0;
+    }
+
+    private async Task<int?> FindListeningPortAsync(string containerName, int preferredPort, CancellationToken ct)
+    {
+        var py = $"pref={preferredPort}; ports=[]\n" +
+                 "for p in ('/proc/net/tcp','/proc/net/tcp6'):\n" +
+                 " try:\n" +
+                 "  for row in open(p).read().splitlines()[1:]:\n" +
+                 "   cols=row.split()\n" +
+                 "   if len(cols)>3 and cols[3]=='0A':\n" +
+                 "    port=int(cols[1].split(':')[1],16)\n" +
+                 "    if 1024<=port<=65535 and port not in ports: ports.append(port)\n" +
+                 " except Exception: pass\n" +
+                 "print(pref if pref in ports else (ports[0] if ports else ''))";
+        var nodeCheck = $"const f=require('fs');const p={preferredPort};const ps=new Set();for(const k of ['/proc/net/tcp','/proc/net/tcp6']){{try{{for(const l of f.readFileSync(k,'utf8').split('\\n').slice(1)){{const c=l.trim().split(/\\s+/);if(c[3]==='0A'){{const pt=parseInt(c[1].split(':')[1],16);if(pt>=1024&&pt<=65535)ps.add(pt);}}}}}}catch{{}}}}console.log(ps.has(p)?p:(ps.values().next().value||''));";
+        var r = await ExecContainerAsync(containerName, $"python3 -c {Quote(py)} 2>/dev/null || node -e {Quote(nodeCheck)} 2>/dev/null",
+            TimeSpan.FromSeconds(5), ct);
+        return int.TryParse(r.Stdout.Trim(), out var found) && found is >= 1024 and <= 65535 ? found : null;
+    }
+
+    private static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
 
     /// <summary>Stdio TCP bridge into the main run sandbox container loopback port (no host port exposed).</summary>
     public static System.Diagnostics.Process StartPreviewBridge(string containerName, int port)
@@ -925,13 +1180,15 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
     /// The project as a tar archive: no dependency or build folders, no links (a link could point
     /// anywhere on the host), nothing over the size limit. Entries are owned by <paramref name="uid"/>.
     /// </summary>
-    private async Task<Stream> ProjectTarAsync(string folder, int uid, CancellationToken ct)
+    private async Task<Stream?> ProjectTarAsync(string folder, int uid, CancellationToken ct)
     {
+        var count = 0;
         var ms = new MemoryStream();
         await using (var w = new TarWriter(ms, TarEntryFormat.Pax, leaveOpen: true))
         {
             foreach (var (full, rel, dir) in Walk(folder, ""))
             {
+                count++;
                 if (dir)
                 {
                     await w.WriteEntryAsync(new PaxTarEntry(TarEntryType.Directory, rel + "/") { Uid = uid, Gid = uid, Mode = (UnixFileMode)0b111_101_101 }, ct);
@@ -940,6 +1197,11 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
                 await using var data = File.OpenRead(full);
                 await w.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, rel) { Uid = uid, Gid = uid, Mode = (UnixFileMode)0b110_100_100, DataStream = data }, ct);
             }
+        }
+        if (count == 0)
+        {
+            await ms.DisposeAsync();
+            return null;
         }
         ms.Position = 0;
         return ms;

@@ -42,38 +42,171 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
 
     /// <summary>
     /// A static file server for a front end that names no dev server: plain Node (every image but .NET has it), serving
-    /// public/ if the project has one, else the project, on 127.0.0.1 only. The visual check's default.
+    /// public/, dist/, build/, or project root on 127.0.0.1 with SPA index.html deep-link fallback.
     /// </summary>
     public static string StaticServe(int port, string root) =>
         "node -e \"const h=require('http'),f=require('fs'),p=require('path');const r=p.resolve(process.argv[1]);" +
-        "const t={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml'," +
-        "'.png':'image/png','.jpg':'image/jpeg','.json':'application/json'};" +
-        "h.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]);let f2=p.join(r,u);if(!f2.startsWith(r)){s.statusCode=403;return s.end();}" +
-        "if(u.endsWith('/'))f2=p.join(f2,'index.html');f.readFile(f2,(e,b)=>{if(e){s.statusCode=404;return s.end('Not found');}" +
-        "s.setHeader('content-type',t[p.extname(f2)]||'application/octet-stream');s.end(b);});}).listen(Number(process.argv[2]),'127.0.0.1');\" " +
+        "const t={'.html':'text/html; charset=utf-8','.htm':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'," +
+        "'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.ico':'image/x-icon','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.wasm':'application/wasm','.json':'application/json'};" +
+        "const hasSpa=f.existsSync(p.join(r,'index.html'));" +
+        "h.createServer((q,s)=>{let u=decodeURIComponent((q.url||'/').split('?')[0]);let f2=p.join(r,u);if(!f2.startsWith(r)){s.statusCode=403;return s.end();}" +
+        "if(u.endsWith('/'))f2=p.join(f2,'index.html');f.readFile(f2,(e,b)=>{if(e){if(hasSpa&&!p.extname(u)&&String(q.headers.accept||'').includes('text/html')){return f.readFile(p.join(r,'index.html'),(e2,b2)=>{if(e2){s.statusCode=404;return s.end('Not found');}s.setHeader('content-type','text/html; charset=utf-8');s.end(b2);});}s.statusCode=404;return s.end('Not found');}" +
+        "s.setHeader('content-type',t[p.extname(f2).toLowerCase()]||'application/octet-stream');s.end(b);});}).listen(Number(process.argv[2]),'127.0.0.1');\" " +
         $"{root} {port}";
+
+    private static readonly string[] StaticRoots = ["public/index.html", "dist/index.html", "build/index.html", "index.html"];
+    private static readonly string[] NodeServerCandidates =
+        ["src/server.ts", "src/server.js", "src/server.mjs", "src/status-server.ts", "src/status-server.js", "server.ts", "server.js", "server.mjs", "src/index.ts", "src/index.js", "index.js"];
+
+    /// <summary>
+    /// Chooses the preview command inside the sandbox in priority order:
+    /// 1) Explicit .krevu/sandbox.json serve command
+    /// 2) package.json dev / preview / start script
+    /// 3) Runnable HTTP server entrypoints (Node / Python / .NET)
+    /// 4) Static web root (public/, dist/, build/, or root index.html with SPA fallback)
+    /// </summary>
+    public static (string Command, int Port) ResolvePreviewCommand(
+        SandboxSpec spec,
+        IReadOnlySet<string> sandboxFiles,
+        string? packageJsonText = null,
+        Func<string, bool>? isHttpEntry = null)
+    {
+        var port = spec.Port ?? DefaultPort;
+        if (spec.Serve is { Length: > 0 } custom)
+            return (custom, port);
+
+        if (!string.IsNullOrWhiteSpace(packageJsonText))
+        {
+            try
+            {
+                if (JsonNode.Parse(packageJsonText)?["scripts"] is JsonObject scripts)
+                {
+                    foreach (var key in new[] { "dev", "preview", "start" })
+                    {
+                        if (scripts[key] is JsonValue sv && sv.TryGetValue<string>(out var scriptVal) && !string.IsNullOrWhiteSpace(scriptVal))
+                            return ($"PORT={port} HOST=127.0.0.1 npm run --silent {key}", port);
+                    }
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+
+        foreach (var entry in NodeServerCandidates)
+        {
+            if (sandboxFiles.Contains(entry) && (isHttpEntry is null || isHttpEntry(entry)))
+                return ($"PORT={port} HOST=127.0.0.1 node {entry}", port);
+        }
+
+        if (isHttpEntry is not null)
+        {
+            foreach (var entry in sandboxFiles.Order(StringComparer.Ordinal))
+            {
+                if (!NodeServerCandidates.Contains(entry, StringComparer.OrdinalIgnoreCase)
+                    && IsRunnableJsTsFile(entry)
+                    && isHttpEntry(entry))
+                    return ($"PORT={port} HOST=127.0.0.1 node {entry}", port);
+            }
+        }
+
+        if (sandboxFiles.Contains("manage.py"))
+            return ($"python3 manage.py runserver 127.0.0.1:{port} --noreload", port);
+        if (sandboxFiles.Contains("app.py"))
+            return ($"PORT={port} HOST=127.0.0.1 python3 app.py", port);
+        if (sandboxFiles.Contains("main.py") && (isHttpEntry is null || isHttpEntry("main.py")))
+            return ($"PORT={port} HOST=127.0.0.1 python3 main.py", port);
+        if (spec.Stack == "dotnet" && sandboxFiles.Any(f => f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+            return ($"ASPNETCORE_URLS=http://127.0.0.1:{port} dotnet run --no-launch-profile", port);
+
+        foreach (var candidate in StaticRoots)
+        {
+            if (sandboxFiles.Contains(candidate))
+            {
+                var idx = candidate.IndexOf('/');
+                var root = idx > 0 ? candidate[..idx] : ".";
+                return (StaticServe(port, root), port);
+            }
+        }
+
+        return (StaticServe(port, "."), port);
+    }
+
+    private static bool IsRunnableJsTsFile(string relPath)
+    {
+        if (relPath.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!(relPath.EndsWith(".js", StringComparison.OrdinalIgnoreCase)
+            || relPath.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase)
+            || relPath.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
+            || relPath.EndsWith(".cjs", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (relPath.StartsWith("test/", StringComparison.OrdinalIgnoreCase)
+            || relPath.StartsWith("tests/", StringComparison.OrdinalIgnoreCase)
+            || relPath.StartsWith("__tests__/", StringComparison.OrdinalIgnoreCase)
+            || relPath.StartsWith("dist/", StringComparison.OrdinalIgnoreCase)
+            || relPath.StartsWith("build/", StringComparison.OrdinalIgnoreCase)
+            || relPath.Contains(".test.", StringComparison.OrdinalIgnoreCase)
+            || relPath.Contains(".spec.", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
 
     public static readonly string[] Stacks = ["node", "dotnet", "python"];
 
     /// <summary>Reads .krevu/sandbox.json if present, else detects the stack from the project's files.</summary>
     public static SandboxSpec Detect(string folder)
     {
+        string? ReadIfExists(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
+        bool Has(string pattern) => Directory.EnumerateFiles(folder, pattern, new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })
+            .Any(f => !f.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
+        var csprojTexts = Directory.EnumerateFiles(folder, "*.csproj", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true })
+            .Select(File.ReadAllText).ToList();
+        var pyprojectText = ReadIfExists(Path.Combine(folder, "pyproject.toml"));
+        var fileSet = new HashSet<string>(
+            Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true })
+                .Select(p => Path.GetRelativePath(folder, p).Replace('\\', '/')),
+            StringComparer.OrdinalIgnoreCase);
+        return DetectFromTexts(
+            ReadIfExists(Path.Combine(folder, ".krevu", "sandbox.json")),
+            ReadIfExists(Path.Combine(folder, "package.json")),
+            File.Exists(Path.Combine(folder, "package-lock.json")),
+            ReadIfExists(Path.Combine(folder, "requirements.txt")),
+            pyprojectText,
+            Has("*.py"),
+            Has("*.csproj") || Has("*.sln") || Has("*.slnx"),
+            csprojTexts,
+            fileSet);
+    }
+
+    /// <summary>Pure spec detector shared between host startup and live in-container refreshes.</summary>
+    public static SandboxSpec DetectFromTexts(
+        string? sandboxJson,
+        string? packageJson,
+        bool hasPackageLock,
+        string? requirementsTxt,
+        string? pyprojectText,
+        bool hasPyFiles,
+        bool hasDotnetProjectFiles,
+        IReadOnlyList<string> csprojTexts,
+        IReadOnlySet<string>? files = null)
+    {
         JsonObject? cfg = null;
-        var cfgPath = Path.Combine(folder, ".krevu", "sandbox.json");
-        if (File.Exists(cfgPath))
+        if (!string.IsNullOrEmpty(sandboxJson))
         {
-            try { cfg = JsonNode.Parse(File.ReadAllText(cfgPath)) as JsonObject; }
+            try { cfg = JsonNode.Parse(sandboxJson) as JsonObject; }
             catch (System.Text.Json.JsonException) { cfg = null; }
         }
         string? C(string name) => cfg?[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Trim().Length > 0 ? s.Trim() : null;
 
-        var stack = C("stack")?.ToLowerInvariant() ?? DetectStack(folder);
+        var stack = C("stack")?.ToLowerInvariant()
+            ?? (!string.IsNullOrEmpty(packageJson) ? "node"
+                : hasDotnetProjectFiles || csprojTexts.Count > 0 ? "dotnet"
+                : requirementsTxt is not null || pyprojectText is not null || hasPyFiles ? "python"
+                : "node");
         if (!Stacks.Contains(stack)) stack = "node";
         var spec = stack switch
         {
-            "dotnet" => Dotnet(folder),
-            "python" => Python(folder),
-            _ => Node(folder),
+            "dotnet" => DotnetFromTexts(csprojTexts),
+            "python" => PythonFromText(requirementsTxt, pyprojectText, files),
+            _ => NodeFromText(packageJson, hasPackageLock, files),
         };
         int? port = cfg?["port"] is JsonValue pv && pv.TryGetValue<int>(out var pi) && pi is > 1023 and < 65536 ? pi : spec.Port;
         return spec with { Check = C("check") ?? spec.Check, Test = C("test") ?? spec.Test, Serve = C("serve") ?? spec.Serve, Port = port };
@@ -90,25 +223,14 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         return obj.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
-    private static string DetectStack(string folder)
-    {
-        bool Has(string pattern) => Directory.EnumerateFiles(folder, pattern, new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })
-            .Any(f => !f.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
-        if (File.Exists(Path.Combine(folder, "package.json"))) return "node";
-        if (Has("*.csproj") || Has("*.sln") || Has("*.slnx")) return "dotnet";
-        if (File.Exists(Path.Combine(folder, "requirements.txt")) || File.Exists(Path.Combine(folder, "pyproject.toml")) || Has("*.py")) return "python";
-        return "node";
-    }
-
-    private static SandboxSpec Node(string folder)
+    private static SandboxSpec NodeFromText(string? packageJsonText, bool hasPackageLock, IReadOnlySet<string>? files)
     {
         JsonObject? scripts = null, deps = null, devDeps = null;
-        var pkg = Path.Combine(folder, "package.json");
-        if (File.Exists(pkg))
+        if (!string.IsNullOrEmpty(packageJsonText))
         {
             try
             {
-                var j = JsonNode.Parse(File.ReadAllText(pkg)) as JsonObject;
+                var j = JsonNode.Parse(packageJsonText) as JsonObject;
                 scripts = j?["scripts"] as JsonObject;
                 deps = j?["dependencies"] as JsonObject;
                 devDeps = j?["devDependencies"] as JsonObject;
@@ -118,7 +240,7 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         string? Script(params string[] names) => names.FirstOrDefault(n => scripts?[n] is not null) is { } n ? $"npm run --silent {n}" : null;
         var test = scripts?["test"] is not null ? "npm test --silent" : null;
         string? install, problem = null;
-        if (File.Exists(Path.Combine(folder, "package-lock.json"))) install = "npm ci --no-audit --no-fund";
+        if (hasPackageLock) install = "npm ci --no-audit --no-fund";
         else
         {
             install = "npm install --no-audit --no-fund --no-package-lock";
@@ -127,7 +249,7 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             if (loose.Count > 0) problem = $"npm install needs a package-lock.json or exact versions; not pinned: {string.Join(", ", loose)}.";
         }
         var any = (deps?.Count ?? 0) + (devDeps?.Count ?? 0) > 0;
-        var (serve, port) = DetectNodeServe(folder, scripts, deps, devDeps);
+        var (serve, port) = DetectNodeServe(files, scripts, deps, devDeps);
         return new SandboxSpec("node", Script("typecheck", "build", "lint"), test, install, "npm", any ? problem : null, any)
         {
             Serve = serve,
@@ -135,11 +257,11 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         };
     }
 
-    private static (string? Serve, int? Port) DetectNodeServe(string folder, JsonObject? scripts, JsonObject? deps, JsonObject? devDeps)
+    private static (string? Serve, int? Port) DetectNodeServe(IReadOnlySet<string>? files, JsonObject? scripts, JsonObject? deps, JsonObject? devDeps)
     {
         bool HasPkg(string name) => deps?[name] is not null || devDeps?[name] is not null;
-        var hasVite = HasPkg("vite") || File.Exists(Path.Combine(folder, "vite.config.ts"))
-            || File.Exists(Path.Combine(folder, "vite.config.js")) || File.Exists(Path.Combine(folder, "vite.config.mjs"));
+        bool HasFile(string rel) => files?.Contains(rel) ?? false;
+        var hasVite = HasPkg("vite") || HasFile("vite.config.ts") || HasFile("vite.config.js") || HasFile("vite.config.mjs");
         if (hasVite)
         {
             if (scripts?["preview"] is not null)
@@ -149,29 +271,22 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         }
         if (HasPkg("next") && scripts?["dev"] is not null)
             return ($"npm run --silent dev -- -H 127.0.0.1 -p {DefaultPort}", DefaultPort);
-        return DetectStaticServe(folder);
-    }
-
-    private static (string? Serve, int? Port) DetectStaticServe(string folder)
-    {
-        if (File.Exists(Path.Combine(folder, "index.html")))
-            return (StaticServe(DefaultPort, "."), DefaultPort);
-        if (File.Exists(Path.Combine(folder, "public", "index.html")))
-            return (StaticServe(DefaultPort, "public"), DefaultPort);
+        if (HasFile("index.html")) return (StaticServe(DefaultPort, "."), DefaultPort);
+        if (HasFile("public/index.html")) return (StaticServe(DefaultPort, "public"), DefaultPort);
         return (null, null);
     }
 
-    private static SandboxSpec Python(string folder)
+    private static SandboxSpec PythonFromText(string? requirementsText, string? pyprojectText, IReadOnlySet<string>? files)
     {
-        var req = Path.Combine(folder, "requirements.txt");
-        var pyproj = Path.Combine(folder, "pyproject.toml");
         string? install = null, problem = null;
         var pytest = false;
         var hasFastApi = false;
         var hasFlask = false;
-        if (File.Exists(req))
+        var anyReq = false;
+        if (requirementsText is not null)
         {
-            var lines = File.ReadAllLines(req).Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0).ToList();
+            var lines = requirementsText.Split('\n').Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0).ToList();
+            anyReq = lines.Count > 0;
             pytest = lines.Any(l => l.StartsWith("pytest", StringComparison.OrdinalIgnoreCase));
             hasFastApi = lines.Any(l => l.StartsWith("fastapi", StringComparison.OrdinalIgnoreCase) || l.StartsWith("uvicorn", StringComparison.OrdinalIgnoreCase));
             hasFlask = lines.Any(l => l.StartsWith("flask", StringComparison.OrdinalIgnoreCase));
@@ -179,30 +294,29 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             install = "pip install --user --no-warn-script-location -r requirements.txt";
             if (loose.Count > 0) problem = $"pip install needs pinned versions (name==version); not pinned: {string.Join(", ", loose)}.";
         }
-        else if (File.Exists(pyproj))
+        else if (pyprojectText is not null)
         {
-            var content = File.ReadAllText(pyproj);
-            pytest = content.Contains("pytest", StringComparison.OrdinalIgnoreCase);
-            hasFastApi = content.Contains("fastapi", StringComparison.OrdinalIgnoreCase) || content.Contains("uvicorn", StringComparison.OrdinalIgnoreCase);
-            hasFlask = content.Contains("flask", StringComparison.OrdinalIgnoreCase);
+            anyReq = true;
+            pytest = pyprojectText.Contains("pytest", StringComparison.OrdinalIgnoreCase);
+            hasFastApi = pyprojectText.Contains("fastapi", StringComparison.OrdinalIgnoreCase) || pyprojectText.Contains("uvicorn", StringComparison.OrdinalIgnoreCase);
+            hasFlask = pyprojectText.Contains("flask", StringComparison.OrdinalIgnoreCase);
             install = "pip install --user --no-warn-script-location -e .";
         }
         else problem = "There is no requirements.txt or pyproject.toml to install from.";
         var test = pytest ? "python -m pytest -q -rA -p no:cacheprovider" : "python -m unittest discover -v";
-        var anyReq = (File.Exists(req) && File.ReadAllLines(req).Any(l => l.Split('#')[0].Trim().Length > 0)) || File.Exists(pyproj);
+        bool HasFile(string rel) => files?.Contains(rel) ?? false;
         string? serve = null;
         int? port = null;
         if (hasFastApi)
         {
-            var entry = File.Exists(Path.Combine(folder, "main.py")) ? "main:app"
-                : File.Exists(Path.Combine(folder, "app.py")) ? "app:app" : null;
+            var entry = HasFile("main.py") ? "main:app" : HasFile("app.py") ? "app:app" : null;
             if (entry is not null)
             {
                 serve = $"python -m uvicorn {entry} --host 127.0.0.1 --port {DefaultPort}";
                 port = DefaultPort;
             }
         }
-        else if (hasFlask && File.Exists(Path.Combine(folder, "app.py")))
+        else if (hasFlask && HasFile("app.py"))
         {
             serve = $"python -m flask --app app run --host=127.0.0.1 --port={DefaultPort}";
             port = DefaultPort;
@@ -214,16 +328,15 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
         };
     }
 
-    private static SandboxSpec Dotnet(string folder)
+    private static SandboxSpec DotnetFromTexts(IReadOnlyList<string> csprojTexts)
     {
-        var projects = Directory.EnumerateFiles(folder, "*.csproj", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true }).ToList();
         string? problem = null;
         var loose = new List<string>();
-        foreach (var p in projects)
-            foreach (Match m in Regex.Matches(File.ReadAllText(p), "<PackageReference\\s+Include=\"([^\"]+)\"(?:\\s+Version=\"([^\"]*)\")?"))
+        foreach (var text in csprojTexts)
+            foreach (Match m in Regex.Matches(text, "<PackageReference\\s+Include=\"([^\"]+)\"(?:\\s+Version=\"([^\"]*)\")?"))
                 if (!m.Groups[2].Success || m.Groups[2].Value.IndexOfAny(['*', '[', '(', ',']) >= 0 || m.Groups[2].Value.Length == 0) loose.Add(m.Groups[1].Value);
         if (loose.Count > 0) problem = $"dotnet restore needs exact package versions; not pinned: {string.Join(", ", loose.Distinct())}.";
-        var anyPackages = projects.Any(p => File.ReadAllText(p).Contains("<PackageReference", StringComparison.Ordinal));
+        var anyPackages = csprojTexts.Any(t => t.Contains("<PackageReference", StringComparison.Ordinal));
         return new SandboxSpec("dotnet", "dotnet build -nologo -v q -clp:ErrorsOnly", "dotnet test -nologo -v q --logger \"console;verbosity=normal\"",
             "dotnet restore -nologo", "dotnet", problem, anyPackages);
     }

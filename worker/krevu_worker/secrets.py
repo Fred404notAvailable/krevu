@@ -15,6 +15,9 @@ PATTERNS = [
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "Google API key"),
     (re.compile(r"\b(?:sk-(?:proj-|ant-)?|gsk_)[A-Za-z0-9_\-]{20,}\b"), "API key"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"), "JWT"),
+    (re.compile(r"\b(?:hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_\-]{20,})\b"), "API token"),
+    (re.compile(r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^/\s:@]+:[^/\s@]+@"), "database credentials"),
+    (re.compile(r"(?i)\bAuthorization:\s*Bearer\s+[A-Za-z0-9._\-]{20,}"), "bearer token"),
 ]
 
 

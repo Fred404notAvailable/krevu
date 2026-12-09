@@ -72,6 +72,9 @@ public sealed class KrevuOptions
     /// <summary>Maximum concurrent executing runs (0 = unlimited). Config Krevu:MaxConcurrentRuns, else KREVU_MAX_CONCURRENT_RUNS.</summary>
     public int MaxConcurrentRuns { get; init; }
 
+    /// <summary>Per-IP requests per minute allowed on sensitive mutation routes (0 = disabled). Config Krevu:RateLimitPerMinute, else KREVU_RATE_LIMIT_PER_MINUTE (default 120).</summary>
+    public int RateLimitPerMinute { get; init; } = 120;
+
     public string DatabasePath => Path.Combine(DataDir, "krevu.db");
     public string LogDir => Path.Combine(DataDir, "logs");
 
@@ -96,6 +99,7 @@ public sealed class KrevuOptions
         if (mode is not ("scripted" or "deepseek" or "groq"))
             throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted, deepseek, or groq.");
         var maxConcurrent = int.TryParse(k["MaxConcurrentRuns"] ?? Env("KREVU_MAX_CONCURRENT_RUNS"), out var mc) && mc > 0 ? mc : 0;
+        var rateLimit = int.TryParse(k["RateLimitPerMinute"] ?? Env("KREVU_RATE_LIMIT_PER_MINUTE"), out var rl) && rl >= 0 ? rl : 120;
 
         return new KrevuOptions
         {
@@ -108,6 +112,7 @@ public sealed class KrevuOptions
             ModelMode = mode,
             GitExe = k["Git:Exe"] ?? "git",
             MaxConcurrentRuns = maxConcurrent,
+            RateLimitPerMinute = rateLimit,
             Eval = bool.TryParse(k["Eval"], out var ev) ? ev : Env("KREVU_EVAL") == "1",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),

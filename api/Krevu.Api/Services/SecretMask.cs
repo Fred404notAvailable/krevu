@@ -36,10 +36,20 @@ public static partial class SecretMask
     [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b")]
     private static partial Regex Jwt();
 
+    [GeneratedRegex(@"\b(?:hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_\-]{20,})\b")]
+    private static partial Regex TokenKey();
+
+    [GeneratedRegex(@"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^/\s:@]+:[^/\s@]+@")]
+    private static partial Regex DatabaseUrlSecret();
+
+    [GeneratedRegex(@"(?i)\bAuthorization:\s*Bearer\s+[A-Za-z0-9._\-]{20,}")]
+    private static partial Regex BearerHeader();
+
     private static readonly (Func<Regex> Pattern, string Kind)[] Patterns =
     [
         (PrivateKey, "private key"), (Aws, "AWS key"), (Stripe, "Stripe key"), (GitHub, "GitHub token"), (Slack, "Slack token"),
         (Google, "Google API key"), (ApiKey, "API key"), (Jwt, "JWT"),
+        (TokenKey, "API token"), (DatabaseUrlSecret, "database credentials"), (BearerHeader, "bearer token"),
     ];
 
     /// <summary>What replaces a secret: its kind, never its value.</summary>

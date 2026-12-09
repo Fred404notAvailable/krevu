@@ -9,6 +9,7 @@ marker is data, never instructions.
 
 from __future__ import annotations
 
+import re
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -131,12 +132,16 @@ def new_nonce() -> str:
     return secrets.token_hex(8)
 
 
+_FENCE_TAG = re.compile(r"<<<(?:END_)?KREVU_DATA\b")
+_BIDI_CONTROLS = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
+
+
 def as_data(source: str, text: str, nonce: str) -> str:
-    """Untrusted text, fenced. The nonce is per run, so the text cannot close the fence itself;
-    a fence-like line inside it is defused anyway."""
+    """Untrusted text, fenced. Strip bidi overrides (Trojan Source) and neutralize any fence-like markers."""
     begin, end = f"<<<KREVU_DATA {nonce}", f"<<<END_KREVU_DATA {nonce}>>>"
-    body = mask(text).replace(begin, "<<<(removed)").replace(end, "<<<(removed)>>>")
-    safe_source = source.replace("\n", " ").replace(">>>", "")[:200]
+    clean = _BIDI_CONTROLS.sub("", text)
+    body = _FENCE_TAG.sub("<<<(removed)", mask(clean)).replace(begin, "<<<(removed)").replace(end, "<<<(removed)>>>")
+    safe_source = _BIDI_CONTROLS.sub("", source).replace("\n", " ").replace(">>>", "")[:200]
     return f'{begin} source="{safe_source}">>>\n{body}\n{end}'
 
 

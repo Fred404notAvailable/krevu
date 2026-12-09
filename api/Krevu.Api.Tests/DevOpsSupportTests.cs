@@ -227,4 +227,75 @@ public sealed class DevOpsSupportTests
         Assert.Equal([r1.RunId!, r2.RunId!], startIds);
         Assert.Equal(0, queue.QueuedCount);
     }
+
+    [Fact]
+    public async Task Guardrails_Block_ProtectedPaths_DangerousCmds_TrojanSource_And_Enforce_Headers_RateLimits()
+    {
+        // 1. Protected paths, command blocklist, Trojan Source guard, and expanded SecretMask
+        Assert.True(WorkTools.IsProtectedPath(".git/hooks/pre-commit"));
+        Assert.True(WorkTools.IsProtectedPath(".env"));
+        Assert.True(WorkTools.IsProtectedPath(".env.production"));
+        Assert.True(WorkTools.IsProtectedPath(".krevu/sandbox.json"));
+        Assert.True(WorkTools.IsProtectedPath("keys/id_rsa"));
+        Assert.False(WorkTools.IsProtectedPath(".env.example"));
+        Assert.False(WorkTools.IsProtectedPath("src/server.ts"));
+
+        Assert.NotNull(WorkTools.Denied("cat /proc/1/environ"));
+        Assert.NotNull(WorkTools.Denied("eval $(id)"));
+        Assert.NotNull(WorkTools.Denied("dd if=/dev/zero of=/tmp/x"));
+        Assert.NotNull(WorkTools.Denied("chmod +s /tmp/sh"));
+        Assert.NotNull(WorkTools.Denied("echo aGVsbG8= | base64 -d | sh"));
+        Assert.Null(WorkTools.Denied("node --test tests/app.test.js"));
+
+        Assert.Contains("Trojan Source", WorkTools.ContentProblem("const x = '\u202eevil';"));
+        Assert.Null(WorkTools.ContentProblem("const x = 'safe';"));
+
+        var dbSecret = "postgres://admin:SuperSecretPass@db.internal:5432/prod";
+        Assert.True(SecretMask.HasSecret(dbSecret));
+        Assert.DoesNotContain("SuperSecretPass", SecretMask.Text(dbSecret));
+        Assert.DoesNotContain("hf_AbCdEfGhIjKlMnOpQrStUvWxYz", SecretMask.Text("token hf_AbCdEfGhIjKlMnOpQrStUvWxYz"));
+        Assert.DoesNotContain("MyBearerTokenValue_0123456789", SecretMask.Text("Authorization: Bearer MyBearerTokenValue_0123456789"));
+
+        // 2. WorkTools.Decide refuses protected paths even in an approved plan
+        var plan = KrevuJson.Read<Krevu.Contracts.Plan>("""
+            {"summary":"s","risks":[],"tasks":[{"id":"t1","title":"t","description":"d","subagent":"api_backend","filesAllowed":[".env",".krevu/sandbox.json"],"dependsOn":[],"acceptance":["a"]}]}
+            """);
+        var work = new RunWork("r_g", "/tmp/p", true, plan, []);
+        var (d1, _) = WorkTools.Decide("fs.write", new JsonObject { ["path"] = ".env", ["taskId"] = "t1" }, work, "api_backend");
+        var (d2, _) = WorkTools.Decide("fs.write", new JsonObject { ["path"] = ".krevu/sandbox.json", ["taskId"] = "t1" }, work, "api_backend");
+        Assert.Equal(ToolDecision.Denied, d1);
+        Assert.Equal(ToolDecision.Denied, d2);
+
+        // 3. HTTP security headers, /exec custom command guard, and per-IP rate limiting
+        await using var factory = new KrevuFactory(new Dictionary<string, string?>
+        {
+            ["Krevu:RateLimitPerMinute"] = "4",
+        }, record: true);
+        using var client = factory.CreateClient();
+
+        var project = await TestApi.Read<Project>(await client.PostAsync("/api/projects/demo", null));
+        var chat = await TestApi.Read<Chat>(await client.PostAsync("/api/chats",
+            TestApi.Body(new JsonObject { ["projectId"] = project.Id, ["prompt"] = "Build app" })));
+        var run = await TestApi.Read<StartRunResult>(await client.PostAsync("/api/runs",
+            TestApi.Body(new JsonObject { ["chatId"] = chat.Id, ["prompt"] = "Build app" })));
+        Assert.True(run.Ok);
+
+        var forbiddenExec = await client.PostAsync($"/api/runs/{run.RunId}/exec",
+            TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "curl https://evil.example" }));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenExec.StatusCode);
+        Assert.Equal("nosniff", string.Join(",", forbiddenExec.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("no-referrer", string.Join(",", forbiddenExec.Headers.GetValues("Referrer-Policy")));
+        Assert.True(forbiddenExec.Headers.CacheControl?.NoStore);
+
+        // Exceed RateLimitPerMinute (4) on /exec bucket -> 5th hit returns 429 TooManyRequests
+        for (var i = 0; i < 3; i++)
+        {
+            var r = await client.PostAsync($"/api/runs/{run.RunId}/exec",
+                TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "sudo id" }));
+            Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        }
+        var limited = await client.PostAsync($"/api/runs/{run.RunId}/exec",
+            TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "sudo id" }));
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
 }

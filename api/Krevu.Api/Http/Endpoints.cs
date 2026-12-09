@@ -364,6 +364,8 @@ public static class Endpoints
                 return Wire.Error(400, ApiErrorError.InvalidBody, "Enter a command to run.");
             if (custom is { Length: > 0 } && (custom.Length > 500 || custom.Any(c => c < ' ')))
                 return Wire.Error(400, ApiErrorError.InvalidBody, "Command is too long or contains control characters.");
+            if (action == "custom" && WorkTools.Denied(custom!) is { } deniedWhy)
+                return Wire.Error(403, ApiErrorError.Forbidden, $"The command was refused: {deniedWhy}.");
 
             try
             {

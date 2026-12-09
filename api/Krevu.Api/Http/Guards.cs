@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Krevu.Api.Services;
 using Krevu.Api.Worker;
 using Krevu.Contracts;
@@ -5,16 +6,17 @@ using Krevu.Contracts;
 namespace Krevu.Api.Http;
 
 /// <summary>
-/// Runs before every endpoint. /internal needs the worker's token (checked before the
-/// body is read) and refuses browsers. Elsewhere a request from an origin not on the
-/// list is refused, a WebSocket must come from an allowed origin, and when local
-/// passcode auth is enabled, every /api/* endpoint (REST, WebSocket, IDE/preview proxy)
-/// requires an authenticated session.
+/// Runs before every endpoint. Enforces /internal worker tokens, allowed CORS/WebSocket origins,
+/// local passcode sessions, HTTP security response headers, and per-IP rate limiting on sensitive endpoints.
 /// </summary>
 public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLink link, PasscodeService? passcode = null)
 {
+    private readonly ConcurrentDictionary<string, Queue<long>> _hits = new();
+
     public async Task InvokeAsync(HttpContext ctx)
     {
+        ApplySecurityHeaders(ctx);
+
         var origin = ctx.Request.Headers.Origin.ToString();
         if (ctx.Request.Path.StartsWithSegments("/internal"))
         {
@@ -42,7 +44,63 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
                 return;
             }
         }
+
+        if (options.RateLimitPerMinute > 0 && IsRateLimitedRoute(ctx.Request.Method, ctx.Request.Path))
+        {
+            var key = $"{ctx.Connection.RemoteIpAddress?.ToString() ?? "local"}:{RateBucket(ctx.Request.Path)}";
+            if (!AllowHit(key, options.RateLimitPerMinute))
+            {
+                ctx.Response.Headers.RetryAfter = "60";
+                await Refuse(ctx, 429, ApiErrorError.Forbidden, "Too many requests; please wait a moment and try again.");
+                return;
+            }
+        }
+
         await next(ctx);
+    }
+
+    private static void ApplySecurityHeaders(HttpContext ctx)
+    {
+        var h = ctx.Response.Headers;
+        h.TryAdd("X-Content-Type-Options", "nosniff");
+        h.TryAdd("Referrer-Policy", "no-referrer");
+        var path = ctx.Request.Path.Value ?? "";
+        if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/internal/", StringComparison.OrdinalIgnoreCase))
+            h.TryAdd("Cache-Control", "no-store");
+    }
+
+    private static bool IsRateLimitedRoute(string method, PathString path)
+    {
+        if (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method)) return false;
+        var p = path.Value ?? "";
+        return p.Equals("/api/runs", StringComparison.OrdinalIgnoreCase)
+            || p.EndsWith("/exec", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("/api/secrets/", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("/api/sandbox/prune", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string RateBucket(PathString path)
+    {
+        var p = path.Value ?? "";
+        if (p.EndsWith("/exec", StringComparison.OrdinalIgnoreCase)) return "exec";
+        if (p.StartsWith("/api/secrets/", StringComparison.OrdinalIgnoreCase)) return "secrets";
+        if (p.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)) return "unlock";
+        return "mut";
+    }
+
+    private bool AllowHit(string key, int limitPerMinute)
+    {
+        var nowMs = Environment.TickCount64;
+        var cutoff = nowMs - 60_000L;
+        var q = _hits.GetOrAdd(key, _ => new Queue<long>());
+        lock (q)
+        {
+            while (q.Count > 0 && q.Peek() < cutoff) q.Dequeue();
+            if (q.Count >= limitPerMinute) return false;
+            q.Enqueue(nowMs);
+            return true;
+        }
     }
 
     private static bool IsPublicAuthRoute(PathString path) =>

@@ -74,7 +74,37 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
         (new(@"\b(pip\d*(\.\d+)?|python\d*(\.\d+)?\s+-m\s+pip)\s+(install|download|uninstall)\b"), "install packages with deps.install, not shell.run"),
         (new(@"\bdotnet\s+(restore|add\s+\S*\s*package|nuget|tool\s+install|workload)\b"), "install packages with deps.install, not shell.run"),
         (new(@"\bgit\s+(push|fetch|pull|clone|remote|submodule)\b"), "git commands that reach a remote are not allowed"),
+        (new(@"\b(eval|nohup|setsid|disown)\b"), "dynamic eval or detached background shells are not allowed"),
+        (new(@"\bbase64\s+(-d|--decode)\b.*\|"), "piping decoded payloads into another command is not allowed"),
+        (new(@"/proc/(?:1|self|\d+)/environ\b|\b(printenv|env)\b(\s*\|\s*|\s*$|\s*>|\s*;)"), "reading environment secrets is not allowed"),
+        (new(@"\b(mkfs|fdisk)\b|\bdd\s+if=|\bchmod\s+(?:[ugo]*\+s|[427]\d{3})\b"), "disk-wiping or setuid privilege escalation commands are not allowed"),
     ];
+
+    /// <summary>Paths an agent may never write, patch, or delete (secrets, git internals, sandbox policy).</summary>
+    public static bool IsProtectedPath(string path)
+    {
+        var lower = path.ToLowerInvariant();
+        var file = lower.Contains('/') ? lower[(lower.LastIndexOf('/') + 1)..] : lower;
+        if (lower == ".git" || lower.StartsWith(".git/", StringComparison.Ordinal)) return true;
+        if (lower == ".krevu/sandbox.json") return true;
+        if (lower == ".ssh" || lower.StartsWith(".ssh/", StringComparison.Ordinal)) return true;
+        if (file == ".env" || (file.StartsWith(".env.", StringComparison.Ordinal) && file is not (".env.example" or ".env.sample" or ".env.template"))) return true;
+        if (file is "id_rsa" or "id_ed25519" or "id_ecdsa" || file.EndsWith(".pem", StringComparison.Ordinal) || file.EndsWith(".key", StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>Reject invisible Unicode bidirectional override/isolate controls (Trojan Source) or oversized files.</summary>
+    public static string? ContentProblem(string content)
+    {
+        foreach (var ch in content)
+        {
+            if (ch is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069'))
+                return "content contains disallowed bidirectional control characters (Trojan Source guard)";
+        }
+        return Encoding.UTF8.GetByteCount(content) > MaxWriteBytes
+            ? $"the content is over {MaxWriteBytes / 1024} KiB"
+            : null;
+    }
 
     /// <summary>Why the command is refused, or null.</summary>
     public static string? Denied(string command)
@@ -116,6 +146,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
             var (path, problem) = SandboxPath.Normalize(Str("path"));
             if (path is null) return (ToolDecision.Denied, $"{Str("path") ?? "(no path)"}: {problem}");
             if (path == ".") return (ToolDecision.Denied, "name a file, not the project folder");
+            if (IsProtectedPath(path)) return (ToolDecision.Denied, $"{path} is a protected configuration, secret, or git path.");
             var (files, why) = AllowedFor(work, Str("taskId"), subagent);
             if (files is null) return (ToolDecision.Denied, why!);
             if (!files.Contains(path))
@@ -255,8 +286,8 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                     if (await CheckIdeConflictAsync(work.RunId, path!, ct) is { } conflict) return conflict;
                     var content = Str("content");
                     if (content is null) return ToolOutcome.Error("invalid_arguments", "fs.write needs content.");
+                    if (ContentProblem(content) is { } problem) return ToolOutcome.Error("invalid_arguments", problem + ".");
                     var bytes = Encoding.UTF8.GetBytes(content);
-                    if (bytes.Length > MaxWriteBytes) return ToolOutcome.Error("invalid_arguments", $"The content is over {MaxWriteBytes / 1024} KiB.");
                     var before = await TryReadAsync(work.RunId, path!, ct);
                     await sandbox.WriteFileAsync(work.RunId, path!, bytes, ct);
                     await MarkAgentEditAsync(work.RunId, path!, ct);
@@ -281,6 +312,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                         if (text.IndexOf(find, at + find.Length, StringComparison.Ordinal) >= 0) return ToolOutcome.Error("invalid_arguments", $"edit {n}: the text to find appears more than once in {path}; include more of the lines around it.");
                         text = string.Concat(text.AsSpan(0, at), replace, text.AsSpan(at + find.Length));
                     }
+                    if (ContentProblem(text) is { } patchProblem) return ToolOutcome.Error("invalid_arguments", patchProblem + ".");
                     await sandbox.WriteFileAsync(work.RunId, path!, Encoding.UTF8.GetBytes(text), ct);
                     await MarkAgentEditAsync(work.RunId, path!, ct);
                     var (added, removed) = LineDiff.Count(current, text);

@@ -106,4 +106,29 @@ public sealed class DevOpsSupportTests
         Assert.Equal("https://api.groq.com/openai/v1/chat/completions", handler.Requests[0].Url);
         Assert.DoesNotContain("\"thinking\"", handler.Requests[0].Body);
     }
+
+    [Fact]
+    public async Task Exec_Endpoint_Validates_Run_State_And_Action()
+    {
+        await using var factory = new KrevuFactory(record: true);
+        using var client = factory.CreateClient();
+
+        var missing = await client.PostAsync("/api/runs/run_missing/exec", TestApi.Body(new JsonObject { ["action"] = "test" }));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        var project = await TestApi.Read<Project>(await client.PostAsync("/api/projects/demo", null));
+        var chat = await TestApi.Read<Chat>(await client.PostAsync("/api/chats",
+            TestApi.Body(new JsonObject { ["projectId"] = project.Id, ["prompt"] = "Build app" })));
+        var started = await TestApi.Read<StartRunResult>(await client.PostAsync("/api/runs",
+            TestApi.Body(new JsonObject { ["chatId"] = chat.Id, ["prompt"] = "Build app" })));
+        Assert.True(started.Ok);
+
+        var badAction = await client.PostAsync($"/api/runs/{started.RunId}/exec",
+            TestApi.Body(new JsonObject { ["action"] = "bad" }));
+        Assert.Equal(HttpStatusCode.BadRequest, badAction.StatusCode);
+
+        var emptyCustom = await client.PostAsync($"/api/runs/{started.RunId}/exec",
+            TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "  " }));
+        Assert.Equal(HttpStatusCode.BadRequest, emptyCustom.StatusCode);
+    }
 }

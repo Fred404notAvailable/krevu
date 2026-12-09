@@ -4,6 +4,8 @@ import { Pane, Tabs } from '../../components/Pane';
 import { ParticleIcon, StatusDot } from '../../particles/ParticleSurface';
 import { modLabel } from '../../lib/keys';
 import type { LogLine, RunView } from '../runs/runView';
+import { OutputPanel } from './OutputPanel';
+import type { ShowcaseFile } from './showcase';
 import { useWorkspace } from './store';
 import { terminalSummary } from './terminalSummary';
 
@@ -95,6 +97,7 @@ function Tests({ view }: { view: RunView }) {
 
 interface TerminalPaneProps {
   view: RunView | null;
+  files?: ReadonlyArray<ShowcaseFile>;
   /** Always open, with no collapse button (narrow screens). */
   forceOpen?: boolean;
   /** Open or collapsed, when the page keeps its own state (the IDE); defaults to the Workspace's. */
@@ -112,7 +115,7 @@ interface TerminalPaneProps {
  * Logs and tests. Collapsed, it is a 32 px status bar that says how the tests
  * stand; Ctrl or Cmd + J or the chevron opens it.
  */
-export function TerminalPane({ view, forceOpen = false, mode: modeProp, onMode, problems, headerActions, onHeaderDoubleClick, headerHint }: TerminalPaneProps) {
+export function TerminalPane({ view, files = [], forceOpen = false, mode: modeProp, onMode, problems, headerActions, onHeaderDoubleClick, headerHint }: TerminalPaneProps) {
   const tab = useWorkspace((s) => s.termTab);
   const setTab = useWorkspace((s) => s.setTermTab);
   const wsMode = useWorkspace((s) => s.terminal);
@@ -153,6 +156,7 @@ export function TerminalPane({ view, forceOpen = false, mode: modeProp, onMode, 
         <Tabs label="Terminal views" value={shownTab} onChange={setTab} items={[
           { id: 'terminal', label: 'Logs' },
           { id: 'tests', label: failing ? `Tests (${failing} failing)` : 'Tests' },
+          { id: 'output', label: 'Output' },
           ...(problems ? [{ id: 'problems' as const, label: problems.label }] : []),
         ]} />
         {headerActions}
@@ -164,6 +168,7 @@ export function TerminalPane({ view, forceOpen = false, mode: modeProp, onMode, 
       </>}
     >
       {shownTab === 'problems' && problems ? problems.node
+        : shownTab === 'output' ? <OutputPanel view={view} files={files} />
         : !view ? <p className="m-0 px-4 py-3 text-[13px] text-mute">Logs appear here when a run starts.</p>
         : shownTab === 'terminal' ? <Logs view={view} /> : <Tests view={view} />}
     </Pane>

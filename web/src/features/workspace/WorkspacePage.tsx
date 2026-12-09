@@ -177,7 +177,7 @@ export function WorkspacePage() {
           <div className="flex min-h-0 flex-1 flex-col">
             {pane === 'run' && <RunPanel cur={cur} />}
             {pane === 'code' && <EditorPane cur={cur} />}
-            {pane === 'terminal' && <TerminalPane view={cur.view} forceOpen />}
+            {pane === 'terminal' && <TerminalPane view={cur.view} files={cur.files} forceOpen />}
           </div>
         </div>
       ) : (
@@ -186,7 +186,7 @@ export function WorkspacePage() {
           height={size.h}
           strip={<ErrorBoundary area="the pipeline"><PipelineStrip view={cur.view} onSelect={onSelect} /></ErrorBoundary>}
           editor={<ErrorBoundary area="the editor"><EditorPane cur={cur} /></ErrorBoundary>}
-          terminal={<ErrorBoundary area="the terminal"><TerminalPane view={cur.view} /></ErrorBoundary>}
+          terminal={<ErrorBoundary area="the terminal"><TerminalPane view={cur.view} files={cur.files} /></ErrorBoundary>}
           terminalMode={terminal}
           editorShare={layout.editor}
           onEditorShare={(v) => setLayout((l) => ({ ...l, editor: v }))}

@@ -340,6 +340,83 @@ public static class Endpoints
         app.MapPost("/api/runs/{id}/undo", (string id, RunService runs, CancellationToken ct) =>
             runs.UndoAsync(id, ct));
 
+        app.MapPost("/api/runs/{id}/exec", async (string id, HttpRequest req, KrevuDb db, RunService runs, ProjectService projects,
+            Sandbox.SandboxService sandbox, TimeProvider time, CancellationToken ct) =>
+        {
+            if (await runs.FindAsync(id, ct) is not { } run) return Wire.NotFound($"run {id}");
+            if (await projects.FindAsync(run.ProjectId, ct) is not { } project) return Wire.NotFound($"project {run.ProjectId}");
+            if (RunState.Finished.Contains(run.Phase))
+                return Wire.Error(409, ApiErrorError.Conflict, "This run has ended and its sandbox container was closed.");
+
+            System.Text.Json.Nodes.JsonObject? body;
+            if (req.ContentLength is null or 0) body = new System.Text.Json.Nodes.JsonObject();
+            else
+            {
+                try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+                catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            }
+
+            var action = (body?["action"]?.GetValue<string>() ?? "test").Trim().ToLowerInvariant();
+            var custom = body?["command"]?.GetValue<string>()?.Trim();
+            if (action is not ("test" or "check" or "custom"))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Unknown action: use test, check, or custom.");
+            if (action == "custom" && string.IsNullOrWhiteSpace(custom))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Enter a command to run.");
+            if (custom is { Length: > 0 } && (custom.Length > 500 || custom.Any(c => c < ' ')))
+                return Wire.Error(400, ApiErrorError.InvalidBody, "Command is too long or contains control characters.");
+
+            try
+            {
+                var spec = await sandbox.EnsureAsync(id, project.Folder, ct);
+                string? cmd = action switch
+                {
+                    "test" => spec.Test,
+                    "check" => spec.Check,
+                    "custom" => custom,
+                    _ => null,
+                };
+                if (string.IsNullOrWhiteSpace(cmd))
+                    return Wire.Error(400, ApiErrorError.InvalidBody, $"No {action} command was detected for this project.");
+                if (cmd.Length > 500 || cmd.Any(c => c < ' '))
+                    return Wire.Error(400, ApiErrorError.InvalidBody, "Command is too long or contains control characters.");
+
+                var res = await sandbox.ExecAsync(id, cmd, timeout: TimeSpan.FromSeconds(120), network: false, ct: ct);
+                db.ToolAudit.Add(new ToolAuditRow
+                {
+                    At = Clock.Now(time),
+                    RunId = id,
+                    RequestId = Wire.NewId("exec"),
+                    Agent = "user",
+                    Tool = "console.exec",
+                    ArgumentsJson = new System.Text.Json.Nodes.JsonObject { ["action"] = action, ["commandSize"] = cmd.Length }.ToJsonString(),
+                    Decision = "allowed",
+                    Reason = "User ran command from Output console.",
+                    ResultSummary = $"exit {res.ExitCode} ({res.DurationMs} ms)",
+                });
+                await db.SaveChangesAsync(ct);
+
+                return Results.Json(new
+                {
+                    ok = res.ExitCode == 0 && !res.TimedOut,
+                    command = cmd,
+                    exitCode = res.ExitCode,
+                    timedOut = res.TimedOut,
+                    durationMs = res.DurationMs,
+                    stdout = SecretMask.Text(res.Stdout),
+                    stderr = SecretMask.Text(res.Stderr),
+                });
+            }
+            catch (Sandbox.SandboxException e)
+            {
+                return e.Code switch
+                {
+                    "not_found" => Wire.NotFound(e.Message),
+                    "denied" => Wire.Error(403, ApiErrorError.Forbidden, e.Message),
+                    _ => Wire.Error(409, ApiErrorError.Conflict, e.Message),
+                };
+            }
+        });
+
         // --- settings and secrets ---
         app.MapGet("/api/templates", async (TemplateService templates, CancellationToken ct) =>
             Wire.Json(await templates.ListAsync(ct)));

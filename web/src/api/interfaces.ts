@@ -10,7 +10,7 @@ import type { Acknowledgement, AuditExport, RunTrace } from './generated/contrac
 import type { RunEvent } from './events.ts';
 import type {
   ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
-  PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
+  PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunExecResult, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
   Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
 } from './types.ts';
 
@@ -148,6 +148,8 @@ export interface RunsApi {
   ideState?: (runId: string) => Promise<IdeSyncState>;
   /** Start or attach to a live web preview inside the run's sandbox. Only the real backend has it. */
   startPreviewSession?: (runId: string) => Promise<PreviewSessionInfo>;
+  /** Execute a command/test/check inside the run's active sandbox container. */
+  exec?: (runId: string, req: { action: 'test' | 'check' | 'custom'; command?: string }) => Promise<RunExecResult>;
   /** List size-capped per-step workspace snapshots for rewind. */
   snapshots?: (runId: string) => Promise<SnapshotSummary[]>;
   /** Restore sandbox workspace to a chosen completed-step snapshot and pause. */

@@ -124,6 +124,16 @@ export interface PreviewSessionInfo {
   containerName: string;
 }
 
+export interface RunExecResult {
+  ok: boolean;
+  command: string;
+  exitCode: number;
+  timedOut: boolean;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+}
+
 export interface SnapshotSummary {
   id: string;
   seq: number;

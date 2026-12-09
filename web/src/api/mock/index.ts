@@ -169,6 +169,18 @@ export function createMockApi(opts: MockApiOptions = {}): MockApi {
       }),
       acknowledged: eng.events(id).filter((e) => e.type === 'gate.resolved').flatMap((e) => (e.payload as { acknowledged?: { id: string; reason: string }[] }).acknowledged ?? []),
     }),
+    exec: async (id, req) => {
+      const cmd = req.action === 'custom' ? (req.command?.trim() || 'echo ok') : req.action === 'check' ? 'npm run typecheck' : 'npm test';
+      return {
+        ok: true,
+        command: cmd,
+        exitCode: 0,
+        timedOut: false,
+        durationMs: 145,
+        stdout: `[mock sandbox ${id}] $ ${cmd}\nAll checks passed.`,
+        stderr: '',
+      };
+    },
   };
 
   const BUILTIN_TOOLS: Record<AgentId, string[]> = {

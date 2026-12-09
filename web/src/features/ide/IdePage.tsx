@@ -326,6 +326,7 @@ export function IdePage() {
   const terminal = (
     <TerminalPane
       view={cur.view}
+      files={cur.files}
       forceOpen={narrow || maximised === 'terminal'}
       mode={layout.terminal}
       onMode={(m) => set({ terminal: m })}

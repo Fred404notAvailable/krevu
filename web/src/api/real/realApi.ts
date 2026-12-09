@@ -12,7 +12,7 @@
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
 import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SandboxApi, SettingsApi, SettingsPatch, TemplatesApi, VaultApi, VaultSkillItem } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunExecResult, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -485,6 +485,7 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
     startIdeSession: (id) => call<IdeSessionInfo>('POST', `/api/runs/${id}/ide/session`),
     ideState: (id) => call<IdeSyncState>('GET', `/api/runs/${id}/ide/state`),
     startPreviewSession: (id) => call<PreviewSessionInfo>('POST', `/api/runs/${id}/preview/session`),
+    exec: (id, req) => call<RunExecResult>('POST', `/api/runs/${id}/exec`, req),
     snapshots: async (id) => (await call<{ snapshots: SnapshotSummary[] }>('GET', `/api/runs/${id}/snapshots`)).snapshots,
     rewind: (id, snapshotId) => call<{ ok: boolean; restored?: SnapshotSummary }>('POST', `/api/runs/${id}/rewind`, { snapshotId }),
     undoRun: async (id) => {

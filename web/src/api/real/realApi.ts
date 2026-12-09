@@ -11,8 +11,8 @@
  */
 import type * as C from '../generated/contracts.ts';
 import type { RunEvent } from '../events.ts';
-import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SandboxApi, SettingsApi, SettingsPatch, TemplatesApi, VaultApi, VaultSkillItem } from '../interfaces.ts';
-import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunExecResult, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult } from '../types.ts';
+import type { Api, ApprovalRulesApi, ChatFilter, ChatsApi, CrewApi, ProjectsApi, RunsApi, SandboxApi, SettingsApi, SettingsPatch, SignInResult, TemplatesApi, VaultApi, VaultSkillItem } from '../interfaces.ts';
+import type { ApprovalRule, ApprovalRuleList, Attachment, Chat, ChatMessage, ChatStatus, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DevSwitches, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState, PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunExecResult, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest, Session, Settings, SnapshotSummary, TaskTemplate, TaskTemplateList, UndoRunResult, UserRole, UserSummary } from '../types.ts';
 import { createMockAuth } from '../mock/mockAuth.ts';
 import { Emitter, localStore, type KeyValueStore } from '../mock/storage.ts';
 import { RunStream, type SequencedEvent, type SocketLike, type StreamDeps } from './stream.ts';
@@ -61,10 +61,19 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
   const base = opts.base ?? '';
   const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const store = opts.store ?? localStore();
+  let authToken: string | null = store.get<string | null>('real.token', null) ?? (() => {
+    try { return typeof window !== 'undefined' ? window.sessionStorage.getItem('krevu.real.token') : null; }
+    catch { return null; }
+  })();
 
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await doFetch(base + path, {
-      method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      method,
+      credentials: 'include',
+      headers: Object.keys(headers).length ? headers : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -533,21 +542,68 @@ export async function createRealApi(opts: RealApiOptions = {}): Promise<Api & { 
 
   const initialAuth = await call<{ enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number }>('GET', '/api/auth/status')
     .catch(() => ({ enabled: false, authenticated: true }));
+  const initialMe = await call<{ authenticated: boolean; authRequired: boolean; hasUsers: boolean; user: Session | null }>('GET', '/api/users/me')
+    .catch(() => ({ authenticated: true, authRequired: false, hasUsers: false, user: null as Session | null }));
   passcodeState = initialAuth;
-  if (!passcodeState.enabled || passcodeState.authenticated) {
+  let serverSession: Session | null = initialMe.user;
+  const setToken = (tok: string | null, remember: boolean) => {
+    authToken = tok;
+    if (tok && remember) store.set('real.token', tok);
+    else store.remove('real.token');
+    try {
+      if (tok && !remember) window.sessionStorage.setItem('krevu.real.token', tok);
+      else window.sessionStorage.removeItem('krevu.real.token');
+    } catch { /* blocked */ }
+  };
+  if ((!passcodeState.enabled || passcodeState.authenticated) && (!initialMe.authRequired || initialMe.authenticated)) {
     await hydrate();
   }
 
   const realAuthApi = {
     ...baseAuth,
+    current: () => serverSession ?? (initialMe.authRequired ? null : baseAuth.current()),
+    async signIn(p: { email: string; password: string; remember: boolean }): Promise<SignInResult> {
+      try {
+        const res = await call<{ ok: boolean; user: Session; token?: string }>('POST', '/api/users/login', p);
+        setToken(res.token ?? null, p.remember);
+        serverSession = res.user;
+        await hydrate();
+        passcodeChanged.emit();
+        return { ok: true, user: { email: res.user.email, name: res.user.name, role: res.user.role } };
+      } catch (e) {
+        if (e instanceof ApiRequestError && e.status === 404) return baseAuth.signIn(p);
+        return { ok: false, error: e instanceof Error ? e.message : 'Sign-in failed.' };
+      }
+    },
+    async signUp(p: { name?: string; email: string; password: string; remember: boolean }): Promise<SignInResult> {
+      try {
+        const res = await call<{ ok: boolean; user: Session; token?: string }>('POST', '/api/users/register', p);
+        setToken(res.token ?? null, p.remember);
+        serverSession = res.user;
+        await hydrate();
+        passcodeChanged.emit();
+        return { ok: true, user: { email: res.user.email, name: res.user.name, role: res.user.role } };
+      } catch (e) {
+        if (e instanceof ApiRequestError && e.status === 404 && baseAuth.signUp) return baseAuth.signUp(p);
+        return { ok: false, error: e instanceof Error ? e.message : 'Could not create account.' };
+      }
+    },
     signOut() {
       baseAuth.signOut();
+      serverSession = null;
+      setToken(null, true);
+      quietly(call('POST', '/api/users/logout'));
       if (passcodeState.enabled) {
         passcodeState = { ...passcodeState, authenticated: false };
         passcodeChanged.emit();
         quietly(call('POST', '/api/auth/logout'));
+      } else {
+        passcodeChanged.emit();
       }
     },
+    listUsers: async () => (await call<{ users: UserSummary[] }>('GET', '/api/users')).users,
+    updateUserRole: async (userId: string, patch: { role?: UserRole; disabled?: boolean }) =>
+      (await call<{ ok: boolean; user: UserSummary }>('PATCH', `/api/users/${encodeURIComponent(userId)}`, patch)).user,
     subscribe(cb: () => void) {
       const u1 = baseAuth.subscribe(cb);
       const u2 = passcodeChanged.on(cb);

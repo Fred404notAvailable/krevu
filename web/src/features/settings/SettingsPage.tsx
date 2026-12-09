@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches, type HookSpec } from '../../api';
+import { AGENTS, MODEL_CHOICES, useApi, useSettings, type DevSwitches, type HookSpec, type UserRole, type UserSummary } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Loading } from '../../components/Loading';
@@ -288,8 +288,10 @@ export function SettingsPage() {
         </Section>
 
         <Section id="account" title="Account" intro="You are signed in on this machine.">
+          <AccountSummaryBadge />
           <Button onClick={() => { api.auth.signOut(); navigate('/login'); }}>Sign out</Button>
           {api.auth.passcodeStatus && <PasscodeControl />}
+          {api.auth.listUsers && <TeamRolesControl />}
           <div className="mt-5 border-t border-line pt-4" data-testid="retention-settings">
             <label htmlFor="retention-days" className="block font-mono text-[11px] uppercase text-mute">
               Data retention (days · 0 keeps forever)
@@ -372,6 +374,95 @@ function PasscodeControl() {
         )}
       </form>
       {msg && <p role="status" className="m-0 mt-2 text-[12px] text-mute">{msg}</p>}
+    </div>
+  );
+}
+
+function AccountSummaryBadge() {
+  const { auth } = useApi();
+  const [session, setSession] = useState(() => auth.current());
+  useEffect(() => auth.subscribe(() => setSession(auth.current())), [auth]);
+  if (!session) return null;
+  return (
+    <p className="m-0 mb-3 text-sm text-bone" data-testid="account-role-summary">
+      {session.name} <span className="text-mute">({session.email})</span> ·{' '}
+      <span className="rounded bg-graphite px-2 py-0.5 font-mono text-[11px] uppercase text-bone">
+        {session.role ?? 'admin'}
+      </span>
+    </p>
+  );
+}
+
+function TeamRolesControl() {
+  const { auth } = useApi();
+  const me = auth.current();
+  const isAdmin = (me?.role ?? 'admin') === 'admin';
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin || !auth.listUsers) return;
+    let alive = true;
+    auth.listUsers().then((list) => { if (alive) setUsers(list); }).catch((e) => { if (alive) setErr(e instanceof Error ? e.message : String(e)); });
+    return () => { alive = false; };
+  }, [auth, isAdmin]);
+
+  if (!isAdmin || !auth.listUsers || users.length === 0) return null;
+
+  return (
+    <div className="mt-5 border-t border-line pt-4" data-testid="team-roles-settings">
+      <p className="m-0 text-sm font-medium text-bone">Users &amp; roles</p>
+      <p className="m-0 mt-1 text-[13px] text-mute">
+        Admins manage keys, backups, and roles. Developers run tasks and templates. Viewers have read-only access.
+      </p>
+      {err && <p role="alert" className="m-0 mt-2 text-xs text-fail">{err}</p>}
+      <ul className="m-0 mt-3 list-none space-y-2 p-0">
+        {users.map((u) => (
+          <li key={u.userId} className="flex flex-wrap items-center gap-2 rounded-[10px] bg-graphite px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <span className="font-medium text-bone">{u.name}</span>{' '}
+              <span className="text-mute">{u.email}</span>
+              {u.disabled && <span className="ml-2 rounded bg-ink px-1.5 py-0.5 text-[10px] uppercase text-fail">Disabled</span>}
+            </div>
+            <select
+              aria-label={`Role for ${u.email}`}
+              value={u.role}
+              disabled={!auth.updateUserRole}
+              onChange={async (e) => {
+                if (!auth.updateUserRole) return;
+                try {
+                  const updated = await auth.updateUserRole(u.userId, { role: e.target.value as UserRole });
+                  setUsers((prev) => prev.map((x) => (x.userId === u.userId ? updated : x)));
+                  toast({ tone: 'pass', text: `Updated ${u.email} to ${updated.role}.` });
+                } catch (ex) {
+                  toast({ tone: 'fail', text: 'Could not update role.', detail: ex instanceof Error ? ex.message : String(ex) });
+                }
+              }}
+              className="h-8 rounded-[8px] bg-ink px-2 font-mono text-xs text-bone"
+            >
+              <option value="admin">admin</option>
+              <option value="developer">developer</option>
+              <option value="viewer">viewer</option>
+            </select>
+            <Button
+              size="sm"
+              disabled={!auth.updateUserRole || me?.userId === u.userId}
+              onClick={async () => {
+                if (!auth.updateUserRole) return;
+                try {
+                  const updated = await auth.updateUserRole(u.userId, { disabled: !u.disabled });
+                  setUsers((prev) => prev.map((x) => (x.userId === u.userId ? updated : x)));
+                  toast({ tone: 'pass', text: updated.disabled ? `Disabled ${u.email}.` : `Re-enabled ${u.email}.` });
+                } catch (ex) {
+                  toast({ tone: 'fail', text: 'Could not update account.', detail: ex instanceof Error ? ex.message : String(ex) });
+                }
+              }}
+            >
+              {u.disabled ? 'Enable' : 'Disable'}
+            </Button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -80,6 +80,7 @@ builder.Services.AddSingleton<CrewProfileService>();
 builder.Services.AddSingleton<DataSafetyService>();
 builder.Services.AddSingleton<SnapshotStore>();
 builder.Services.AddSingleton<PasscodeService>();
+builder.Services.AddSingleton<UserAuthService>();
 builder.Services.AddSingleton<IdeSyncService>();
 builder.Services.AddSingleton<IIdeCompleter, WorkerIdeCompleter>();
 builder.Services.AddSingleton<IdeCompletionService>();
@@ -106,7 +107,7 @@ builder.Services.AddSingleton<HttpMetricsCollector>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .SetIsOriginAllowed(origin => KrevuOptions.Resolve(builder.Configuration).AllowedOrigins
         .Any(a => string.Equals(a.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
-    .AllowAnyHeader().AllowAnyMethod()));
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
 if (args.Contains("--reset-passcode", StringComparer.OrdinalIgnoreCase))
@@ -162,6 +163,7 @@ namespace Krevu.Api
             var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
             await db.Database.MigrateAsync(ct);
             log.LogInformation("Database ready at {Path}", opts.DatabasePath);
+            await scope.ServiceProvider.GetRequiredService<UserAuthService>().EnsureSeededAdminAsync(ct);
 
             // Runs that were mid-step when the API last stopped become interrupted (they resume when the
             // worker is ready); runs waiting at a gate stay as they are.

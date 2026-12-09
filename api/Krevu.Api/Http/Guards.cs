@@ -9,8 +9,9 @@ namespace Krevu.Api.Http;
 /// Runs before every endpoint. Enforces /internal worker tokens, allowed CORS/WebSocket origins,
 /// local passcode sessions, HTTP security response headers, and per-IP rate limiting on sensitive endpoints.
 /// </summary>
-public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLink link, PasscodeService? passcode = null)
+public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLink link, PasscodeService? passcode = null, UserAuthService? users = null)
 {
+    public const string UserItemKey = "KrevuUser";
     private readonly ConcurrentDictionary<string, Queue<long>> _hits = new();
 
     public async Task InvokeAsync(HttpContext ctx)
@@ -36,11 +37,33 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
             await Refuse(ctx, 403, ApiErrorError.Forbidden, "This origin may not use the API.");
             return;
         }
-        else if (passcode is not null && ctx.Request.Path.StartsWithSegments("/api") && !IsPublicAuthRoute(ctx.Request.Path))
+        else if (ctx.Request.Path.StartsWithSegments("/api") && !IsPublicAuthRoute(ctx.Request.Path))
         {
-            if (await passcode.IsEnabledAsync(ctx.RequestAborted) && !passcode.HasValidSession(ctx))
+            string? resolvedRole = null;
+            if (users is not null && await users.AuthenticateAsync(ctx, ctx.RequestAborted) is { } principal)
             {
-                await Refuse(ctx, 401, ApiErrorError.Unauthorized, "Unlock Krevu with your local passcode first.");
+                ctx.Items[UserItemKey] = principal;
+                resolvedRole = principal.Role;
+            }
+            else if (passcode is not null && passcode.HasValidSession(ctx))
+            {
+                resolvedRole = "admin";
+            }
+            else
+            {
+                var passcodeOn = passcode is not null && await passcode.IsEnabledAsync(ctx.RequestAborted);
+                var hasUsers = users is not null && await users.HasUsersAsync(ctx.RequestAborted);
+                if (options.RequireAuth || passcodeOn || hasUsers)
+                {
+                    await Refuse(ctx, 401, ApiErrorError.Unauthorized,
+                        hasUsers && !passcodeOn ? "Sign in to Krevu first." : "Unlock Krevu with your local passcode or account first.");
+                    return;
+                }
+            }
+
+            if (resolvedRole is not null && RoleProblem(resolvedRole, ctx.Request.Method, ctx.Request.Path) is { } roleProblem)
+            {
+                await Refuse(ctx, 403, ApiErrorError.Forbidden, roleProblem);
                 return;
             }
         }
@@ -57,6 +80,40 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
         }
 
         await next(ctx);
+    }
+
+    public static string? RoleProblem(string role, string method, PathString path)
+    {
+        if (string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.Equals(role, "viewer", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method))
+                return "Viewer role is read-only.";
+            return null;
+        }
+        if (string.Equals(role, "developer", StringComparison.OrdinalIgnoreCase))
+        {
+            var p = path.Value ?? "";
+            if (p.StartsWith("/api/secrets", StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("/api/data", StringComparison.OrdinalIgnoreCase)
+                || p.Equals("/api/sandbox/prune", StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("/api/auth/passcode", StringComparison.OrdinalIgnoreCase)
+                || p.Equals("/api/users", StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith("/api/users/", StringComparison.OrdinalIgnoreCase))
+            {
+                return "This action requires an admin role.";
+            }
+            if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) &&
+                (p.StartsWith("/api/settings", StringComparison.OrdinalIgnoreCase)
+                 || p.StartsWith("/api/crew", StringComparison.OrdinalIgnoreCase)
+                 || p.StartsWith("/api/hooks", StringComparison.OrdinalIgnoreCase)
+                 || p.StartsWith("/api/approval-rules", StringComparison.OrdinalIgnoreCase)))
+            {
+                return "This action requires an admin role.";
+            }
+        }
+        return null;
     }
 
     private static void ApplySecurityHeaders(HttpContext ctx)
@@ -77,6 +134,8 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
             || p.EndsWith("/exec", StringComparison.OrdinalIgnoreCase)
             || p.StartsWith("/api/secrets/", StringComparison.OrdinalIgnoreCase)
             || p.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("/api/users/login", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("/api/users/register", StringComparison.OrdinalIgnoreCase)
             || p.Equals("/api/sandbox/prune", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -85,7 +144,7 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
         var p = path.Value ?? "";
         if (p.EndsWith("/exec", StringComparison.OrdinalIgnoreCase)) return "exec";
         if (p.StartsWith("/api/secrets/", StringComparison.OrdinalIgnoreCase)) return "secrets";
-        if (p.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)) return "unlock";
+        if (p.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase) || p.StartsWith("/api/users/", StringComparison.OrdinalIgnoreCase)) return "unlock";
         return "mut";
     }
 
@@ -106,7 +165,11 @@ public sealed class Guards(RequestDelegate next, KrevuOptions options, WorkerLin
     private static bool IsPublicAuthRoute(PathString path) =>
         path.Equals("/api/auth/status", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/api/auth/unlock", StringComparison.OrdinalIgnoreCase)
-        || path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase);
+        || path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/users/me", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/users/login", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/users/register", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/api/users/logout", StringComparison.OrdinalIgnoreCase);
 
     private bool Allowed(string origin) =>
         origin.Length > 0 && options.AllowedOrigins.Any(o => string.Equals(o.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));

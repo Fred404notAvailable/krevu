@@ -1,16 +1,18 @@
 import type { AuthApi, SignInResult } from '../interfaces.ts';
-import type { Session } from '../types.ts';
+import type { Session, UserRole, UserSummary } from '../types.ts';
 import { Emitter, type KeyValueStore } from './storage.ts';
 
 /** Built-in mock accounts (shown on the sign-in page's README). */
-export const MOCK_USER = { email: 'dev@krevu.ai', password: 'secret123', name: 'Dev Krevu' };
-export const SECOND_USER = { email: 'coauthor@krevu.ai', password: 'krevu123', name: 'Co-Author' };
+export const MOCK_USER = { email: 'dev@krevu.ai', password: 'secret123', name: 'Dev Krevu', role: 'admin' as UserRole };
+export const SECOND_USER = { email: 'coauthor@krevu.ai', password: 'krevu123', name: 'Co-Author', role: 'developer' as UserRole };
 
 interface StoredUser {
   userId: string;
   email: string;
   password: string;
   name: string;
+  role: UserRole;
+  disabled?: boolean;
 }
 
 export function createMockAuth(store: KeyValueStore, opts: { delayMs?: number } = {}): AuthApi {
@@ -49,8 +51,10 @@ export function createMockAuth(store: KeyValueStore, opts: { delayMs?: number } 
       const norm = email.trim().toLowerCase();
       const match = allUsers().find((u) => u.email.toLowerCase() === norm && u.password === password);
       if (!match) return { ok: false, error: 'Incorrect email or password.' };
-      persistSession({ userId: match.userId, email: match.email, name: match.name }, remember);
-      return { ok: true, user: { email: match.email, name: match.name } };
+      if (match.disabled) return { ok: false, error: 'This account has been disabled.' };
+      const role = match.role ?? 'admin';
+      persistSession({ userId: match.userId, email: match.email, name: match.name, role }, remember);
+      return { ok: true, user: { email: match.email, name: match.name, role } };
     },
     async signUp({ name, email, password, remember }): Promise<SignInResult> {
       await new Promise((r) => setTimeout(r, delay));
@@ -65,11 +69,45 @@ export function createMockAuth(store: KeyValueStore, opts: { delayMs?: number } 
         email: cleanEmail,
         password,
         name: displayName,
+        role: 'developer',
       };
       const existing = store.get<StoredUser[]>('users', []);
       store.set('users', [...existing, created]);
-      persistSession({ userId: created.userId, email: created.email, name: created.name }, remember);
-      return { ok: true, user: { email: created.email, name: created.name } };
+      persistSession({ userId: created.userId, email: created.email, name: created.name, role: created.role }, remember);
+      return { ok: true, user: { email: created.email, name: created.name, role: created.role } };
+    },
+    async listUsers(): Promise<UserSummary[]> {
+      return allUsers().map((u) => ({
+        userId: u.userId,
+        email: u.email,
+        name: u.name,
+        role: u.role ?? 'developer',
+        disabled: !!u.disabled,
+        createdAt: new Date(0).toISOString(),
+      }));
+    },
+    async updateUserRole(userId, patch): Promise<UserSummary> {
+      const existing = store.get<StoredUser[]>('users', []);
+      const idx = existing.findIndex((u) => u.userId === userId);
+      if (idx < 0) {
+        const built = [
+          { userId: 'u_dev', ...MOCK_USER },
+          { userId: 'u_coauthor', ...SECOND_USER },
+        ].find((u) => u.userId === userId);
+        if (!built) throw new Error('User not found.');
+        return {
+          userId: built.userId,
+          email: built.email,
+          name: built.name,
+          role: patch.role ?? built.role,
+          disabled: patch.disabled ?? false,
+          createdAt: new Date(0).toISOString(),
+        };
+      }
+      const next = { ...existing[idx], ...(patch.role ? { role: patch.role } : {}), ...(patch.disabled !== undefined ? { disabled: patch.disabled } : {}) };
+      existing[idx] = next;
+      store.set('users', existing);
+      return { userId: next.userId, email: next.email, name: next.name, role: next.role, disabled: !!next.disabled, createdAt: new Date(0).toISOString() };
     },
     signOut() {
       current = null;

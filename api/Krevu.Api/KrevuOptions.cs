@@ -75,6 +75,13 @@ public sealed class KrevuOptions
     /// <summary>Per-IP requests per minute allowed on sensitive mutation routes (0 = disabled). Config Krevu:RateLimitPerMinute, else KREVU_RATE_LIMIT_PER_MINUTE (default 120).</summary>
     public int RateLimitPerMinute { get; init; } = 120;
 
+    /// <summary>Require user/passcode authentication on all /api routes even before the first user registers (KREVU_REQUIRE_AUTH=1).</summary>
+    public bool RequireAuth { get; init; }
+
+    /// <summary>Optional bootstrap admin email seeded on startup alongside AdminPassword (KREVU_ADMIN_EMAIL / KREVU_ADMIN_PASSWORD).</summary>
+    public string? AdminEmail { get; init; }
+    public string? AdminPassword { get; init; }
+
     public string DatabasePath => Path.Combine(DataDir, "krevu.db");
     public string LogDir => Path.Combine(DataDir, "logs");
 
@@ -100,6 +107,9 @@ public sealed class KrevuOptions
             throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted, deepseek, or groq.");
         var maxConcurrent = int.TryParse(k["MaxConcurrentRuns"] ?? Env("KREVU_MAX_CONCURRENT_RUNS"), out var mc) && mc > 0 ? mc : 0;
         var rateLimit = int.TryParse(k["RateLimitPerMinute"] ?? Env("KREVU_RATE_LIMIT_PER_MINUTE"), out var rl) && rl >= 0 ? rl : 120;
+        var requireAuth = bool.TryParse(k["RequireAuth"], out var ra) ? ra : Env("KREVU_REQUIRE_AUTH") is "1" or "true";
+        var adminEmail = k["AdminEmail"] ?? Env("KREVU_ADMIN_EMAIL");
+        var adminPassword = k["AdminPassword"] ?? Env("KREVU_ADMIN_PASSWORD");
 
         return new KrevuOptions
         {
@@ -113,6 +123,9 @@ public sealed class KrevuOptions
             GitExe = k["Git:Exe"] ?? "git",
             MaxConcurrentRuns = maxConcurrent,
             RateLimitPerMinute = rateLimit,
+            RequireAuth = requireAuth,
+            AdminEmail = adminEmail,
+            AdminPassword = adminPassword,
             Eval = bool.TryParse(k["Eval"], out var ev) ? ev : Env("KREVU_EVAL") == "1",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),

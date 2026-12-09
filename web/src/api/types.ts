@@ -41,10 +41,22 @@ export const agentLabel = (id: AgentId | 'user', subagent?: DeveloperSubagent): 
   return AGENTS.find((a) => a.id === id)?.label ?? id;
 };
 
+export type UserRole = 'admin' | 'developer' | 'viewer';
+
 export interface Session {
   userId: string;
   email: string;
   name: string;
+  role?: UserRole;
+}
+
+export interface UserSummary {
+  userId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  disabled: boolean;
+  createdAt: string;
 }
 
 export interface ModelKey {

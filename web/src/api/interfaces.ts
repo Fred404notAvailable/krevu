@@ -11,7 +11,7 @@ import type { RunEvent } from './events.ts';
 import type {
   ApprovalRule, Attachment, Chat, ChatMessage, ChatSummary, CrewDryRunResult, CrewProfile, CrewStateResponse, DiffLineComment, DraftProjectNotesResponse, HookSpec, IdeSessionInfo, IdeSyncState,
   PreviewSessionInfo, Project, ProjectFile, ProjectMentionList, ProjectNotes, RunExecResult, RunSummary, SaveApprovalRuleRequest, SaveTaskTemplateRequest,
-  Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult,
+  Session, Settings, SnapshotSummary, StartRunResult, TaskTemplate, UndoRunResult, UserRole, UserSummary,
 } from './types.ts';
 
 export type Unsubscribe = () => void;
@@ -19,7 +19,7 @@ export type Unsubscribe = () => void;
 export interface SignInResult {
   ok: boolean;
   error?: string;
-  user?: { email: string; name: string };
+  user?: { email: string; name: string; role?: UserRole };
 }
 
 export interface AuthApi {
@@ -29,6 +29,8 @@ export interface AuthApi {
   signOut(): void;
   oauthRedirect(provider: 'github' | 'google'): void;
   subscribe(cb: () => void): Unsubscribe;
+  listUsers?: () => Promise<UserSummary[]>;
+  updateUserRole?: (userId: string, patch: { role?: UserRole; disabled?: boolean }) => Promise<UserSummary>;
   passcodeStatus?: () => { enabled: boolean; authenticated: boolean; lockedUntil?: string; retryAfterSeconds?: number };
   unlockPasscode?: (passcode: string) => Promise<{ ok: boolean; message?: string; retryAfterSeconds?: number }>;
   setPasscode?: (currentPasscode: string | undefined, newPasscode: string) => Promise<{ ok: boolean; message?: string }>;

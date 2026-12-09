@@ -298,4 +298,127 @@ public sealed class DevOpsSupportTests
             TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "sudo id" }));
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
     }
+
+    [Fact]
+    public async Task MultiUser_Auth_Enforces_RBAC_Persists_Sessions_And_Protects_Last_Admin()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "krevu-rbac-test-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string adminToken;
+            string devId;
+            string devToken;
+
+            await using (var factory = new KrevuFactory(dataDir: dir))
+            {
+                using var anon = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+                {
+                    HandleCookies = false,
+                });
+
+                // First signup becomes admin automatically
+                var reg1 = await anon.PostAsync("/api/users/register", TestApi.Body(new JsonObject
+                {
+                    ["name"] = "Alice Admin",
+                    ["email"] = "alice@krevu.local",
+                    ["password"] = "StrongAdminPass1!",
+                    ["remember"] = true,
+                }));
+                Assert.Equal(HttpStatusCode.Created, reg1.StatusCode);
+                var j1 = JsonNode.Parse(await reg1.Content.ReadAsStringAsync())!.AsObject();
+                Assert.Equal("admin", j1["user"]?["role"]?.GetValue<string>());
+                adminToken = j1["token"]!.GetValue<string>();
+
+                // Once any user exists, unauthenticated API calls return 401
+                var unauthProjects = await anon.GetAsync("/api/projects");
+                Assert.Equal(HttpStatusCode.Unauthorized, unauthProjects.StatusCode);
+
+                // Second signup becomes developer
+                var reg2 = await anon.PostAsync("/api/users/register", TestApi.Body(new JsonObject
+                {
+                    ["name"] = "Bob Dev",
+                    ["email"] = "bob@krevu.local",
+                    ["password"] = "StrongDevPass1!",
+                    ["remember"] = true,
+                }));
+                Assert.Equal(HttpStatusCode.Created, reg2.StatusCode);
+                var j2 = JsonNode.Parse(await reg2.Content.ReadAsStringAsync())!.AsObject();
+                Assert.Equal("developer", j2["user"]?["role"]?.GetValue<string>());
+                devId = j2["user"]!["userId"]!.GetValue<string>();
+                devToken = j2["token"]!.GetValue<string>();
+
+                using var devClient = factory.CreateClient();
+                devClient.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", devToken);
+
+                // Developer can read sandbox status and create projects/chats/templates
+                var sandboxStatus = await devClient.GetAsync("/api/sandbox/status");
+                Assert.Equal(HttpStatusCode.OK, sandboxStatus.StatusCode);
+                var devProject = await devClient.PostAsync("/api/projects/demo", null);
+                Assert.Equal(HttpStatusCode.OK, devProject.StatusCode);
+
+                // Developer is blocked (403 Forbidden) from admin-only endpoints
+                Assert.Equal(HttpStatusCode.Forbidden, (await devClient.GetAsync("/api/users")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await devClient.GetAsync("/api/secrets/status")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await devClient.PostAsync("/api/sandbox/prune", null)).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden,
+                    (await devClient.PutAsync("/api/settings", TestApi.Body(new JsonObject { ["costCapUsd"] = 5 }))).StatusCode);
+
+                using var adminClient = factory.CreateClient();
+                adminClient.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+                // Last active admin cannot be demoted or disabled
+                var adminId = j1["user"]!["userId"]!.GetValue<string>();
+                var selfDemote = await adminClient.PatchAsync($"/api/users/{adminId}",
+                    TestApi.Body(new JsonObject { ["role"] = "developer" }));
+                Assert.Equal(HttpStatusCode.Conflict, selfDemote.StatusCode);
+
+                // Admin changes developer -> viewer, which also invalidates existing dev sessions
+                var demoteDev = await adminClient.PatchAsync($"/api/users/{devId}",
+                    TestApi.Body(new JsonObject { ["role"] = "viewer" }));
+                Assert.Equal(HttpStatusCode.OK, demoteDev.StatusCode);
+
+                var staleDevSession = await devClient.GetAsync("/api/projects");
+                Assert.Equal(HttpStatusCode.Unauthorized, staleDevSession.StatusCode);
+
+                // Re-login as viewer: GET succeeds, mutations return 403 Forbidden
+                var relogin = await anon.PostAsync("/api/users/login", TestApi.Body(new JsonObject
+                {
+                    ["email"] = "bob@krevu.local",
+                    ["password"] = "StrongDevPass1!",
+                    ["remember"] = true,
+                }));
+                Assert.Equal(HttpStatusCode.OK, relogin.StatusCode);
+                var viewerToken = JsonNode.Parse(await relogin.Content.ReadAsStringAsync())!["token"]!.GetValue<string>();
+
+                using var viewerClient = factory.CreateClient();
+                viewerClient.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", viewerToken);
+                Assert.Equal(HttpStatusCode.OK, (await viewerClient.GetAsync("/api/projects")).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await viewerClient.PostAsync("/api/projects/demo", null)).StatusCode);
+            }
+
+            // Persistent SQLite session survives server restart with same DataDir
+            await using (var restarted = new KrevuFactory(dataDir: dir))
+            {
+                using var adminAfterRestart = restarted.CreateClient();
+                adminAfterRestart.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", adminToken);
+
+                var me = await adminAfterRestart.GetAsync("/api/users/me");
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                var meJson = JsonNode.Parse(await me.Content.ReadAsStringAsync())!.AsObject();
+                Assert.Equal("alice@krevu.local", meJson["user"]?["email"]?.GetValue<string>());
+                Assert.Equal("admin", meJson["user"]?["role"]?.GetValue<string>());
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+            catch (IOException) { }
+        }
+    }
 }

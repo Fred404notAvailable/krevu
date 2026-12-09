@@ -76,6 +76,84 @@ public static class Endpoints
             return r.Ok ? Results.Json(new { ok = true, message = r.Message }) : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
         });
 
+        // --- multi-user accounts, persistent sessions & RBAC ---
+        app.MapGet("/api/users/me", async (HttpContext ctx, UserAuthService users, PasscodeService passcode, KrevuOptions opts, CancellationToken ct) =>
+        {
+            var principal = await users.AuthenticateAsync(ctx, ct);
+            var hasUsers = await users.HasUsersAsync(ct);
+            var passcodeOn = await passcode.IsEnabledAsync(ct);
+            var passcodeOk = passcodeOn && passcode.HasValidSession(ctx);
+            var authRequired = opts.RequireAuth || hasUsers || passcodeOn;
+            return Results.Json(new
+            {
+                authenticated = principal is not null || passcodeOk || !authRequired,
+                authRequired,
+                hasUsers,
+                passcodeEnabled = passcodeOn,
+                user = principal is not null ? new { principal.UserId, principal.Email, principal.Name, principal.Role } : null,
+            }, CrewProfileService.WebJson);
+        });
+
+        app.MapPost("/api/users/register", async (HttpContext ctx, HttpRequest req, UserAuthService users, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var name = body?["name"]?.GetValue<string>();
+            var email = body?["email"]?.GetValue<string>();
+            var password = body?["password"]?.GetValue<string>();
+            var remember = body?["remember"] is System.Text.Json.Nodes.JsonValue rv && rv.TryGetValue<bool>(out var rb) && rb;
+            var res = await users.RegisterAsync(name, email, password, remember, ctx, ct);
+            return res.Ok
+                ? Results.Json(new { ok = true, user = res.User, token = res.RawToken }, CrewProfileService.WebJson, statusCode: res.StatusCode)
+                : Results.Json(new { error = res.Code, message = res.Message, retryAfterSeconds = res.RetryAfterSeconds }, CrewProfileService.WebJson, statusCode: res.StatusCode);
+        });
+
+        app.MapPost("/api/users/login", async (HttpContext ctx, HttpRequest req, UserAuthService users, CancellationToken ct) =>
+        {
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var email = body?["email"]?.GetValue<string>();
+            var password = body?["password"]?.GetValue<string>();
+            var remember = body?["remember"] is System.Text.Json.Nodes.JsonValue rv && rv.TryGetValue<bool>(out var rb) && rb;
+            var res = await users.LoginAsync(email, password, remember, ctx, ct);
+            return res.Ok
+                ? Results.Json(new { ok = true, user = res.User, token = res.RawToken }, CrewProfileService.WebJson, statusCode: res.StatusCode)
+                : Results.Json(new { error = res.Code, message = res.Message, retryAfterSeconds = res.RetryAfterSeconds }, CrewProfileService.WebJson, statusCode: res.StatusCode);
+        });
+
+        app.MapPost("/api/users/logout", async (HttpContext ctx, UserAuthService users, CancellationToken ct) =>
+        {
+            await users.LogoutAsync(ctx, ct);
+            return Results.Json(new { ok = true }, CrewProfileService.WebJson);
+        });
+
+        app.MapGet("/api/users", async (HttpContext ctx, UserAuthService users, CancellationToken ct) =>
+        {
+            if (ctx.Items.TryGetValue(Guards.UserItemKey, out var uObj) && uObj is UserAuthService.UserPrincipal p
+                && !string.Equals(p.Role, "admin", StringComparison.OrdinalIgnoreCase))
+                return Wire.Error(403, ApiErrorError.Forbidden, "This action requires an admin role.");
+            return Results.Json(new { users = await users.ListUsersAsync(ct) }, CrewProfileService.WebJson);
+        });
+
+        app.MapPatch("/api/users/{id}", async (string id, HttpContext ctx, HttpRequest req, UserAuthService users, CancellationToken ct) =>
+        {
+            string? actorId = ctx.Items.TryGetValue(Guards.UserItemKey, out var uObj) && uObj is UserAuthService.UserPrincipal p ? p.UserId : null;
+            if (ctx.Items.TryGetValue(Guards.UserItemKey, out var _) && uObj is UserAuthService.UserPrincipal pr
+                && !string.Equals(pr.Role, "admin", StringComparison.OrdinalIgnoreCase))
+                return Wire.Error(403, ApiErrorError.Forbidden, "This action requires an admin role.");
+            System.Text.Json.Nodes.JsonObject? body;
+            try { body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(req.Body).ReadToEndAsync(ct)) as System.Text.Json.Nodes.JsonObject; }
+            catch (System.Text.Json.JsonException) { return Wire.Error(400, ApiErrorError.InvalidBody, "Invalid JSON."); }
+            var role = body?["role"]?.GetValue<string>();
+            bool? disabled = body?["disabled"] is System.Text.Json.Nodes.JsonValue dv && dv.TryGetValue<bool>(out var dbVal) ? dbVal : null;
+            var r = await users.UpdateUserAsync(actorId, id, role, disabled, ct);
+            return r.Ok
+                ? Results.Json(new { ok = true, user = r.User }, CrewProfileService.WebJson)
+                : Wire.Error(r.StatusCode, Wire.ParseEnum<ApiErrorError>(r.Code), r.Message);
+        });
+
         // --- projects ---
         app.MapGet("/api/projects", async (ProjectService p, CancellationToken ct) => Wire.Json(new ProjectList { Projects = await p.ListAsync(ct) }));
         app.MapGet("/api/projects/{id}", async (string id, ProjectService p, CancellationToken ct) =>

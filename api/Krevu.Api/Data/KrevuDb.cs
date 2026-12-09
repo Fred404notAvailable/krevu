@@ -127,6 +127,27 @@ public sealed class ToolAuditRow
     public string? RuleId { get; set; }
 }
 
+public sealed class UserRow
+{
+    public required string Id { get; set; }
+    public required string Email { get; set; }
+    public required string Name { get; set; }
+    /// <summary>RBAC role: admin, developer, or viewer.</summary>
+    public required string Role { get; set; }
+    public required string PasswordHash { get; set; }
+    public bool Disabled { get; set; }
+    public required string CreatedAt { get; set; }
+}
+
+public sealed class UserSessionRow
+{
+    public required string TokenHash { get; set; }
+    public required string UserId { get; set; }
+    public required string Role { get; set; }
+    public required string ExpiresAt { get; set; }
+    public required string CreatedAt { get; set; }
+}
+
 public sealed class KrevuDb(DbContextOptions<KrevuDb> options) : DbContext(options)
 {
     public DbSet<ProjectRow> Projects => Set<ProjectRow>();
@@ -137,6 +158,8 @@ public sealed class KrevuDb(DbContextOptions<KrevuDb> options) : DbContext(optio
     public DbSet<SettingRow> Settings => Set<SettingRow>();
     public DbSet<AttachmentRow> Attachments => Set<AttachmentRow>();
     public DbSet<ToolAuditRow> ToolAudit => Set<ToolAuditRow>();
+    public DbSet<UserRow> Users => Set<UserRow>();
+    public DbSet<UserSessionRow> UserSessions => Set<UserSessionRow>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -156,6 +179,10 @@ public sealed class KrevuDb(DbContextOptions<KrevuDb> options) : DbContext(optio
         b.Entity<AttachmentRow>().ToTable("Attachments").HasKey(x => x.Id);
         b.Entity<ToolAuditRow>().ToTable("ToolAudit").HasKey(x => x.Id);
         b.Entity<ToolAuditRow>().HasIndex(x => x.RunId);
+        b.Entity<UserRow>().ToTable("Users").HasKey(x => x.Id);
+        b.Entity<UserRow>().HasIndex(x => x.Email).IsUnique();
+        b.Entity<UserSessionRow>().ToTable("UserSessions").HasKey(x => x.TokenHash);
+        b.Entity<UserSessionRow>().HasIndex(x => x.UserId);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

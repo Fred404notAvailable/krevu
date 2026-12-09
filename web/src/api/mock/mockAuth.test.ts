@@ -25,8 +25,20 @@ describe('mockAuth multiple logins & signUp', () => {
     auth.signOut();
     const r4 = await auth.signIn({ email: 'tester@krevu.ai', password: 'pw123', remember: true });
     expect(r4.ok).toBe(true);
+    expect(auth.current()?.role).toBe('developer');
 
     const dup = await auth.signUp!({ email: 'tester@krevu.ai', password: 'pw123', remember: true });
     expect(dup.ok).toBe(false);
+
+    // Admin role listing and RBAC role updates
+    await auth.signIn({ email: MOCK_USER.email, password: MOCK_USER.password, remember: true });
+    expect(auth.current()?.role).toBe('admin');
+    const users = await auth.listUsers!();
+    const tester = users.find((u) => u.email === 'tester@krevu.ai');
+    expect(tester).toBeDefined();
+    expect(tester?.role).toBe('developer');
+
+    const updated = await auth.updateUserRole!(tester!.userId, { role: 'viewer' });
+    expect(updated?.role).toBe('viewer');
   });
 });

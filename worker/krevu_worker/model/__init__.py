@@ -11,7 +11,7 @@ from .base import (ClientError, Completion, Message, ModelClient, ModelError, Mo
                    ServerError, ToolCall, Usage, count_tokens, image_part)
 from .config import DEFAULT_GROQ_PATH, ModelConfig, load as load_config
 from .deepseek import DeepSeekClient
-from .retry import RetryingClient
+from .retry import FallbackModelClient, RetryingClient
 from .scripted import ScriptedModelClient
 
 MODES = ("scripted", "deepseek", "groq")
@@ -39,11 +39,21 @@ def make_client(mode: str | None = None, config: ModelConfig | None = None, slee
     else:
         inner = ScriptedModelClient.from_env()
     kwargs = {"sleep": sleep} if sleep is not None else {}
-    return RetryingClient(inner, config.retry, **kwargs)
+    primary: ModelClient = RetryingClient(inner, config.retry, **kwargs)
+    fb_mode = os.environ.get("KREVU_FALLBACK_MODEL", "").strip().lower()
+    if fb_mode in ("deepseek", "groq") and fb_mode != mode:
+        fb_cfg_path = os.environ.get("KREVU_FALLBACK_MODEL_CONFIG") or (DEFAULT_GROQ_PATH if fb_mode == "groq" else None)
+        fb_cfg = load_config(fb_cfg_path)
+        fb_key = (os.environ.get("KREVU_DEEPSEEK_API_KEY", "") if fb_mode == "deepseek"
+                  else os.environ.get("KREVU_GROQ_API_KEY") or os.environ.get("GROQ_API_KEY") or "")
+        if fb_key.strip():
+            fb_inner = DeepSeekClient(fb_cfg, fb_key, key_env="KREVU_DEEPSEEK_API_KEY" if fb_mode == "deepseek" else "KREVU_GROQ_API_KEY")
+            return FallbackModelClient(primary, RetryingClient(fb_inner, fb_cfg.retry, **kwargs))
+    return primary
 
 
 __all__ = [
-    "ClientError", "Completion", "DeepSeekClient", "Message", "ModelClient", "ModelConfig", "ModelError", "ModelTimeout",
+    "ClientError", "Completion", "DeepSeekClient", "FallbackModelClient", "Message", "ModelClient", "ModelConfig", "ModelError", "ModelTimeout",
     "NetworkError", "RateLimited", "RetryingClient", "ScriptedModelClient", "ServerError", "ToolCall", "Usage",
     "count_tokens", "image_part", "load_config", "make_client", "mode_from_env",
 ]

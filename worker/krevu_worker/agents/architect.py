@@ -51,7 +51,8 @@ def system_prompt(nonce: str) -> str:
         "other package can be installed.\n"
         "Rules: task ids are unique; dependsOn names existing tasks and has no cycles; two tasks that can run at the "
         "same time (neither depends on the other, directly or not) never list the same file; paths are relative to "
-        "the project, use forward slashes, and never contain '..'.\n"
+        "the project, use forward slashes, and never contain '..'. When the user's request is high-level or "
+        "non-technical, choose simple cohesive defaults with minimal dependencies and explain summary/risks in plain language.\n"
         + NOTES_RULE + "\n"
         + data_rule(nonce)
     )

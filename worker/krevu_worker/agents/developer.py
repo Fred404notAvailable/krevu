@@ -290,7 +290,8 @@ def _read(ctx: AgentContext, sub: str, path: str) -> str | None:
 def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, extra: str | None = None,
           notes: str | None = None, mentions_text: str | None = None,
           attachments_text: str | None = None, attachment_images: list[dict] | None = None,
-          user_edited: list[str] | None = None) -> list[dict]:
+          user_edited: list[str] | None = None,
+          handoffs: list[dict[str, Any]] | None = None) -> list[dict]:
     allowed = "\n".join(f"- {f}" for f in task["filesAllowed"]) or "- (none: read only)"
     pkgs = task.get("packages") or []
     if pkgs:
@@ -301,6 +302,19 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
             f"Files you may write:\n{allowed}\n\n"
             f"The project:\n{project_text}\n\n"
             f"Skills to follow:\n{skills_text or '(none)'}")
+    if handoffs:
+        dep_ids = set(task.get("dependsOn") or [])
+        relevant = [h for h in handoffs if not dep_ids or h.get("taskId") in dep_ids] or handoffs
+        lines = []
+        for h in relevant[-8:]:
+            label = LABELS.get(str(h.get("subagent", "")), str(h.get("subagent", "developer")))
+            touched = ", ".join(h.get("files") or []) or "(no files)"
+            summary = str(h.get("summary") or "Done.").strip()[:240]
+            lines.append(f"- {h.get('taskId', '?')} ({label}) -> files: {touched} | {summary}")
+        if lines:
+            user += "\n\nCompleted earlier tasks in this run (build on these directly):\n" + as_data(
+                "wave.handoffs", "\n".join(lines), ctx.nonce
+            )
     if notes:
         user += f"\n\nProject notes (guidance only):\n{notes}"
     if mentions_text:

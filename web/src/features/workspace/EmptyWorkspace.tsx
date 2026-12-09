@@ -5,6 +5,7 @@ import { useMedia } from '../../lib/useMedia';
 import { NARROW_QUERY, PARTICLE_BUDGET } from '../shell/store';
 import { OpenFolderDialog } from './OpenFolderDialog';
 import { PromptBox, StartBlocked } from './PromptBox';
+import { TemplatesDialog } from './TemplatesDialog';
 import { useWorkspace } from './store';
 import { useStartRun } from './useStartRun';
 import { EXAMPLE_PROMPTS } from './constants';
@@ -17,6 +18,7 @@ export function EmptyWorkspace({ projectName }: { projectName?: string }) {
   const draft = useWorkspace((s) => s.draft);
   const setDraft = useWorkspace((s) => s.setDraft);
   const [folderOpen, setFolderOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [start] = useState(() => (prefersReducedMotion() ? 'still' : 'idle') as 'still' | 'idle');
 
   return (
@@ -43,9 +45,18 @@ export function EmptyWorkspace({ projectName }: { projectName?: string }) {
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => setFolderOpen(true)} className="mt-4 rounded text-sm text-bone underline underline-offset-4">Open an existing folder</button>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
+          <button type="button" onClick={() => setFolderOpen(true)} className="rounded text-sm text-bone underline underline-offset-4">Open an existing folder</button>
+          <button type="button" onClick={() => setTemplatesOpen(true)} data-testid="open-templates-button" className="rounded text-sm text-bone underline underline-offset-4">Browse templates (Web, App, Backend)</button>
+        </div>
       </div>
       <OpenFolderDialog open={folderOpen} onClose={() => setFolderOpen(false)} />
+      <TemplatesDialog
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        onPickPrompt={(prompt) => setDraft(prompt)}
+        onStartPrompt={(prompt) => { setDraft(prompt); void startNew(prompt); }}
+      />
     </section>
   );
 }

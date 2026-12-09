@@ -7,6 +7,7 @@ import { ParticleRim, StatusDot } from '../../particles/ParticleSurface';
 import { useWorkspace } from './store';
 import { ALLOWED_ATTACHMENT_ACCEPT, attachmentValidationProblem, formatAttachmentSize } from './attachments';
 import { activeMentionQuery, extractMentions } from './mentions';
+import { TemplatesDialog } from './TemplatesDialog';
 import { activeSlashQuery } from './templates';
 import type { StartPromptExtras } from './useStartRun';
 
@@ -50,6 +51,7 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
   const [testFirst, setTestFirst] = useState(false);
   const [secondOpinion, setSecondOpinion] = useState(false);
   const [generateDocs, setGenerateDocs] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -342,6 +344,14 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
       )}
       <div id={`${id}-hint`} className={`relative flex flex-wrap items-center gap-3 px-4 pb-2 text-[12px] leading-4 text-mute ${open ? '' : 'sr-only'}`}>
         <span>Enter to send · Shift+Enter for a new line · @ to mention a file · / for templates</span>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setTemplatesOpen(true)}
+          className="rounded border-0 bg-transparent p-0 text-[12px] text-bone underline underline-offset-2 cursor-pointer"
+        >
+          Browse templates
+        </button>
         {allowAttachments && (
           <div className="ml-auto flex items-center gap-3">
             <label className="flex cursor-pointer items-center gap-1 text-bone">
@@ -359,6 +369,14 @@ export function PromptBox({ label, placeholder, submitLabel, onSubmit, disabled,
           </div>
         )}
       </div>
+      <TemplatesDialog
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        onPickPrompt={(p) => {
+          setText(p);
+          requestAnimationFrame(() => areaRef.current?.focus());
+        }}
+      />
     </div>
   );
 }

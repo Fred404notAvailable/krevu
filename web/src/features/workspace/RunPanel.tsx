@@ -15,6 +15,7 @@ import { GateCard } from './GateCard';
 import { OpenFolderDialog } from './OpenFolderDialog';
 import { PromptBox, StartBlocked } from './PromptBox';
 import { ReplayRewindSection } from './ReplayRewindSection';
+import { TemplatesDialog } from './TemplatesDialog';
 import { CANNOT_VIEW_IMAGE_MESSAGE, formatAttachmentSize } from './attachments';
 import { download, runReport, slug } from './report';
 import { useWorkspace } from './store';
@@ -67,6 +68,7 @@ function StateCards({ cur }: { cur: Current }) {
   const v = cur.view as RunView;
   const [hint, setHint] = useState('');
   const [hinting, setHinting] = useState(false);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
   const { startNew } = useStartRun();
 
   if (v.gate) return <GateCard view={v} />;
@@ -163,6 +165,7 @@ function StateCards({ cur }: { cur: Current }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="md" variant="primary" onClick={() => ws.setTab('diff')}>Open diff</Button>
           <Button size="md" variant="ghost" onClick={() => ws.setTab('preview')}>View output</Button>
+          <Button size="md" variant="ghost" onClick={() => setSaveTplOpen(true)}>Save template</Button>
           <Button size="md" variant="ghost" onClick={() => { if (cur.chat) { download(`krevu-${slug(cur.chat.title)}.md`, runReport(cur.chat, v)); toast({ tone: 'pass', text: 'Report exported.', detail: 'Saved as a Markdown file.' }); } }}>Export</Button>
           {runs.undoRun && v.commit?.sha && cur.runId && (
             <Button size="md" variant="ghost" onClick={() => {
@@ -173,6 +176,12 @@ function StateCards({ cur }: { cur: Current }) {
           )}
           <Button size="md" variant="ghost" onClick={() => { if (cur.project) ws.setChat(cur.project.id, null); }}>New run</Button>
         </div>
+        <TemplatesDialog
+          open={saveTplOpen}
+          onClose={() => setSaveTplOpen(false)}
+          initialCustomBody={v.prompt || cur.chat?.title || ''}
+          onPickPrompt={(prompt) => { ws.setDraft(prompt); if (cur.project) ws.setChat(cur.project.id, null); }}
+        />
       </Card>
     );
   }

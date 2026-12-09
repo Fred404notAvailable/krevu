@@ -6,6 +6,8 @@ import { createMockApi } from '../../api/mock';
 import { memoryStore } from '../../api/mock/storage';
 import { TemplatesSection } from '../settings/TemplatesSection';
 import { PromptBox } from './PromptBox';
+import { PROJECT_BLUEPRINTS } from './blueprints';
+import { TemplatesDialog } from './TemplatesDialog';
 import { activeSlashQuery, extractPlaceholders, fillTemplate } from './templates';
 
 describe('task templates & slash commands (Phase 8 Step 4)', () => {
@@ -61,5 +63,21 @@ describe('task templates & slash commands (Phase 8 Step 4)', () => {
 
     await api.templates.remove(custom.id);
     expect(api.templates.list()).toHaveLength(6);
+  });
+
+  it('provides categorized Web/App/Backend blueprints for both Guided and Technical levels', () => {
+    const categories = new Set(PROJECT_BLUEPRINTS.map((b) => b.category));
+    expect(categories).toEqual(new Set(['web', 'app', 'backend', 'devops']));
+
+    const webBp = PROJECT_BLUEPRINTS.find((b) => b.id === 'bp-website');
+    if (!webBp) throw new Error('Expected bp-website');
+
+    const guidedPrompt = webBp.buildPrompt({ topic: 'Kanniyakumari Tourism', style: 'Modern dark with light-mode toggle' }, 'beginner');
+    expect(guidedPrompt).toContain('Kanniyakumari Tourism');
+    expect(guidedPrompt).toContain('index.html entrypoint');
+
+    const proPrompt = webBp.buildPrompt({ topic: 'Kanniyakumari Tourism', stack: 'React + Vite + TypeScript' }, 'technical');
+    expect(proPrompt).toContain('React + Vite + TypeScript');
+    expect(TemplatesDialog).toBeTypeOf('function');
   });
 });

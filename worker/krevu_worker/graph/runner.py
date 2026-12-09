@@ -472,14 +472,21 @@ class GraphRun:
             self._install(ctx, "developer")
             summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
             user_edits = self._pending_user_edits()
-            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=user_edits))
+            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=user_edits, handoffs=s.wave_handoffs))
             files, owners = dict(s.files), dict(s.file_tasks)
+            handoffs = list(s.wave_handoffs)
             for r in results:
                 for path, content in r.files.items():
                     files[path] = content
                     owners[path] = r.task_id
+                handoffs.append({
+                    "taskId": r.task_id,
+                    "subagent": r.subagent,
+                    "summary": r.summary,
+                    "files": sorted(r.files),
+                })
             return {"done_tasks": [*s.done_tasks, *(t["id"] for t in wave)], "files": files, "file_tasks": owners,
-                    "waves": s.waves + 1, **self._spent()}
+                    "wave_handoffs": handoffs, "waves": s.waves + 1, **self._spent()}
 
         def after_develop(s: RunState) -> str:
             if s.status == "failed":
@@ -677,10 +684,15 @@ class GraphRun:
             self._replay(ctx, s)
             n = s.review_rounds + 1
             plan = s.plan or {"tasks": []}
-            subs = [t["subagent"] for t in plan["tasks"]]
+            rev = s.review or {}
+            rev_files = [
+                str(x.get("file") or x.get("path") or "")
+                for x in [*rev.get("comments", []), *[a for a in rev.get("acceptance", []) if a.get("status") != "met"]]
+                if isinstance(x, dict)
+            ]
             task = {"id": f"changes-rev-{n}", "title": f"Making the Review agent's changes (round {n} of {MAX_REVIEW_ROUNDS})",
                     "description": "The Review agent asks for the changes below. Make them within the plan's files; never weaken or delete a test.",
-                    "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
+                    "subagent": _fix_subagent(plan, [f for f in rev_files if f]),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["The checks the Review agent named are met"]}
             summary_text, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
@@ -848,11 +860,11 @@ class GraphRun:
             self._replay(ctx, s)
             n = s.change_rounds
             plan = s.plan or {"tasks": []}
-            subs = [t["subagent"] for t in plan["tasks"]]
+            comment_files = [str(lc.get("path") or "") for lc in s.line_comments if isinstance(lc, dict) and lc.get("path")]
             task = {"id": f"changes-{n}", "title": f"Making the changes you asked for (round {n} of {MAX_CHANGE_ROUNDS})",
                     "description": "The person reviewed the change and asked for more. Do what they ask, within the plan's files. "
                                    "Never delete, skip or weaken a test unless they ask for it.",
-                    "subagent": "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend"),
+                    "subagent": _fix_subagent(plan, comment_files),
                     "filesAllowed": sorted({f for t in plan["tasks"] for f in t["filesAllowed"]}), "dependsOn": [],
                     "acceptance": ["What the person asked for is done", "The tests pass"]}
             parts: list[str] = []
@@ -1193,15 +1205,28 @@ def _round_summary(name: str, s: RunState, out: dict) -> str:
     return f"Changes you asked for, round {s.change_rounds}"
 
 
-def _heal_subagent(plan: dict, failing_files: list[str]) -> str:
-    """Who fixes: the owner of the first failing file that is not a test, else the API developer
-    (else the plan's first sub-agent)."""
-    owners = {f: t["subagent"] for t in plan.get("tasks", []) for f in t["filesAllowed"]}
-    for f in failing_files:
+def _fix_subagent(plan: dict, target_files: list[str], preferred: str | None = None) -> str:
+    """Pick the sub-agent best suited to fix `target_files` (plan file owner, extension match, then backend/first)."""
+    owners = {f: t["subagent"] for t in plan.get("tasks", []) for f in t.get("filesAllowed", [])}
+    for f in target_files:
         if f in owners and not _is_test(f):
             return owners[f]
     subs = [t["subagent"] for t in plan.get("tasks", [])]
+    if preferred and preferred in subs:
+        return preferred
+    for f in target_files:
+        lower = f.lower()
+        if lower.endswith((".html", ".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte")) and "frontend" in subs:
+            return "frontend"
+        if (lower.endswith(".sql") or "/migrations/" in lower or "schema" in lower) and "db" in subs:
+            return "db"
     return "api_backend" if "api_backend" in subs else (subs[0] if subs else "api_backend")
+
+
+def _heal_subagent(plan: dict, failing_files: list[str]) -> str:
+    """Who fixes: the owner of the first failing file that is not a test, else the API developer
+    (else the plan's first sub-agent)."""
+    return _fix_subagent(plan, failing_files)
 
 
 def _is_test(path: str) -> bool:

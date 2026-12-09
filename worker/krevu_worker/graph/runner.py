@@ -520,7 +520,8 @@ class GraphRun:
             self._replay(ctx, s)
             previous = [t["name"] for t in (s.qa or {}).get("tests", [])]
             self._install(ctx, "qa")       # after a restart the rebuilt sandbox has none yet
-            report = qa_agent.run(ctx, s.heal_attempt, previous or None)
+            target_suite = qa_agent.pick_target_suite(s.qa) if s.heal_attempt > 0 else None
+            report = qa_agent.run(ctx, s.heal_attempt, previous or None, suite=target_suite)
             first = s.first_tests or [t["name"] for t in report.tests]
             out: dict[str, Any] = {"qa": report.as_dict(), "first_tests": first, "flagged_tests": flag_tests(s, report, first),
                                    "status": "running", **self._spent()}

@@ -556,11 +556,43 @@ public static class Endpoints
                 return Results.Json(new { skills = Array.Empty<object>(), error = outcome.Message }, CrewProfileService.WebJson);
             return Results.Json(outcome.Result, CrewProfileService.WebJson);
         });
-        app.MapGet("/api/sandbox/status", async (Krevu.Api.Sandbox.SandboxService sb, CancellationToken ct) =>
+        app.MapGet("/api/sandbox/status", async (Krevu.Api.Sandbox.SandboxService sb, RunQueueService queue, CancellationToken ct) =>
         {
             var running = await sb.AvailableAsync(ct);
             var containers = running ? await sb.ContainersAsync(ct) : [];
-            return Results.Json(new { dockerRunning = running, containers }, CrewProfileService.WebJson);
+            return Results.Json(new { dockerRunning = running, containers, queuedRuns = queue.QueuedCount }, CrewProfileService.WebJson);
+        });
+        app.MapPost("/api/sandbox/prune", async (Krevu.Api.Sandbox.SandboxService sb, KrevuDb db, CancellationToken ct) =>
+        {
+            var running = await sb.AvailableAsync(ct);
+            if (!running) return Results.Json(new { dockerRunning = false, removed = 0 }, CrewProfileService.WebJson);
+            var activeIds = (await db.Runs.AsNoTracking()
+                .Where(r => !RunState.Finished.Contains(r.Phase))
+                .Select(r => r.Id)
+                .ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var removed = await sb.PruneStaleAsync(activeIds, ct);
+            return Results.Json(new { dockerRunning = true, removed }, CrewProfileService.WebJson);
+        });
+        app.MapGet("/api/sandbox/detect", async (string projectId, ProjectService projects, CancellationToken ct) =>
+        {
+            if (await projects.FindAsync(projectId, ct) is not { } project)
+                return Wire.NotFound($"project {projectId}");
+            if (!Directory.Exists(project.Folder))
+                return Wire.Error(404, ApiErrorError.NotFound, "The project folder does not exist.");
+            var spec = Krevu.Api.Sandbox.SandboxSpec.Detect(project.Folder);
+            return Results.Json(new
+            {
+                spec.Stack,
+                spec.Check,
+                spec.Test,
+                spec.Install,
+                spec.InstallManager,
+                spec.InstallProblem,
+                spec.HasDependencies,
+                spec.Serve,
+                spec.Port,
+                configJson = spec.ToConfigJson(),
+            }, CrewProfileService.WebJson);
         });
         // Write-only: the key goes to the secret store. No endpoint returns it.
         app.MapPut("/api/secrets/model-key", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>

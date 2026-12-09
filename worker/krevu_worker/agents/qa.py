@@ -9,6 +9,8 @@ tests.passed or tests.failed) and returns the report for the heal loop.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
+import re
 from typing import Any
 
 from .context import AgentContext
@@ -16,6 +18,35 @@ from .context import AgentContext
 AGENT = "qa"
 #: Log lines of a test run shown in the terminal (the full log is in the report).
 MAX_LOG_LINES = 60
+_SAFE_SUITE = re.compile(r"^[A-Za-z0-9_./:-]+$")
+
+
+def _is_test_file(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return (
+        path.startswith(("test/", "tests/", "__tests__/"))
+        or "/tests/" in path
+        or "/test/" in path
+        or ".test." in name
+        or ".spec." in name
+        or name.startswith("test_")
+        or name.endswith(("_test.py", "Tests.cs", "Test.cs"))
+    )
+
+
+def pick_target_suite(previous_report: dict[str, Any] | None) -> str | None:
+    """For fail-fast heal loops: isolate a single unambiguous failing test file to run first."""
+    if os.environ.get("KREVU_FAIL_FAST_TESTS", "1").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    if not isinstance(previous_report, dict):
+        return None
+    candidates = [
+        str(p).strip()
+        for p in (previous_report.get("failingFiles") or [])
+        if isinstance(p, str) and _is_test_file(p.strip()) and _SAFE_SUITE.match(p.strip())
+    ]
+    unique = list(dict.fromkeys(candidates))
+    return unique[0] if len(unique) == 1 else None
 
 
 @dataclass
@@ -55,11 +86,13 @@ def first_failure(report: QaReport) -> dict:
     return {"name": "the tests", "message": report.error or "The test command failed.", "quote": (report.error or "failed")[:300]}
 
 
-def run(ctx: AgentContext, attempt: int, previous: list[str] | None = None) -> QaReport:
-    ctx.emit("agent.started", {"agent": AGENT, "step": "Running the tests again" if attempt else "Running the tests"})
+def run(ctx: AgentContext, attempt: int, previous: list[str] | None = None,
+        suite: str | None = None) -> QaReport:
+    step = (f"Re-running {suite}" if suite else "Running the tests again") if attempt else "Running the tests"
+    ctx.emit("agent.started", {"agent": AGENT, "step": step})
     ctx.emit("tests.started", {"tests": previous or []})
     ctx.check()
-    answer = ctx.tools.call(AGENT, "test.run", {})
+    answer = ctx.tools.call(AGENT, "test.run", {"suite": suite} if suite else {})
     if not answer.ok:
         report = QaReport(False, error=f"The tests could not run: {answer.message}")
         ctx.emit("log.line", {"agent": AGENT, "stream": "stderr", "text": report.error})

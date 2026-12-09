@@ -393,6 +393,36 @@ public class SandboxService(SandboxOptions options, DockerCli docker, IPathGuard
         return ps.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
+    /// <summary>
+    /// Prune exited or orphaned sandbox containers for this instance whose run is no longer active.
+    /// Returns the number of removed containers.
+    /// </summary>
+    public async Task<int> PruneStaleAsync(IReadOnlySet<string> activeRunIds, CancellationToken ct = default)
+    {
+        if (!await docker.AvailableAsync(ct)) return 0;
+        var ps = await docker.RunAsync(
+            ["ps", "-a", "--format", "{{.ID}}\t{{.Label \"krevu.run\"}}\t{{.State}}", "--filter", $"label=krevu.instance={options.Instance}"],
+            timeout: TimeSpan.FromSeconds(30),
+            ct: ct);
+        var removeIds = new List<string>();
+        foreach (var line in ps.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split('\t');
+            if (parts.Length < 3) continue;
+            var id = parts[0].Trim();
+            var runId = parts[1].Trim();
+            var state = parts[2].Trim();
+            if (id.Length == 0) continue;
+            var exited = !string.Equals(state, "running", StringComparison.OrdinalIgnoreCase);
+            var orphan = runId.Length > 0 && !_boxes.ContainsKey(runId) && !activeRunIds.Contains(runId);
+            if (exited || orphan) removeIds.Add(id);
+        }
+        if (removeIds.Count == 0) return 0;
+        await docker.RunAsync(["rm", "-f", "-v", .. removeIds], timeout: TimeSpan.FromSeconds(120), ct: ct);
+        log.LogInformation("Pruned {Count} stale sandbox containers", removeIds.Count);
+        return removeIds.Count;
+    }
+
     // ---------------- Exec ----------------
 
     /// <summary>

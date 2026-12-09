@@ -413,7 +413,7 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
                 case "test.run":
                 {
                     if (spec.Test is null) return ToolOutcome.Error("not_found", "The project has no test command (add one to package.json, or name it in .krevu/sandbox.json).");
-                    var cmd = Str("suite") is { } suite ? spec.Test + (spec.Stack == "node" ? " -- " : " ") + suite : spec.Test;
+                    var cmd = FormatTestCommand(spec, Str("suite"));
                     var exec = await sandbox.ExecAsync(work.RunId, cmd, sandbox.Options.TestTimeout, ct: ct);
                     var report = TestReport.From(exec, await sandbox.FilesAsync(work.RunId, ct));
                     if (await db.Runs.FindAsync([work.RunId], ct) is { } row)
@@ -506,6 +506,21 @@ public sealed partial class WorkTools(SandboxService sandbox, KrevuOptions? opti
         {
             return ToolOutcome.Error(e.Code, e.Message);
         }
+    }
+
+    /// <summary>Format the stack-specific targeted test command when <paramref name="suite"/> is supplied.</summary>
+    public static string FormatTestCommand(SandboxSpec spec, string? suite)
+    {
+        if (string.IsNullOrWhiteSpace(suite)) return spec.Test ?? "";
+        var clean = suite.Trim();
+        return spec.Stack switch
+        {
+            "node" => $"{spec.Test} -- {clean}",
+            "dotnet" => $"{spec.Test} --filter {clean}",
+            "python" when spec.Test?.Contains("pytest", StringComparison.OrdinalIgnoreCase) == true => $"{spec.Test} {clean}",
+            "python" => $"python -m unittest -v {(clean.EndsWith(".py", StringComparison.OrdinalIgnoreCase) ? clean[..^3] : clean).Replace('/', '.')}",
+            _ => $"{spec.Test} {clean}",
+        };
     }
 
     private async Task<string?> TryReadAsync(string runId, string path, CancellationToken ct)

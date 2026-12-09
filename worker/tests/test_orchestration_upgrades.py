@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from krevu_worker.agents import developer
+from krevu_worker.agents import developer, qa
 from krevu_worker.agents.context import AgentContext
 from krevu_worker.cost import CostTracker
 from krevu_worker.model.base import ClientError, Completion, RateLimited, Usage
@@ -189,4 +189,38 @@ def test_sequential_wave_runs_one_active_specialist_at_a_time_and_hands_off(monk
     assert len(seen_brief_handoffs["ui"]) == 1
     assert seen_brief_handoffs["ui"][0]["taskId"] == "py"
     assert [r.task_id for r in results] == ["ui", "py"]  # returned in original plan order
+
+
+def test_qa_fail_fast_picks_single_failing_test_suite_and_passes_to_tool():
+    assert qa.pick_target_suite({"failingFiles": ["src/users.ts", "tests/users.test.ts"]}) == "tests/users.test.ts"
+    # Multiple failing test files fall back to full test run (None)
+    assert qa.pick_target_suite({"failingFiles": ["tests/a.test.ts", "tests/b.test.ts"]}) is None
+    assert qa.pick_target_suite({"failingFiles": ["tests/bad;rm -rf.ts"]}) is None
+
+    seen_calls: list[dict] = []
+
+    class QaTools:
+        def call(self, _agent, tool, args, subagent=None):
+            seen_calls.append({"tool": tool, "args": args})
+            return type("Ans", (), {
+                "ok": True,
+                "code": "ok",
+                "message": "",
+                "result": {"passed": True, "tests": [{"name": "t1", "outcome": "passed"}], "failures": [], "failingFiles": [], "skipped": [], "log": "ok"},
+            })()
+
+    cfg = load_config()
+    ctx = AgentContext(
+        run_id="r_qa",
+        emit=lambda _t, _p: None,
+        client=ScriptedModelClient({}),
+        config=cfg,
+        tracker=CostTracker(cfg, cap=2.0, emit=lambda _t, _p: None),
+        tools=QaTools(),
+        nonce="n_qa",
+        check=lambda: None,
+    )
+    report = qa.run(ctx, attempt=1, previous=["t1"], suite="tests/users.test.ts")
+    assert report.passed is True
+    assert seen_calls == [{"tool": "test.run", "args": {"suite": "tests/users.test.ts"}}]
 

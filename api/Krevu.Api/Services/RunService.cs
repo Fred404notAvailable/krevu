@@ -10,7 +10,7 @@ namespace Krevu.Api.Services;
 public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker, WorkerLink link, SettingsStore settings,
     ChatService chats, ProjectService projects, KrevuOptions options, TimeProvider time, ILogger<RunService> log, Sandbox.SandboxService sandbox, GitTools git,
     ProjectNotesService? projectNotes = null, MentionService? mentions = null, AttachmentService? attachments = null,
-    ApprovalLearningService? learning = null, CrewProfileService? crew = null)
+    ApprovalLearningService? learning = null, CrewProfileService? crew = null, RunQueueService? queue = null)
 {
     public static RunSummary ToContract(RunRow r) => new()
     {
@@ -111,6 +111,21 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
         if (mentionsArray is not null)
             cmdObj["mentions"] = mentionsArray.DeepClone();
         var command = KrevuJson.Read<WorkerCommand>(cmdObj.ToJsonString());
+        if (options.MaxConcurrentRuns > 0 && queue is not null)
+        {
+            var queuedIds = queue.QueuedRunIds;
+            var activeCount = (await RunQueueService.CountActiveAsync(db, options.MaxConcurrentRuns, queuedIds, ct)) - 1; // exclude this newly saved row
+            if (activeCount >= options.MaxConcurrentRuns)
+            {
+                queue.Enqueue(run.Id, command);
+                await hub.AppendAsync(hub.Make("agent.progress", run.Id, new JsonObject
+                {
+                    ["agent"] = "prompt_optimizer",
+                    ["message"] = $"Queued: waiting for an active run slot ({activeCount}/{options.MaxConcurrentRuns} active).",
+                }), ct);
+                return (new StartRunResult { Ok = true, RunId = run.Id }, null);
+            }
+        }
         if (!await worker.SendAsync(command, ct))
             await FailAsync(run.Id, "interrupted", "Could not reach the worker. Start the run again.", ct);
         return (new StartRunResult { Ok = true, RunId = run.Id }, null);
@@ -258,6 +273,12 @@ public sealed class RunService(KrevuDb db, EventHub hub, IWorkerCommands worker,
     {
         if (await FindAsync(runId, ct) is not { } run) return Wire.NotFound($"run {runId}");
         if (RunState.Finished.Contains(run.Phase)) return Wire.Error(409, ApiErrorError.Conflict, "The run has already ended.");
+        if (queue is not null && queue.Remove(runId))
+        {
+            await sandbox.CloseAsync(runId, ct);
+            await hub.AppendAsync(hub.Make("run.stopped", runId, new JsonObject { ["reason"] = "user", ["detail"] = "You stopped the queued run." }), ct);
+            return Results.NoContent();
+        }
         var cmd = KrevuJson.Read<WorkerCommand>(new JsonObject { ["contractVersion"] = Contract.Version, ["type"] = "stop_run", ["runId"] = runId }.ToJsonString());
         var sent = await worker.SendAsync(cmd, ct);
         // The sandbox goes now: a command running in it (tests, an install) is killed, and the worker's

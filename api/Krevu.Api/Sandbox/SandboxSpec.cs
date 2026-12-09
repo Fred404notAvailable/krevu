@@ -75,8 +75,19 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             "python" => Python(folder),
             _ => Node(folder),
         };
-        int? port = cfg?["port"] is JsonValue pv && pv.TryGetValue<int>(out var pi) && pi is > 1023 and < 65536 ? pi : null;
-        return spec with { Check = C("check") ?? spec.Check, Test = C("test") ?? spec.Test, Serve = C("serve"), Port = port };
+        int? port = cfg?["port"] is JsonValue pv && pv.TryGetValue<int>(out var pi) && pi is > 1023 and < 65536 ? pi : spec.Port;
+        return spec with { Check = C("check") ?? spec.Check, Test = C("test") ?? spec.Test, Serve = C("serve") ?? spec.Serve, Port = port };
+    }
+
+    /// <summary>Serialize the detected spec as clean .krevu/sandbox.json defaults.</summary>
+    public string ToConfigJson()
+    {
+        var obj = new JsonObject { ["stack"] = Stack };
+        if (Check is not null) obj["check"] = Check;
+        if (Test is not null) obj["test"] = Test;
+        if (Serve is not null) obj["serve"] = Serve;
+        if (Port is { } p) obj["port"] = p;
+        return obj.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
     private static string DetectStack(string folder)
@@ -116,26 +127,91 @@ public sealed partial record SandboxSpec(string Stack, string? Check, string? Te
             if (loose.Count > 0) problem = $"npm install needs a package-lock.json or exact versions; not pinned: {string.Join(", ", loose)}.";
         }
         var any = (deps?.Count ?? 0) + (devDeps?.Count ?? 0) > 0;
-        return new SandboxSpec("node", Script("typecheck", "build", "lint"), test, install, "npm", any ? problem : null, any);
+        var (serve, port) = DetectNodeServe(folder, scripts, deps, devDeps);
+        return new SandboxSpec("node", Script("typecheck", "build", "lint"), test, install, "npm", any ? problem : null, any)
+        {
+            Serve = serve,
+            Port = port,
+        };
+    }
+
+    private static (string? Serve, int? Port) DetectNodeServe(string folder, JsonObject? scripts, JsonObject? deps, JsonObject? devDeps)
+    {
+        bool HasPkg(string name) => deps?[name] is not null || devDeps?[name] is not null;
+        var hasVite = HasPkg("vite") || File.Exists(Path.Combine(folder, "vite.config.ts"))
+            || File.Exists(Path.Combine(folder, "vite.config.js")) || File.Exists(Path.Combine(folder, "vite.config.mjs"));
+        if (hasVite)
+        {
+            if (scripts?["preview"] is not null)
+                return ($"npm run --silent preview -- --host 127.0.0.1 --port {DefaultPort}", DefaultPort);
+            if (scripts?["dev"] is not null)
+                return ($"npm run --silent dev -- --host 127.0.0.1 --port {DefaultPort}", DefaultPort);
+        }
+        if (HasPkg("next") && scripts?["dev"] is not null)
+            return ($"npm run --silent dev -- -H 127.0.0.1 -p {DefaultPort}", DefaultPort);
+        return DetectStaticServe(folder);
+    }
+
+    private static (string? Serve, int? Port) DetectStaticServe(string folder)
+    {
+        if (File.Exists(Path.Combine(folder, "index.html")))
+            return (StaticServe(DefaultPort, "."), DefaultPort);
+        if (File.Exists(Path.Combine(folder, "public", "index.html")))
+            return (StaticServe(DefaultPort, "public"), DefaultPort);
+        return (null, null);
     }
 
     private static SandboxSpec Python(string folder)
     {
         var req = Path.Combine(folder, "requirements.txt");
+        var pyproj = Path.Combine(folder, "pyproject.toml");
         string? install = null, problem = null;
         var pytest = false;
+        var hasFastApi = false;
+        var hasFlask = false;
         if (File.Exists(req))
         {
             var lines = File.ReadAllLines(req).Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0).ToList();
             pytest = lines.Any(l => l.StartsWith("pytest", StringComparison.OrdinalIgnoreCase));
+            hasFastApi = lines.Any(l => l.StartsWith("fastapi", StringComparison.OrdinalIgnoreCase) || l.StartsWith("uvicorn", StringComparison.OrdinalIgnoreCase));
+            hasFlask = lines.Any(l => l.StartsWith("flask", StringComparison.OrdinalIgnoreCase));
             var loose = lines.Where(l => !l.StartsWith('-') && !Regex.IsMatch(l, @"^[A-Za-z0-9_.\-\[\],]+==[A-Za-z0-9_.\-+!]+(\s*;.*)?(\s+--hash=\S+)*$")).ToList();
             install = "pip install --user --no-warn-script-location -r requirements.txt";
             if (loose.Count > 0) problem = $"pip install needs pinned versions (name==version); not pinned: {string.Join(", ", loose)}.";
         }
-        else problem = "There is no requirements.txt to install from.";
+        else if (File.Exists(pyproj))
+        {
+            var content = File.ReadAllText(pyproj);
+            pytest = content.Contains("pytest", StringComparison.OrdinalIgnoreCase);
+            hasFastApi = content.Contains("fastapi", StringComparison.OrdinalIgnoreCase) || content.Contains("uvicorn", StringComparison.OrdinalIgnoreCase);
+            hasFlask = content.Contains("flask", StringComparison.OrdinalIgnoreCase);
+            install = "pip install --user --no-warn-script-location -e .";
+        }
+        else problem = "There is no requirements.txt or pyproject.toml to install from.";
         var test = pytest ? "python -m pytest -q -rA -p no:cacheprovider" : "python -m unittest discover -v";
-        var anyReq = File.Exists(req) && File.ReadAllLines(req).Any(l => l.Split('#')[0].Trim().Length > 0);
-        return new SandboxSpec("python", "python -m compileall -q -x '(^|/)(\\.venv|venv|node_modules)/' .", test, install, "pip", anyReq ? problem : null, anyReq);
+        var anyReq = (File.Exists(req) && File.ReadAllLines(req).Any(l => l.Split('#')[0].Trim().Length > 0)) || File.Exists(pyproj);
+        string? serve = null;
+        int? port = null;
+        if (hasFastApi)
+        {
+            var entry = File.Exists(Path.Combine(folder, "main.py")) ? "main:app"
+                : File.Exists(Path.Combine(folder, "app.py")) ? "app:app" : null;
+            if (entry is not null)
+            {
+                serve = $"python -m uvicorn {entry} --host 127.0.0.1 --port {DefaultPort}";
+                port = DefaultPort;
+            }
+        }
+        else if (hasFlask && File.Exists(Path.Combine(folder, "app.py")))
+        {
+            serve = $"python -m flask --app app run --host=127.0.0.1 --port={DefaultPort}";
+            port = DefaultPort;
+        }
+        return new SandboxSpec("python", "python -m compileall -q -x '(^|/)(\\.venv|venv|node_modules)/' .", test, install, "pip", anyReq ? problem : null, anyReq)
+        {
+            Serve = serve,
+            Port = port,
+        };
     }
 
     private static SandboxSpec Dotnet(string folder)

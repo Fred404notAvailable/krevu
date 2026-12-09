@@ -54,6 +54,7 @@ builder.Services.AddSingleton<TemplateService>();
 builder.Services.AddSingleton<ApprovalRuleService>();
 builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<ChatService>();
+builder.Services.AddSingleton<RunQueueService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddScoped<TraceService>();
 builder.Services.AddSingleton<EventHub>();
@@ -97,6 +98,7 @@ builder.Services.AddScoped<ModelKeyTest>();
 builder.Services.AddSingleton<WorkerLink>();
 builder.Services.AddSingleton<IWorkerCommands, WorkerClient>();
 builder.Services.AddHostedService<StartupTasks>();
+builder.Services.AddHostedService<SandboxReaperService>();
 builder.Services.AddSingleton<WorkerSupervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkerSupervisor>());
 
@@ -200,6 +202,14 @@ namespace Krevu.Api
                 }
             };
 
+            // Drain any queued runs whenever an active run completes, pauses, or stops at a gate.
+            hub.Stored += async (_, e) =>
+            {
+                var type = (string?)e["type"];
+                if (type is "run.finished" or "run.failed" or "run.stopped" or "run.paused" or "gate.opened")
+                    await services.GetRequiredService<RunQueueService>().DrainAsync(services);
+            };
+
             // A worker that is ready picks up the runs a restart left waiting or interrupted.
             services.GetRequiredService<WorkerLink>().Ready += launch => Task.Run(async () =>
             {
@@ -238,6 +248,38 @@ namespace Krevu.Api
             {
                 log.LogWarning("Could not check for sandbox containers: {Error}", e.Message);
             }
+        }
+    }
+
+    /// <summary>Periodically removes exited/orphaned sandbox containers whose run is no longer active.</summary>
+    public sealed class SandboxReaperService(IServiceProvider services, ILogger<SandboxReaperService> log) : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(stoppingToken))
+                {
+                    try
+                    {
+                        var sb = services.GetRequiredService<Krevu.Api.Sandbox.SandboxService>();
+                        if (!await sb.AvailableAsync(stoppingToken)) continue;
+                        using var scope = services.CreateScope();
+                        var db = scope.ServiceProvider.GetRequiredService<KrevuDb>();
+                        var activeIds = (await db.Runs.AsNoTracking()
+                            .Where(r => !RunState.Finished.Contains(r.Phase))
+                            .Select(r => r.Id)
+                            .ToListAsync(stoppingToken)).ToHashSet(StringComparer.Ordinal);
+                        await sb.PruneStaleAsync(activeIds, stoppingToken);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        log.LogWarning("Sandbox reaper sweep failed: {Error}", e.Message);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
         }
     }
 }

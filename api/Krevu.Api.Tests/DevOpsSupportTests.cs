@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Krevu.Api.Logging;
+using Krevu.Api.Sandbox;
 using Krevu.Api.Secrets;
 using Krevu.Api.Services;
 using Krevu.Contracts;
@@ -130,5 +131,100 @@ public sealed class DevOpsSupportTests
         var emptyCustom = await client.PostAsync($"/api/runs/{started.RunId}/exec",
             TestApi.Body(new JsonObject { ["action"] = "custom", ["command"] = "  " }));
         Assert.Equal(HttpStatusCode.BadRequest, emptyCustom.StatusCode);
+    }
+
+    [Fact]
+    public void SandboxSpec_Detects_Web_Python_FastApi_And_FormatTestCommand()
+    {
+        var tmp = Directory.CreateTempSubdirectory("krevu-spec-");
+        try
+        {
+            var viteDir = Path.Combine(tmp.FullName, "vite-app");
+            Directory.CreateDirectory(viteDir);
+            File.WriteAllText(Path.Combine(viteDir, "package.json"), """
+                {"name":"ui","scripts":{"dev":"vite","test":"node --test"},"devDependencies":{"vite":"6.0.0"}}
+                """);
+            var viteSpec = SandboxSpec.Detect(viteDir);
+            Assert.Equal("node", viteSpec.Stack);
+            Assert.Equal(SandboxSpec.DefaultPort, viteSpec.Port);
+            Assert.Contains("--host 127.0.0.1 --port 4173", viteSpec.ToConfigJson());
+            Assert.Contains("--host 127.0.0.1 --port 4173", viteSpec.Serve);
+
+            var apiDir = Path.Combine(tmp.FullName, "py-api");
+            Directory.CreateDirectory(apiDir);
+            File.WriteAllText(Path.Combine(apiDir, "pyproject.toml"), """
+                [project]
+                dependencies = ["fastapi==0.115.0", "pytest==8.3.0"]
+                """);
+            File.WriteAllText(Path.Combine(apiDir, "main.py"), "app = None\n");
+            var pySpec = SandboxSpec.Detect(apiDir);
+            Assert.Equal("python", pySpec.Stack);
+            Assert.Contains("pytest", pySpec.Test);
+            Assert.Contains("uvicorn main:app", pySpec.Serve);
+
+            var nodeOnly = Path.Combine(tmp.FullName, "node-api");
+            Directory.CreateDirectory(nodeOnly);
+            File.WriteAllText(Path.Combine(nodeOnly, "package.json"), """
+                {"name":"api","scripts":{"dev":"node --watch src/server.ts","test":"node --test"}}
+                """);
+            Assert.Null(SandboxSpec.Detect(nodeOnly).Serve);
+
+            Assert.Equal("npm test --silent -- tests/a.test.ts", WorkTools.FormatTestCommand(viteSpec, "tests/a.test.ts"));
+            Assert.Equal("python -m pytest -q -rA -p no:cacheprovider tests/test_a.py", WorkTools.FormatTestCommand(pySpec, "tests/test_a.py"));
+            Assert.Equal("dotnet test --filter FooTests",
+                WorkTools.FormatTestCommand(new SandboxSpec("dotnet", null, "dotnet test", null, "dotnet", null), "FooTests"));
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task RunConcurrencyGuard_Queues_Excess_Runs_And_Drains_When_Slot_Frees()
+    {
+        await using var factory = new KrevuFactory(new Dictionary<string, string?>
+        {
+            ["Krevu:MaxConcurrentRuns"] = "1",
+        }, record: true);
+        using var client = factory.CreateClient();
+
+        var project = await TestApi.Read<Project>(await client.PostAsync("/api/projects/demo", null));
+        var c1 = await TestApi.Read<Chat>(await client.PostAsync("/api/chats",
+            TestApi.Body(new JsonObject { ["projectId"] = project.Id, ["prompt"] = "First task" })));
+        var c2 = await TestApi.Read<Chat>(await client.PostAsync("/api/chats",
+            TestApi.Body(new JsonObject { ["projectId"] = project.Id, ["prompt"] = "Second task" })));
+
+        var r1 = await TestApi.Read<StartRunResult>(await client.PostAsync("/api/runs",
+            TestApi.Body(new JsonObject { ["chatId"] = c1.Id, ["prompt"] = "First task" })));
+        var r2 = await TestApi.Read<StartRunResult>(await client.PostAsync("/api/runs",
+            TestApi.Body(new JsonObject { ["chatId"] = c2.Id, ["prompt"] = "Second task" })));
+
+        Assert.True(r1.Ok);
+        Assert.True(r2.Ok);
+        Assert.Equal([r1.RunId!], factory.Worker.Commands.OfType<StartRun>().Select(c => c.RunId).ToArray());
+
+        var queue = factory.Services.GetRequiredService<RunQueueService>();
+        Assert.Equal(1, queue.QueuedCount);
+
+        var statusJson = JsonNode.Parse(await (await client.GetAsync("/api/sandbox/status")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal(1, statusJson["queuedRuns"]!.GetValue<int>());
+
+        var detectJson = JsonNode.Parse(await (await client.GetAsync($"/api/sandbox/detect?projectId={project.Id}")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal("node", detectJson["stack"]!.GetValue<string>());
+
+        var pruneRes = await client.PostAsync("/api/sandbox/prune", null);
+        pruneRes.EnsureSuccessStatusCode();
+
+        // When the worker finishes or stops run 1 via EventHub, the freed slot immediately drains queued run 2.
+        var hub = factory.Services.GetRequiredService<EventHub>();
+        await hub.AppendAsync(hub.Make("run.finished", r1.RunId!, new JsonObject
+        {
+            ["stats"] = new JsonObject { ["filesChanged"] = 1, ["testsPassing"] = 1, ["testsTotal"] = 1, ["cost"] = 0.01, ["durationMs"] = 100 },
+        }));
+
+        var startIds = factory.Worker.Commands.OfType<StartRun>().Select(c => c.RunId).ToList();
+        Assert.Equal([r1.RunId!, r2.RunId!], startIds);
+        Assert.Equal(0, queue.QueuedCount);
     }
 }

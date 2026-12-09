@@ -69,6 +69,9 @@ public sealed class KrevuOptions
     /// <summary>The host's git, for DevOps' commit (GitTools). Config Krevu:Git:Exe, else "git" on the PATH.</summary>
     public string GitExe { get; init; } = "git";
 
+    /// <summary>Maximum concurrent executing runs (0 = unlimited). Config Krevu:MaxConcurrentRuns, else KREVU_MAX_CONCURRENT_RUNS.</summary>
+    public int MaxConcurrentRuns { get; init; }
+
     public string DatabasePath => Path.Combine(DataDir, "krevu.db");
     public string LogDir => Path.Combine(DataDir, "logs");
 
@@ -92,6 +95,7 @@ public sealed class KrevuOptions
         var mode = (m["Mode"] ?? Env("KREVU_MODEL") ?? "scripted").Trim().ToLowerInvariant();
         if (mode is not ("scripted" or "deepseek" or "groq"))
             throw new InvalidOperationException($"Unknown model mode \"{mode}\": use scripted, deepseek, or groq.");
+        var maxConcurrent = int.TryParse(k["MaxConcurrentRuns"] ?? Env("KREVU_MAX_CONCURRENT_RUNS"), out var mc) && mc > 0 ? mc : 0;
 
         return new KrevuOptions
         {
@@ -103,6 +107,7 @@ public sealed class KrevuOptions
             RepoRoot = repo,
             ModelMode = mode,
             GitExe = k["Git:Exe"] ?? "git",
+            MaxConcurrentRuns = maxConcurrent,
             Eval = bool.TryParse(k["Eval"], out var ev) ? ev : Env("KREVU_EVAL") == "1",
             Vault = Services.VaultSettings.Load(k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),

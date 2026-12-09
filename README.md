@@ -1,6 +1,51 @@
+<div align="center">
+
 # Krevu
 
-Krevu is a multi-agent AI engineering platform where a gated crew of specialized agents plans changes, writes and tests code inside isolated Docker sandboxes, previews web outputs live in the console, scans for security vulnerabilities and licence obligations offline, and submits reviewed diffs for human approval before touching your codebase or git history.
+**Autonomous, human-gated multi-agent engineering workspace with isolated Docker sandboxes, live console previews, RBAC security, and full DevOps observability.**
+
+[![Live App](https://img.shields.io/badge/Live%20App-EC2%203.90.113.103-10b981?style=for-the-badge&logo=amazonaws&logoColor=white)](http://3.90.113.103)
+[![Grafana](https://img.shields.io/badge/Grafana-Metrics%20%26%20Alerts-f46800?style=for-the-badge&logo=grafana&logoColor=white)](http://3.90.113.103:3000)
+[![GitHub](https://img.shields.io/badge/GitHub-Fred404notAvailable%2Fkrevu-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Fred404notAvailable/krevu)
+
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet)
+![Python LangGraph](https://img.shields.io/badge/Python-LangGraph-3776AB?style=flat-square&logo=python&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Docker & Kubernetes](https://img.shields.io/badge/DevOps-Docker%20%7C%20K8s%20%7C%20Jenkins%20%7C%20Trivy-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Security](https://img.shields.io/badge/Auth-SQLite%20Sessions%20%2B%20RBAC-dc2626?style=flat-square&logo=shield&logoColor=white)
+
+[Live Links](#live-deployment--repositories) ·
+[System Architecture](#system-architecture) ·
+[Capabilities](#key-capabilities) ·
+[Quick Start](#quick-start) ·
+[Repository Layout](#repository-layout) ·
+[Documentation](#documentation)
+
+</div>
+
+Krevu lets an AI engineering crew plan changes, write and test code inside network-isolated Docker sandboxes, showcase live console and site previews, scan dependencies and code offline, and submit reviewed diffs for human approval before modifying your codebase or git history.
+
+<details>
+<summary><strong>Interactive Walkthrough: How a Krevu Run Executes End-to-End</strong></summary>
+
+1. **Template or Prompt:** Pick a skill-adaptive template (`Web App`, `App / Full-Stack`, `Backend / API`, `DevOps & Tests`, or custom), customize its **Tech Stack** & **System Requirements**, and launch a run.
+2. **Plan & Gate 1:** `prompt_optimizer` + `architect` analyze the repo safely via confined read tools and pause at **Gate 1** until you approve or edit the plan.
+3. **Isolated Build Waves:** Single-agent stack specialists (`Python`, `Java`, `React`, `Web`, `.NET`, `Node`) write code inside Docker (`--network none`), running build/check validation before handing off.
+4. **QA, Security & Live Showcase:** `qa` tests the app and captures live output for the **Console Output** & **Site Preview** tabs, while `security` and `review` run offline scans (`Semgrep`, `Trivy`, `OSV`, licences).
+5. **Gate 2 & Export:** Approve the reviewed diff at **Gate 2** to export files and commit cleanly via `devops`.
+
+</details>
+
+---
+
+## Live Deployment & Repositories
+
+| Resource | Link | Notes |
+|---|---|---|
+| **Krevu Web UI (AWS EC2)** | http://3.90.113.103 | Main Workspace, Console Output, Site Preview, IDE & RBAC Settings |
+| **Grafana Dashboards** | http://3.90.113.103:3000 | Prometheus metrics & alert dashboards (`admin` / configured password) |
+| **Primary Repository** | https://github.com/Fred404notAvailable/krevu | Upstream collaborative repository (`main`) |
+| **Mirror / DevOps Fork** | https://github.com/shoyo44/Crevu | AWS EC2 / DevOps deployment branch |
 
 ---
 
@@ -116,15 +161,27 @@ flowchart TB
 
 ### Option B: Docker Compose (Local or AWS EC2)
 
-1. Copy `.env.example` to `.env` and configure your provider, origins, and credentials:
+1. Copy `.env.example` to `.env` and customize providers, origins, and security settings:
+   <details>
+   <summary><strong>Expand environment setup & key variables</strong></summary>
+
    ```bash
    cp .env.example .env
-   # Optional for Groq testing:
-   # KREVU_MODEL=groq
-   # KREVU_GROQ_API_KEY=gsk_...
-   # Recommended on public hosts:
-   # KREVU_REQUIRE_AUTH=1
+   # Model provider ("scripted", "groq", or "deepseek")
+   KREVU_MODEL=groq
+   KREVU_GROQ_API_KEY=gsk_your_key_here
+
+   # Single-agent stack specialization & concurrency guard (recommended for EC2)
+   KREVU_SINGLE_AGENT=1
+   KREVU_MAX_CONCURRENT_RUNS=2
+
+   # Multi-user RBAC & auth enforcement (recommended on public hosts)
+   KREVU_REQUIRE_AUTH=1
+   KREVU_ADMIN_EMAIL=admin@example.com
+   KREVU_ADMIN_PASSWORD=change-me-strong-password
    ```
+
+   </details>
 
 2. Build and start the full stack (`krevu-api`, `krevu-web`, `prometheus`, `grafana`):
    ```bash

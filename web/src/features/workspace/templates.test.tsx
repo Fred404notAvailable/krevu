@@ -6,7 +6,7 @@ import { createMockApi } from '../../api/mock';
 import { memoryStore } from '../../api/mock/storage';
 import { TemplatesSection } from '../settings/TemplatesSection';
 import { PromptBox } from './PromptBox';
-import { PROJECT_BLUEPRINTS } from './blueprints';
+import { appendRequirementsAndStack, PROJECT_BLUEPRINTS } from './blueprints';
 import { TemplatesDialog } from './TemplatesDialog';
 import { activeSlashQuery, extractPlaceholders, fillTemplate } from './templates';
 
@@ -78,6 +78,14 @@ describe('task templates & slash commands (Phase 8 Step 4)', () => {
 
     const proPrompt = webBp.buildPrompt({ topic: 'Kanniyakumari Tourism', stack: 'React + Vite + TypeScript' }, 'technical');
     expect(proPrompt).toContain('React + Vite + TypeScript');
+    expect(PROJECT_BLUEPRINTS.every((b) => b.defaultSpecs.techStack && b.defaultSpecs.systemRequirements)).toBe(true);
+    const modified = appendRequirementsAndStack(
+      guidedPrompt,
+      'Next.js 15 + Tailwind CSS',
+      'Node.js 22+, mobile viewport 390px+, Docker ready',
+    );
+    expect(modified).toContain('Tech stack: Next.js 15 + Tailwind CSS.');
+    expect(modified).toContain('System requirements: Node.js 22+, mobile viewport 390px+, Docker ready.');
     expect(TemplatesDialog).toBeTypeOf('function');
   });
 });

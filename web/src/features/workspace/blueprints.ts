@@ -10,6 +10,12 @@ export interface BlueprintField {
   technicalOnly?: boolean;
 }
 
+export interface StackSpec {
+  techStack: string;
+  systemRequirements: string;
+  stackPresets?: ReadonlyArray<string>;
+}
+
 export interface ProjectBlueprint {
   id: string;
   category: BlueprintCategory;
@@ -17,8 +23,18 @@ export interface ProjectBlueprint {
   title: string;
   summary: string;
   beginnerHint: string;
+  defaultSpecs: StackSpec;
   fields: ReadonlyArray<BlueprintField>;
   buildPrompt(values: Record<string, string>, level: SkillLevel): string;
+}
+
+export function appendRequirementsAndStack(basePrompt: string, techStack?: string, systemRequirements?: string): string {
+  const parts = [basePrompt.trim()];
+  const stack = techStack?.trim();
+  const sys = systemRequirements?.trim();
+  if (stack) parts.push(`Tech stack: ${stack}.`);
+  if (sys) parts.push(`System requirements: ${sys}.`);
+  return parts.filter(Boolean).join('\n\n');
 }
 
 export const BLUEPRINT_CATEGORIES: ReadonlyArray<{ id: BlueprintCategory | 'all' | 'custom'; label: string }> = [
@@ -41,6 +57,15 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Website / Landing Page',
     summary: 'Responsive website for a product, tourism guide, business, or portfolio.',
     beginnerHint: 'Best if you want a clean live website without choosing frameworks.',
+    defaultSpecs: {
+      techStack: 'HTML5, CSS3, Vanilla JavaScript (index.html)',
+      systemRequirements: 'Modern browser support (390px mobile to 1280px desktop), zero external CDN dependencies, lightweight static serve',
+      stackPresets: [
+        'HTML5, CSS3, Vanilla JavaScript (index.html)',
+        'React + Vite + TypeScript',
+        'React + Tailwind CSS',
+      ],
+    },
     fields: [
       { id: 'topic', label: 'What is the website about?', placeholder: 'e.g. Tourism website for Kanniyakumari', defaultValue: 'Local specialty coffee & bakery landing page' },
       { id: 'sections', label: 'Main sections to include', placeholder: 'e.g. Hero, highlights, gallery, visitor guide', defaultValue: 'Hero banner, top highlights, interactive cards, visitor details' },
@@ -64,6 +89,15 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Interactive App / Dashboard',
     summary: 'Browser-based app with state, filters, forms, and interactive views.',
     beginnerHint: 'Great for trackers, planners, booking flows, and admin dashboards.',
+    defaultSpecs: {
+      techStack: 'HTML/CSS/JS or React + Vite + TypeScript, localStorage persistence',
+      systemRequirements: 'Node.js 20+, npm, responsive 390px–1280px UI, accessible controls, automated unit tests',
+      stackPresets: [
+        'HTML/CSS/JS or React + Vite + TypeScript, localStorage persistence',
+        'React + TypeScript + Tailwind CSS',
+        'React + Node/Express + SQLite',
+      ],
+    },
     fields: [
       { id: 'purpose', label: 'What should the app do?', placeholder: 'e.g. Expense and trip budget planner', defaultValue: 'Interactive task & budget planner dashboard' },
       { id: 'features', label: 'Core actions for users', placeholder: 'e.g. Add, filter, mark done, summary metrics', defaultValue: 'Create/edit items, search and category filters, live summary metrics' },
@@ -87,6 +121,15 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Full-Stack App (UI + API + DB)',
     summary: 'End-to-end app pairing a frontend client, typed backend API, database, and tests.',
     beginnerHint: 'Includes user accounts, persistent database tables, and API endpoints.',
+    defaultSpecs: {
+      techStack: 'React + TypeScript frontend, Node.js/Express REST API, SQLite/PostgreSQL',
+      systemRequirements: 'Node.js 20+, SQL database, Docker-ready container setup, 1 GiB+ RAM, integration tests passing',
+      stackPresets: [
+        'React + TypeScript frontend, Node.js/Express REST API, SQLite/PostgreSQL',
+        'React + Python FastAPI + SQLite',
+        'React + ASP.NET Core Minimal API + PostgreSQL',
+      ],
+    },
     fields: [
       { id: 'domain', label: 'Application domain', placeholder: 'e.g. Clinic appointment booking portal', defaultValue: 'Team project & issue tracker' },
       { id: 'entities', label: 'Main data models', placeholder: 'e.g. users, bookings, services', defaultValue: 'users, items, activity_logs' },
@@ -110,6 +153,15 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Backend REST API Service',
     summary: 'Production-style HTTP endpoints with schema validation, auth guards, and unit tests.',
     beginnerHint: 'Focuses strictly on server routes, database queries, and tests.',
+    defaultSpecs: {
+      techStack: 'Node.js 24 TypeScript HTTP server, Zod/manual schema validation, node:test',
+      systemRequirements: 'Node.js 24+ (or configured runtime), stateless /health endpoint, strict auth/400/404 status codes, zero hardcoded secrets',
+      stackPresets: [
+        'Node.js 24 TypeScript HTTP server, Zod/manual schema validation, node:test',
+        'Python 3.12 + FastAPI + Pydantic + pytest',
+        'C# .NET 10 Minimal API + xUnit',
+      ],
+    },
     fields: [
       { id: 'resources', label: 'API resources / purpose', placeholder: 'e.g. Orders, products, and inventory API', defaultValue: 'Users, auth tokens, and records CRUD' },
       { id: 'runtime', label: 'Backend runtime', placeholder: 'Node TypeScript', defaultValue: 'Node TypeScript HTTP server', options: ['Node TypeScript HTTP server', 'Python FastAPI', 'C# .NET Minimal API', 'Go net/http'] },
@@ -129,6 +181,14 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Webhook / Background Worker',
     summary: 'Verified webhook ingestion, idempotency, retries, and structured logging.',
     beginnerHint: 'Best for integrations, notifications, and scheduled background jobs.',
+    defaultSpecs: {
+      techStack: 'Node.js TypeScript or Python worker, HMAC-SHA256 verification, SQLite/JSON store',
+      systemRequirements: 'Idempotency key deduplication, bounded exponential backoff retries, structured logs, Docker-ready',
+      stackPresets: [
+        'Node.js TypeScript or Python worker, HMAC-SHA256 verification, SQLite/JSON store',
+        'Python FastAPI webhook receiver + async worker',
+      ],
+    },
     fields: [
       { id: 'source', label: 'Event or webhook source', placeholder: 'e.g. Stripe / GitHub / order events', defaultValue: 'Order status and notification events' },
       { id: 'guarantees', label: 'Reliability rules', placeholder: 'Signature verify + idempotency + retries', defaultValue: 'HMAC signature verification, idempotent processing, and dead-letter error handling' },
@@ -146,6 +206,14 @@ export const PROJECT_BLUEPRINTS: ReadonlyArray<ProjectBlueprint> = [
     title: 'Docker, CI & Security Setup',
     summary: 'Containerization, healthchecks, CI test/build stages, and vulnerability scanning.',
     beginnerHint: 'Packages an existing project so it builds and tests cleanly anywhere.',
+    defaultSpecs: {
+      techStack: 'Docker multi-stage build, Docker Compose, Jenkins / GitHub Actions, Trivy, Prometheus',
+      systemRequirements: 'Docker Engine 24+, non-root container user, HTTP /health check, Trivy CRITICAL/HIGH scan, works on 1–2 GiB RAM hosts',
+      stackPresets: [
+        'Docker multi-stage build, Docker Compose, Jenkins / GitHub Actions, Trivy, Prometheus',
+        'Kubernetes YAML + Kustomize + Prometheus ServiceMonitor',
+      ],
+    },
     fields: [
       { id: 'target', label: 'Target app / services', placeholder: 'e.g. Web + API + database', defaultValue: 'Web + API service' },
       { id: 'ci', label: 'CI & scan workflow', placeholder: 'Jenkins or GitHub Actions + Trivy', defaultValue: 'Automated build, tests, Trivy filesystem/image scan, and healthcheck', options: ['Automated build, tests, Trivy filesystem/image scan, and healthcheck', 'Jenkins pipeline + Docker Compose', 'GitHub Actions + Kubernetes manifests'] },

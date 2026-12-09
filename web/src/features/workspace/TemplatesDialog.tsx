@@ -4,6 +4,7 @@ import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { toast } from '../../components/toast';
 import {
+  appendRequirementsAndStack,
   BLUEPRINT_CATEGORIES,
   PROJECT_BLUEPRINTS,
   type BlueprintCategory,
@@ -63,6 +64,12 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
   );
   const [bpValues, setBpValues] = useState<Record<string, string>>(() => defaultValuesFor(PROJECT_BLUEPRINTS[0]));
   const [tplValues, setTplValues] = useState<Record<string, string>>({});
+  const [techStack, setTechStack] = useState(() =>
+    initialCustomBody ? '' : PROJECT_BLUEPRINTS[0].defaultSpecs.techStack,
+  );
+  const [systemRequirements, setSystemRequirements] = useState(() =>
+    initialCustomBody ? '' : PROJECT_BLUEPRINTS[0].defaultSpecs.systemRequirements,
+  );
 
   // Custom template form state
   const [newSlash, setNewSlash] = useState(() =>
@@ -71,6 +78,8 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
   const [newTitle, setNewTitle] = useState(() => (initialCustomBody ? 'Saved workflow' : ''));
   const [newDesc, setNewDesc] = useState('');
   const [newBody, setNewBody] = useState(initialCustomBody ?? '');
+  const [newTechStack, setNewTechStack] = useState('');
+  const [newSysReq, setNewSysReq] = useState('');
   const [saving, setSaving] = useState(false);
 
   const visibleBlueprints = useMemo(() => {
@@ -87,18 +96,34 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
   const selectBlueprint = (bp: ProjectBlueprint) => {
     setSelection({ kind: 'blueprint', item: bp });
     setBpValues(defaultValuesFor(bp));
+    setTechStack(bp.defaultSpecs.techStack);
+    setSystemRequirements(bp.defaultSpecs.systemRequirements);
   };
 
   const selectTemplate = (tpl: TaskTemplate) => {
     setSelection({ kind: 'template', item: tpl });
     setTplValues(Object.fromEntries(tpl.placeholders.map((p) => [p, ''])));
+    setTechStack('');
+    setSystemRequirements('');
   };
 
   const assembledPrompt = useMemo(() => {
-    if (selection.kind === 'blueprint') return selection.item.buildPrompt(bpValues, level);
-    if (selection.kind === 'template') return fillTemplate(selection.item.body, tplValues);
+    if (selection.kind === 'blueprint') {
+      return appendRequirementsAndStack(
+        selection.item.buildPrompt(bpValues, level),
+        techStack,
+        systemRequirements,
+      );
+    }
+    if (selection.kind === 'template') {
+      return appendRequirementsAndStack(
+        fillTemplate(selection.item.body, tplValues),
+        techStack,
+        systemRequirements,
+      );
+    }
     return '';
-  }, [selection, bpValues, level, tplValues]);
+  }, [selection, bpValues, level, tplValues, techStack, systemRequirements]);
 
   const applyPrompt = (startNow: boolean) => {
     const prompt = assembledPrompt.trim();
@@ -116,7 +141,7 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
         slash: newSlash.trim(),
         title: newTitle.trim(),
         description: newDesc.trim() || undefined,
-        body: newBody.trim(),
+        body: appendRequirementsAndStack(newBody.trim(), newTechStack, newSysReq),
       });
       toast({ tone: 'pass', text: `Saved /${created.slash}`, detail: 'Available in Templates and via / in the prompt box.' });
       setCategory('custom');
@@ -125,6 +150,8 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
       setNewTitle('');
       setNewDesc('');
       setNewBody('');
+      setNewTechStack('');
+      setNewSysReq('');
     } catch (err) {
       toast({ tone: 'fail', text: 'Could not save template.', detail: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -237,8 +264,14 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
               </label>
               <label className="flex flex-col gap-1 text-xs text-mute">
                 <span>Prompt template</span>
-                <textarea rows={4} value={newBody} onChange={(e) => setNewBody(e.target.value)} placeholder="Build a {category} website for {brand} with responsive layout and tests." required className="w-full rounded-[8px] bg-ink p-2.5 text-sm text-bone" />
+                <textarea rows={3} value={newBody} onChange={(e) => setNewBody(e.target.value)} placeholder="Build a {category} website for {brand} with responsive layout and tests." required className="w-full rounded-[8px] bg-ink p-2.5 text-sm text-bone" />
               </label>
+              <SpecsEditor
+                techStack={newTechStack}
+                onTechStack={setNewTechStack}
+                systemRequirements={newSysReq}
+                onSystemRequirements={setNewSysReq}
+              />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="ghost" type="button" onClick={() => selectBlueprint(PROJECT_BLUEPRINTS[0])}>Cancel</Button>
                 <Button size="sm" variant="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save template'}</Button>
@@ -275,6 +308,17 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
                     </label>
                   ))}
               </div>
+              <SpecsEditor
+                techStack={techStack}
+                onTechStack={setTechStack}
+                systemRequirements={systemRequirements}
+                onSystemRequirements={setSystemRequirements}
+                presets={selection.item.defaultSpecs.stackPresets}
+                onReset={() => {
+                  setTechStack(selection.item.defaultSpecs.techStack);
+                  setSystemRequirements(selection.item.defaultSpecs.systemRequirements);
+                }}
+              />
               <div className="rounded-[8px] bg-ink p-2.5">
                 <div className="text-[11px] uppercase tracking-[0.06em] text-mute">Generated prompt preview</div>
                 <p className="m-0 mt-1 text-xs leading-5 text-bone">{assembledPrompt}</p>
@@ -320,6 +364,12 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
                   ))}
                 </div>
               )}
+              <SpecsEditor
+                techStack={techStack}
+                onTechStack={setTechStack}
+                systemRequirements={systemRequirements}
+                onSystemRequirements={setSystemRequirements}
+              />
               <div className="rounded-[8px] bg-ink p-2.5">
                 <div className="text-[11px] uppercase tracking-[0.06em] text-mute">Prompt</div>
                 <p className="m-0 mt-1 text-xs leading-5 text-bone">{assembledPrompt}</p>
@@ -337,5 +387,74 @@ function TemplatesDialogBody({ onClose, onPickPrompt, onStartPrompt, initialCust
         <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
       </div>
     </>
+  );
+}
+
+interface SpecsEditorProps {
+  techStack: string;
+  onTechStack(v: string): void;
+  systemRequirements: string;
+  onSystemRequirements(v: string): void;
+  presets?: ReadonlyArray<string>;
+  onReset?(): void;
+}
+
+function SpecsEditor({ techStack, onTechStack, systemRequirements, onSystemRequirements, presets, onReset }: SpecsEditorProps) {
+  return (
+    <div className="space-y-2 rounded-[10px] border border-line/70 bg-ink/70 p-3" data-testid="template-specs-block">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-mute">
+          System requirements &amp; tech stack
+        </span>
+        {onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="border-0 bg-transparent p-0 text-[11px] text-mute underline underline-offset-2 hover:text-bone cursor-pointer"
+          >
+            Reset defaults
+          </button>
+        )}
+      </div>
+
+      {presets && presets.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" aria-label="Tech stack presets">
+          {presets.map((p) => {
+            const active = techStack.trim() === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onTechStack(p)}
+                className={`rounded-full border px-2 py-0.5 text-[11px] ${active ? 'border-bone bg-graphite text-bone' : 'border-line text-mute hover:text-bone'}`}
+              >
+                {p}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <label className="flex flex-col gap-1 text-xs text-mute">
+        <span>Tech stack</span>
+        <input
+          value={techStack}
+          onChange={(e) => onTechStack(e.target.value)}
+          placeholder="e.g. React + Vite + Node.js API + PostgreSQL (modify or clear)"
+          className="h-8 rounded-[8px] bg-graphite px-2.5 text-xs text-bone"
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-xs text-mute">
+        <span>System requirements</span>
+        <textarea
+          rows={2}
+          value={systemRequirements}
+          onChange={(e) => onSystemRequirements(e.target.value)}
+          placeholder="e.g. Node.js 20+, Docker healthcheck, responsive 390px–1280px, automated tests"
+          className="w-full rounded-[8px] bg-graphite p-2 text-xs text-bone"
+        />
+      </label>
+    </div>
   );
 }

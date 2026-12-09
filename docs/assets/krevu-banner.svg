@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 136" width="640" height="136" role="img" aria-label="Krevu AI - Autonomous Multi-Agent Engineering Platform">
+  <defs>
+    <linearGradient id="iconBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a1628" />
+      <stop offset="100%" stop-color="#0f2544" />
+    </linearGradient>
+    <linearGradient id="arcGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#0ea5e9" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+  </defs>
+
+  <!-- Left rounded emblem (matches JanSetu-style dark tech icon card) -->
+  <rect x="8" y="8" width="120" height="120" rx="26" fill="url(#iconBg)" stroke="#1e3a5f" stroke-width="2" />
+
+  <!-- Subtle radial arcs & circuit bridge -->
+  <circle cx="68" cy="64" r="36" fill="none" stroke="#1d4ed8" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="4 4" />
+  <path d="M 28 84 Q 68 42 108 84" fill="none" stroke="url(#arcGrad)" stroke-width="3" stroke-linecap="round" />
+  <path d="M 38 92 L 98 92" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Central hexagonal shield/agent hub -->
+  <polygon points="68,31 85,41 85,61 68,71 51,61 51,41" fill="#0f172a" stroke="#38bdf8" stroke-width="2.4" />
+  <circle cx="68" cy="51" r="6" fill="#f59e0b" />
+
+  <!-- Agent orbit nodes -->
+  <circle cx="28" cy="84" r="4.5" fill="#38bdf8" />
+  <circle cx="108" cy="84" r="4.5" fill="#f59e0b" />
+  <circle cx="68" cy="22" r="3.5" fill="#10b981" />
+  <line x1="68" y1="25.5" x2="68" y2="31" stroke="#10b981" stroke-width="2" />
+
+  <!-- Accent status bars at bottom of icon -->
+  <rect x="44" y="104" width="14" height="4" rx="2" fill="#38bdf8" />
+  <rect x="62" y="104" width="12" height="4" rx="2" fill="#f59e0b" />
+  <rect x="78" y="104" width="14" height="4" rx="2" fill="#10b981" />
+
+  <!-- Right wordmark: Krevu + [AI] badge + uppercase subtitle -->
+  <text x="150" y="72" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5" fill="url(#wordGrad)">Krevu</text>
+
+  <!-- Amber [AI] pill -->
+  <rect x="320" y="28" width="66" height="44" rx="12" fill="#f59e0b" />
+  <text x="353" y="59" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="28" font-weight="800" fill="#ffffff">AI</text>
+
+  <!-- Subtitle readable on both GitHub Light & Dark themes -->
+  <text x="152" y="104" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="1.8" fill="#64748b">KREVU · AUTONOMOUS MULTI-AGENT ENGINEERING</text>
+</svg>

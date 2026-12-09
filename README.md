@@ -1,27 +1,34 @@
 <div align="center">
 
-# Krevu
+<img src="docs/assets/krevu-banner.svg" alt="Krevu AI" width="540" />
 
-**Autonomous, human-gated multi-agent engineering workspace with isolated Docker sandboxes, live console previews, RBAC security, and full DevOps observability.**
+<h3>Autonomous, Human-Gated Multi-Agent AI Software Engineering Platform</h3>
+<p><em>Isolated Docker Sandboxes · Live Console &amp; Site Previews · SQLite RBAC Security · Full DevSecOps Pipeline</em></p>
 
-[![Live App](https://img.shields.io/badge/Live%20App-EC2%203.90.113.103-10b981?style=for-the-badge&logo=amazonaws&logoColor=white)](http://3.90.113.103)
-[![Grafana](https://img.shields.io/badge/Grafana-Metrics%20%26%20Alerts-f46800?style=for-the-badge&logo=grafana&logoColor=white)](http://3.90.113.103:3000)
-[![GitHub](https://img.shields.io/badge/GitHub-Fred404notAvailable%2Fkrevu-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Fred404notAvailable/krevu)
+<p>
+  <a href="#system-architecture"><img src="https://img.shields.io/badge/ORCHESTRATION-LANGGRAPH%20%2B%20.NET%2010-f97316?style=for-the-badge" alt="Orchestration" /></a>
+  <a href="docs/security-review-final.md"><img src="https://img.shields.io/badge/SANDBOXES-ISOLATED%20--network%20none-7c3aed?style=for-the-badge" alt="Sandboxes" /></a>
+  <br />
+  <a href="docs/architecture.md#2-authentication-sessions--rbac-krevuapi"><img src="https://img.shields.io/badge/ACCESS%20CONTROL-SQLITE%20SESSIONS%20%2B%20RBAC-10b981?style=for-the-badge" alt="RBAC" /></a>
+  <a href="docs/architecture.md#5-defense-in-depth-trust-boundaries--guardrails"><img src="https://img.shields.io/badge/GUARDRAILS-5--LAYER%20CONFINEMENT-06b6d4?style=for-the-badge" alt="Guardrails" /></a>
+  <a href="docs/devsecops-jenkins-trivy.md"><img src="https://img.shields.io/badge/DEVSECOPS-JENKINS%20%7C%20TRIVY%20%7C%20OSV-e11d48?style=for-the-badge" alt="DevSecOps" /></a>
+  <br />
+  <a href="http://3.90.113.103"><img src="https://img.shields.io/badge/CLOUD%20DEMO-AWS%20EC2%20(3.90.113.103)-2563eb?style=for-the-badge" alt="AWS EC2" /></a>
+  <a href="http://3.90.113.103:3000"><img src="https://img.shields.io/badge/OBSERVABILITY-PROMETHEUS%20%2B%20GRAFANA-ea580c?style=for-the-badge" alt="Grafana" /></a>
+</p>
 
-![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet)
-![Python LangGraph](https://img.shields.io/badge/Python-LangGraph-3776AB?style=flat-square&logo=python&logoColor=white)
-![React 19](https://img.shields.io/badge/React-19%20%2B%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=black)
-![Docker & Kubernetes](https://img.shields.io/badge/DevOps-Docker%20%7C%20K8s%20%7C%20Jenkins%20%7C%20Trivy-2496ED?style=flat-square&logo=docker&logoColor=white)
-![Security](https://img.shields.io/badge/Auth-SQLite%20Sessions%20%2B%20RBAC-dc2626?style=flat-square&logo=shield&logoColor=white)
-
-[Live Links](#live-deployment--repositories) ·
-[System Architecture](#system-architecture) ·
-[Capabilities](#key-capabilities) ·
-[Quick Start](#quick-start) ·
-[Repository Layout](#repository-layout) ·
-[Documentation](#documentation)
+<p>
+  <a href="http://3.90.113.103">🌐 Live Cloud Web App</a> •
+  <a href="http://3.90.113.103:3000">📊 Grafana Dashboard</a> •
+  <a href="docs/architecture.md">📐 System Architecture</a> •
+  <a href="docs/devsecops-jenkins-trivy.md">🛡️ DevSecOps &amp; Trivy Report</a> •
+  <a href="#devsecops-jenkins-pipeline--trivy-report">🔧 Jenkins Stages</a> •
+  <a href="https://github.com/Fred404notAvailable/krevu">📦 GitHub Repo</a>
+</p>
 
 </div>
+
+---
 
 Krevu lets an AI engineering crew plan changes, write and test code inside network-isolated Docker sandboxes, showcase live console and site previews, scan dependencies and code offline, and submit reviewed diffs for human approval before modifying your codebase or git history.
 
@@ -211,6 +218,29 @@ kubectl apply -f deploy/k8s/servicemonitor.yaml
 
 ---
 
+## DevSecOps: Jenkins Pipeline & Trivy Report
+
+Full pipeline specification, Prometheus alert rules, and Trivy scan outputs live in **[docs/devsecops-jenkins-trivy.md](docs/devsecops-jenkins-trivy.md)** and **[Jenkinsfile](Jenkinsfile)**.
+
+### Jenkins Pipeline Stages (`krevu-pipeline` · Build #8 `SUCCESS` in `3m 34s`)
+
+```text
+1. Prepare ──▶ 2. Fast Checks (Parallel: Encoding Check | Vault Tests | Web Lint, Typecheck & Vitest)
+           ──▶ 3. Worker & Contracts Tests ──▶ 4. C# Build & Tests ──▶ 5. Docker Build
+           ──▶ 6. Trivy Security Scan ──▶ 7. Compose Smoke Test (/health, /metrics, nginx) ──▶ Archive
+```
+
+### Trivy Security Scan Report (`trivy.yaml` · `HIGH` / `CRITICAL`, `ignore-unfixed: true`)
+
+| Target | Report File | Vulnerabilities (`HIGH`/`CRITICAL`) | Secrets | Notes |
+|---|---|---|---|---|
+| **Web Image (`krevu-web:latest`)** | `reports/trivy/trivy-web.json` | **0** | **0** | Hardened `nginx:alpine` (Alpine `3.24.4`) + `apk upgrade --no-cache` |
+| **API Image (`krevu-api:latest`)** | `reports/trivy/trivy-api.json` | **1** | **0** | `.NET 10` runtime base image scan |
+| **Repo Filesystem (`.`)** | `reports/trivy/trivy-fs.json` | **5** | **0** | `vuln`, `secret`, `misconfig` across workspace |
+| **IaC & Manifests** | `trivy config` | Checked on build | — | `deploy/k8s`, `api/Dockerfile`, `web/Dockerfile`, `docker-compose.yml` |
+
+---
+
 ## Repository Layout
 
 | Directory | Purpose |
@@ -230,6 +260,7 @@ kubectl apply -f deploy/k8s/servicemonitor.yaml
 ## Documentation
 
 - [System Architecture](docs/architecture.md) — End-to-end architecture, LangGraph pipeline, RBAC, sandboxing, concurrency queue, and API endpoints.
+- [DevSecOps: Jenkins Pipeline & Trivy Report](docs/devsecops-jenkins-trivy.md) — 7-stage `Jenkinsfile` workflow, Build #8 report, Trivy scan table, and Prometheus/Grafana alerts.
 - [Agents Reference](docs/agents.md) — Role responsibilities, wave execution, and fix/heal loops.
 - [AWS EC2 Deployment Guide](deploy/ec2/README.md) — Instance sizing, security group ports, Groq setup, Trivy scans, and k3s/EKS deployment.
 - [User Guide](docs/user-guide.md) — First run, approval gates, costs, attachments, embedded IDE, and Crew Builder.

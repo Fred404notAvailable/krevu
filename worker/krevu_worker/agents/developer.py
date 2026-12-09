@@ -19,6 +19,7 @@ Thinking is off and max_tokens small (config/model.json); the cost check runs be
 from __future__ import annotations
 
 import json
+import os
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -68,6 +69,76 @@ ROLE = {
     "test_engineer": "the tests: unit and integration tests that prove the acceptance checks",
 }
 
+STACK_SPECIALISTS: dict[str, tuple[str, str]] = {
+    "python": ("Python specialist", "Write idiomatic Python with explicit type hints, Pydantic/input validation, clean imports, and pytest-compatible checks."),
+    "java": ("Java specialist", "Use clean package structure, typed DTO/request validation, explicit HTTP error mapping, and JUnit-compatible tests."),
+    "react": ("React specialist", "Build focused functional components with clean hooks, typed props, accessible markup, and responsive CSS layout."),
+    "web": ("Web UI specialist", "Write semantic HTML5, responsive CSS (390px-1280px), zero broken local links, and clean vanilla JS."),
+    "dotnet": (".NET C# specialist", "Use typed records/services, Minimal API validation, clean status codes, and xUnit-compatible tests."),
+    "node": ("Node/TypeScript specialist", "Use strict ESM imports, typed input validation, explicit 4xx/5xx handling, and node:test/Vitest compatibility."),
+}
+
+_EXT_STACK = (
+    ((".py",), "python"),
+    ((".java", ".kt"), "java"),
+    ((".tsx", ".jsx"), "react"),
+    ((".html", ".css", ".scss", ".vue", ".svelte"), "web"),
+    ((".cs", ".fs"), "dotnet"),
+    ((".ts", ".mts", ".js", ".mjs"), "node"),
+)
+
+_SUBAGENT_ORDER = {"db": 0, "api_backend": 1, "frontend": 2, "test_engineer": 3}
+
+
+def detect_stack_specialist(task: dict, project_text: str = "") -> str | None:
+    """Detect at most one tech-stack specialist key so unused language rules never bloat token usage."""
+    files = [str(f).lower() for f in (task.get("filesAllowed") or ())]
+    for exts, key in _EXT_STACK:
+        if any(f.endswith(exts) for f in files):
+            return key
+    blob = f"{task.get('title', '')} {task.get('description', '')} {project_text[:1200]}".lower()
+    if any(k in blob for k in ("python", "fastapi", "django", "flask", "pytest", "requirements.txt", "pyproject.toml")):
+        return "python"
+    if any(k in blob for k in ("java", "spring", "maven", "gradle", "pom.xml", "junit")):
+        return "java"
+    if any(k in blob for k in ("react", "vite", "next.js", "tailwind", "tsx", "jsx")):
+        return "react"
+    if any(k in blob for k in ("dotnet", ".net", "c#", "asp.net", ".csproj")):
+        return "dotnet"
+    if any(k in blob for k in ("node", "express", "typescript", "package.json")):
+        return "node"
+    if task.get("subagent") == "frontend":
+        return "web"
+    return None
+
+
+def single_agent_mode() -> bool:
+    """Sequential single-active-agent execution saves tokens and avoids parallel 429 spikes."""
+    raw = os.environ.get("KREVU_SINGLE_AGENT", "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return os.environ.get("KREVU_MODEL", "").strip().lower() == "groq"
+
+
+def _compact_messages_for_call(messages: list[dict], *, keep_recent_turns: int = 2, min_chars: int = 360) -> list[dict]:
+    """Shrink stale large tool outputs from older turns so multi-turn tasks don't re-pay full file reads."""
+    assistant_idxs = [i for i, m in enumerate(messages) if m.get("role") == "assistant"]
+    if len(assistant_idxs) <= keep_recent_turns:
+        return messages
+    cutoff = assistant_idxs[-keep_recent_turns]
+    out: list[dict] = []
+    for i, m in enumerate(messages):
+        if i < cutoff and m.get("role") == "tool":
+            content = str(m.get("content") or "")
+            if len(content) > min_chars and "refused (" not in content and "error (" not in content:
+                first_line = content.splitlines()[0][:80]
+                out.append({**m, "content": f"[compacted earlier tool output ({len(content)} chars): {first_line} ...]"} )
+                continue
+        out.append(m)
+    return out
+
 
 def tool_specs(writes: bool, packages: bool = False) -> list[dict]:
     """The function tools a sub-agent may call (OpenAI format)."""
@@ -100,10 +171,15 @@ def tool_specs(writes: bool, packages: bool = False) -> list[dict]:
 GATE_TOOL = {"fs_list": "fs.list", "fs_read": "fs.read", "fs_write": "fs.write", "fs_patch": "fs.patch", "fs_delete": "fs.delete"}
 
 
-def system_prompt(subagent: str, nonce: str) -> str:
+def system_prompt(subagent: str, nonce: str, specialist: str | None = None) -> str:
+    spec_line = ""
+    if specialist and specialist in STACK_SPECIALISTS:
+        label, rule = STACK_SPECIALISTS[specialist]
+        spec_line = f"Active stack profile ({label}): {rule}\n"
     return (
         f"You are Krevu's {LABELS[subagent]}, one of the Developer's sub-agents. You own {ROLE[subagent]}.\n"
-        "You work on a copy of the project in a sandbox. Do the one task you are given, then call finish.\n"
+        + spec_line
+        + "You work on a copy of the project in a sandbox. Do the one task you are given, then call finish.\n"
         "Write only the files listed as yours; any other write is refused. Read before you change a file you did not create. "
         "Prefer fs_patch for small changes to existing files and fs_write for new files. Keep the code small, clear and "
         "working; do not add dependencies. Never delete or skip a test unless your task says so.\n"
@@ -146,9 +222,22 @@ def shared_files(wave: list[dict]) -> list[str]:
     return problems
 
 
-def run_wave(ctx: AgentContext, wave: list[dict], brief: Callable[[dict], list[dict]]) -> list[TaskResult]:
-    """Runs the wave's tasks in parallel; returns their results in plan order. The first failure is raised."""
+def run_wave(ctx: AgentContext, wave: list[dict], brief: Callable[[dict], list[dict]], *,
+             sequential: bool = False,
+             on_task_done: Callable[[TaskResult], None] | None = None) -> list[TaskResult]:
+    """Runs the wave's tasks sequentially (terminate-and-handoff for minimal tokens) or in parallel.
+    Returns results in plan order; the first failure is raised."""
     results: dict[str, TaskResult] = {}
+    if sequential:
+        ordered = [t for _, t in sorted(enumerate(wave), key=lambda pair: (_SUBAGENT_ORDER.get(pair[1].get("subagent", ""), 99), pair[0]))]
+        for task in ordered:
+            ctx.check()
+            res = run_task(ctx, task, brief(task))
+            results[task["id"]] = res
+            if on_task_done is not None:
+                on_task_done(res)
+        return [results[t["id"]] for t in wave]
+
     errors: list[BaseException] = []
 
     def one(task: dict) -> None:
@@ -210,7 +299,7 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
     tools = tool_specs(writes=True, packages=packages)
     limit = turns_for(tid)
     for _ in range(limit):
-        completion: Completion = ctx.call_tools(AGENT, step, messages, tools)
+        completion: Completion = ctx.call_tools(AGENT, step, _compact_messages_for_call(messages), tools)
         if not completion.tool_calls:
             return completion.text.strip()[:300]
         # What the model wrote goes back into the next prompt: masked, so a secret it wrote is never sent again.
@@ -326,5 +415,6 @@ def brief(ctx: AgentContext, task: dict, skills_text: str, project_text: str, ex
                  + as_data("user.edited", "\n".join(user_edited), ctx.nonce))
     if extra:
         user += "\n\n" + extra
-    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce)},
+    specialist = detect_stack_specialist(task, project_text)
+    return [{"role": "system", "content": system_prompt(task["subagent"], ctx.nonce, specialist=specialist)},
             {"role": "user", "content": with_images(user, attachment_images)}]

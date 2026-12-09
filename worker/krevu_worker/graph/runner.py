@@ -468,23 +468,43 @@ class GraphRun:
                 self.emit("run.failed", {"reason": "agent-failed", "message": message})
                 return {"status": "failed", "reason": message, **self._spent()}
             ids = ", ".join(t["id"] for t in wave)
-            ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}" + (" in parallel" if len(wave) > 1 else "")})
+            seq = developer_agent.single_agent_mode()
+            mode_note = (
+                " (sequential specialist handoff)" if seq and len(wave) > 1
+                else (" in parallel" if len(wave) > 1 else "")
+            )
+            ctx.emit("agent.progress", {"agent": "developer", "message": f"Wave {s.waves + 1}: {ids}{mode_note}"})
             self._install(ctx, "developer")
             summary, skills, notes, mentions_text, att_text, att_images = self._dev_brief_context(ctx, s)
             user_edits = self._pending_user_edits()
-            results = developer_agent.run_wave(ctx, wave, lambda t: developer_agent.brief(ctx, t, skills, summary, notes=notes, mentions_text=mentions_text, attachments_text=att_text, attachment_images=att_images, user_edited=user_edits, handoffs=s.wave_handoffs))
-            files, owners = dict(s.files), dict(s.file_tasks)
             handoffs = list(s.wave_handoffs)
-            for r in results:
-                for path, content in r.files.items():
-                    files[path] = content
-                    owners[path] = r.task_id
+
+            def on_done(r: developer_agent.TaskResult) -> None:
                 handoffs.append({
                     "taskId": r.task_id,
                     "subagent": r.subagent,
                     "summary": r.summary,
                     "files": sorted(r.files),
                 })
+
+            results = developer_agent.run_wave(
+                ctx,
+                wave,
+                lambda t: developer_agent.brief(
+                    ctx, t, skills, summary, notes=notes, mentions_text=mentions_text,
+                    attachments_text=att_text, attachment_images=att_images,
+                    user_edited=user_edits, handoffs=handoffs,
+                ),
+                sequential=seq,
+                on_task_done=on_done if seq else None,
+            )
+            files, owners = dict(s.files), dict(s.file_tasks)
+            for r in results:
+                for path, content in r.files.items():
+                    files[path] = content
+                    owners[path] = r.task_id
+                if not seq:
+                    on_done(r)
             return {"done_tasks": [*s.done_tasks, *(t["id"] for t in wave)], "files": files, "file_tasks": owners,
                     "wave_handoffs": handoffs, "waves": s.waves + 1, **self._spent()}
 

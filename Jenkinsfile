@@ -136,6 +136,7 @@ pipeline {
             steps {
                 sh '''
                     cp -n .env.example .env || true
+                    export KREVU_MODEL=scripted
                     export KREVU_API_HOST_PORT=15317
                     export KREVU_WEB_PORT=18080
                     docker compose -p krevu-smoke up -d krevu-api krevu-web

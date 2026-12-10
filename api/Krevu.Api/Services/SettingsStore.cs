@@ -123,6 +123,16 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
                 return envKey.Trim();
             }
         }
+        if (string.Equals(provider, "DeepSeek", StringComparison.OrdinalIgnoreCase)
+            && Environment.GetEnvironmentVariable("KREVU_ALLOW_ENV_DEEPSEEK_KEY") is "1" or "true")
+        {
+            var envKey = Environment.GetEnvironmentVariable("KREVU_DEEPSEEK_API_KEY");
+            if (envKey is { Length: > 0 })
+            {
+                Logging.Redactor.AddSecret(envKey.Trim());
+                return envKey.Trim();
+            }
+        }
         return null;
     }
 

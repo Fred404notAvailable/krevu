@@ -23,11 +23,13 @@ chmod +x deploy/ec2/setup-ec2.sh
 ./deploy/ec2/setup-ec2.sh
 ```
 
-## Testing with Groq API on EC2
-Edit `.env` before or after running `setup-ec2.sh`:
+## Configuring DeepSeek API on EC2 (Primary)
+Edit `.env` before or after running `setup-ec2.sh` (or save your DeepSeek key directly in **Settings -> Keys**):
 ```dotenv
-KREVU_MODEL=groq
-KREVU_GROQ_API_KEY=gsk_your_key_here
+KREVU_MODEL=deepseek
+KREVU_DEEPSEEK_API_KEY=sk-your-deepseek-key
+# Optional for AICredits DeepSeek gateway keys:
+# KREVU_MODEL_CONFIG=/app/config/model.aicredits.json
 ```
 Then restart the API container:
 ```bash

@@ -119,7 +119,7 @@ def single_agent_mode() -> bool:
         return True
     if raw in ("0", "false", "no", "off"):
         return False
-    return os.environ.get("KREVU_MODEL", "").strip().lower() == "groq"
+    return os.environ.get("KREVU_MODEL", "").strip().lower() in ("deepseek", "groq")
 
 
 def _compact_messages_for_call(messages: list[dict], *, keep_recent_turns: int = 2, min_chars: int = 360) -> list[dict]:

@@ -33,11 +33,11 @@ spec:
             - configMapRef:
                 name: krevu-config
           env:
-            - name: KREVU_GROQ_API_KEY
+            - name: KREVU_DEEPSEEK_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: krevu-secrets
-                  key: KREVU_GROQ_API_KEY
+                  key: KREVU_DEEPSEEK_API_KEY
                   optional: true
           volumeMounts:
             - name: data

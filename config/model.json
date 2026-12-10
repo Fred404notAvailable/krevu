@@ -12,7 +12,7 @@
   "agents": {
     "prompt_optimizer": { "thinking": false, "maxTokens": 800 },
     "architect": { "thinking": true, "reasoningEffort": "high", "maxTokens": 6000 },
-    "developer": { "thinking": false, "maxTokens": 16000 },
+    "developer": { "thinking": false, "maxTokens": 8192 },
     "security": { "thinking": false, "maxTokens": 2000 },
     "review": { "thinking": true, "reasoningEffort": "high", "maxTokens": 4000 },
     "devops": { "thinking": false, "maxTokens": 200 }

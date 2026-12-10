@@ -230,3 +230,49 @@ def test_groq_request_omits_thinking_and_reads_prompt_tokens_details():
 def test_token_estimate_overestimates_plain_text():
     text = "The Architect reads the project and proposes a plan. " * 20
     assert count_tokens([{"role": "user", "content": text}]) >= len(text) / 4
+
+
+def test_deepseek_clamps_non_thinking_max_tokens_and_recovers_from_400():
+    t = FakeTransport(
+        (400, {"error": {"code": "invalid_request_error", "param": "max_tokens", "message": "Invalid max_tokens range"}}),
+        OK,
+    )
+    out = DeepSeekClient(CONFIG, KEY, transport=t, debug_file="").complete(
+        [{"role": "user", "content": "hi"}], max_tokens=16000, thinking=False
+    )
+    assert out.text == '{"ok": true}'
+    assert t.requests[0]["body"]["max_tokens"] == 8192
+    assert t.requests[1]["body"]["max_tokens"] == 4096
+
+
+def test_deepseek_sanitizes_tool_history_and_strips_unsupported_reasoning():
+    from krevu_worker.model.config import DEFAULT_GROQ_PATH
+    groq_cfg = load_config(DEFAULT_GROQ_PATH)
+    t_groq = FakeTransport(OK)
+    msgs = [
+        {"role": "user", "content": "write api"},
+        {"role": "assistant", "content": "", "reasoning_content": "secret thinking",
+         "tool_calls": [{"id": "", "type": "function", "function": {"name": "fs_write", "arguments": "{broken"}}]},
+    ]
+    DeepSeekClient(groq_cfg, KEY, transport=t_groq, debug_file="").complete(msgs, max_tokens=200)
+    sent = t_groq.requests[0]["body"]["messages"][1]
+    assert "reasoning_content" not in sent
+    assert sent["tool_calls"][0]["id"].startswith("call_")
+    assert sent["tool_calls"][0]["function"]["arguments"] == "{}"
+
+    # DeepSeek config keeps reasoning_content normally, and strips + retries if a gateway rejects it with 400
+    t_ds = FakeTransport(
+        (400, {"error": {"code": "invalid_request_error", "message": "Unknown field reasoning_content"}}),
+        OK,
+    )
+    DeepSeekClient(CONFIG, KEY, transport=t_ds, debug_file="").complete(msgs, max_tokens=200)
+    assert "reasoning_content" in t_ds.requests[0]["body"]["messages"][1]
+    assert "reasoning_content" not in t_ds.requests[1]["body"]["messages"][1]
+
+
+def test_unrecoverable_400_surfaces_safe_code_only():
+    t = FakeTransport((400, {"error": {"code": "tool_use_failed", "type": "invalid_request_error", "message": f"leaked {KEY}"}}))
+    with pytest.raises(ClientError) as exc:
+        DeepSeekClient(CONFIG, KEY, transport=t, debug_file="").complete([{"role": "user", "content": "x"}], max_tokens=100)
+    assert "tool_use_failed" in str(exc.value)
+    assert KEY not in str(exc.value)

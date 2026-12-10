@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import socket
 import urllib.error
 import urllib.request
@@ -57,7 +58,14 @@ class DeepSeekClient:
 
     def body(self, messages: list[Message], tools: list[dict] | None, response_format: dict | None, max_tokens: int,
              thinking: bool, reasoning_effort: str | None) -> dict[str, Any]:
-        body: dict[str, Any] = {"model": self.config.model, "messages": messages, "max_tokens": max_tokens, "stream": False}
+        capped_tokens = max_tokens
+        if not thinking and self.config.provider == "DeepSeek" and self.config.thinking_param == "deepseek":
+            capped_tokens = min(capped_tokens, 8192)
+        clean_messages = _sanitize_messages(
+            messages,
+            keep_reasoning=(self.config.provider == "DeepSeek" or self.config.thinking_param == "deepseek"),
+        )
+        body: dict[str, Any] = {"model": self.config.model, "messages": clean_messages, "max_tokens": capped_tokens, "stream": False}
         if tools:
             body["tools"] = tools
         if response_format:
@@ -68,20 +76,34 @@ class DeepSeekClient:
                 body["reasoning_effort"] = reasoning_effort
         return body
 
+    def _send(self, body: dict[str, Any]) -> tuple[int, dict[str, str], bytes]:
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}", "User-Agent": USER_AGENT}
+        return self.transport(
+            f"{self.config.base_url}/chat/completions",
+            headers,
+            json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            self.config.timeout,
+        )
+
     def complete(self, messages: list[Message], tools: list[dict] | None = None, response_format: dict | None = None, *,
                  max_tokens: int, thinking: bool = False, reasoning_effort: str | None = None,
                  agent: str = "", step: str = "") -> Completion:
         body = self.body(messages, tools, response_format, max_tokens, thinking, reasoning_effort)
-        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}", "User-Agent": USER_AGENT}
-        status, res_headers, raw = self.transport(f"{self.config.base_url}/chat/completions", headers,
-                                                  json.dumps(body, ensure_ascii=False).encode("utf-8"), self.config.timeout)
+        status, res_headers, raw = self._send(body)
+        if status == 400:
+            recovered_body = _maybe_recover_400_body(body, raw)
+            if recovered_body is not None:
+                body = recovered_body
+                status, res_headers, raw = self._send(body)
         if status == 429:
             raise RateLimited("rate limited (429)", status, _retry_after(res_headers))
         if status >= 500:
             raise ServerError(f"the model service failed ({status})", status, _retry_after(res_headers))
         if status >= 400:
-            # The provider's message is not passed on: it is untrusted and could echo what was sent.
-            raise ClientError(f"the model service refused the request ({status})", status)
+            # Never forward raw error.message (untrusted & could echo prompt/key); allow safe code/param token only.
+            reason = _safe_error_reason(raw)
+            suffix = f": {reason}" if reason else ""
+            raise ClientError(f"the model service refused the request ({status}{suffix})", status)
         try:
             data = json.loads(raw.decode("utf-8"))
             choice = data["choices"][0]
@@ -96,8 +118,8 @@ class DeepSeekClient:
             cached_tokens = prompt_details.get("cached_tokens", 0)
         completion = Completion(
             text=message.get("content") or "",
-            tool_calls=[ToolCall(c.get("id", ""), c["function"]["name"], c["function"].get("arguments") or "{}")
-                        for c in message.get("tool_calls") or []],
+            tool_calls=[ToolCall(c.get("id") or f"call_{i}", c["function"]["name"], c["function"].get("arguments") or "{}")
+                        for i, c in enumerate(message.get("tool_calls") or [])],
             usage=Usage(
                 input_tokens=int(usage.get("prompt_tokens", 0)),
                 cached_input_tokens=int(cached_tokens or 0),
@@ -106,7 +128,7 @@ class DeepSeekClient:
             ),
             model=data.get("model", self.config.model),
             finish_reason=choice.get("finish_reason"),
-            reasoning=message.get("reasoning_content"),
+            reasoning=message.get("reasoning_content") or message.get("reasoning"),
         )
         self._debug(agent, step, body, completion)
         return completion
@@ -119,6 +141,72 @@ class DeepSeekClient:
                  "usage": completion.usage.__dict__, "model": completion.model}
         with open(self.debug_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+_SAFE_TOKEN = re.compile(r"^[a-zA-Z0-9_.:-]{1,48}$")
+
+
+def _sanitize_messages(messages: list[Message], *, keep_reasoning: bool) -> list[Message]:
+    out: list[Message] = []
+    for idx, m in enumerate(messages):
+        if m.get("role") != "assistant":
+            out.append(m)
+            continue
+        msg = dict(m)
+        if not keep_reasoning:
+            msg.pop("reasoning_content", None)
+        if msg.get("tool_calls"):
+            fixed_calls = []
+            for j, tc in enumerate(msg["tool_calls"]):
+                c = dict(tc)
+                if not c.get("id"):
+                    c["id"] = f"call_{idx}_{j}"
+                fn = dict(c.get("function") or {})
+                raw_args = fn.get("arguments")
+                if not isinstance(raw_args, str) or not raw_args.strip():
+                    fn["arguments"] = "{}"
+                else:
+                    try:
+                        json.loads(raw_args)
+                    except ValueError:
+                        fn["arguments"] = "{}"
+                c["function"] = fn
+                fixed_calls.append(c)
+            msg["tool_calls"] = fixed_calls
+        out.append(msg)
+    return out
+
+
+def _safe_error_reason(raw: bytes) -> str:
+    """Extracts only fixed-shape error metadata (code/type/param); never echoes arbitrary provider messages."""
+    try:
+        err = (json.loads(raw.decode("utf-8", errors="ignore")) or {}).get("error")
+        if not isinstance(err, dict):
+            return ""
+        parts = []
+        for field in ("code", "type", "param"):
+            val = err.get(field)
+            if isinstance(val, str) and _SAFE_TOKEN.match(val) and val not in parts:
+                parts.append(val)
+        return "/".join(parts[:2])
+    except Exception:
+        return ""
+
+
+def _maybe_recover_400_body(body: dict[str, Any], raw: bytes) -> dict[str, Any] | None:
+    """Safely recovers from known parameter-limit or gateway-field 400s with a one-shot retry body."""
+    try:
+        text = raw.decode("utf-8", errors="ignore").lower()
+    except Exception:
+        return None
+    cur_max = int(body.get("max_tokens") or 0)
+    if cur_max > 2048 and any(k in text for k in ("max_tokens", "max_completion_tokens", "context_length", "maximum context", "[1, 8192]")):
+        next_max = min(cur_max // 2, 8192) if cur_max > 8192 else max(2048, cur_max // 2)
+        return {**body, "max_tokens": next_max}
+    if "reasoning_content" in text and any(isinstance(m, dict) and "reasoning_content" in m for m in body.get("messages") or []):
+        stripped = [{k: v for k, v in m.items() if k != "reasoning_content"} if isinstance(m, dict) else m for m in body["messages"]]
+        return {**body, "messages": stripped}
+    return None
 
 
 def _retry_after(headers: dict[str, str]) -> float | None:

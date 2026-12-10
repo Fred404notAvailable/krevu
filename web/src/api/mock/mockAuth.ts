@@ -6,6 +6,14 @@ import { Emitter, type KeyValueStore } from './storage.ts';
 export const MOCK_USER = { email: 'dev@krevu.ai', password: 'secret123', name: 'Dev Krevu', role: 'admin' as UserRole };
 export const SECOND_USER = { email: 'coauthor@krevu.ai', password: 'krevu123', name: 'Co-Author', role: 'developer' as UserRole };
 
+const BUILTIN_USERS: ReadonlyArray<StoredUser> = [
+  { userId: 'u_dev', ...MOCK_USER },
+  { userId: 'u_coauthor', ...SECOND_USER },
+  { userId: 'u_dev1', email: 'dev1@krevu.ai', password: 'secret123', name: 'Dev 1', role: 'admin' },
+  { userId: 'u_dev2', email: 'dev2@krevu.ai', password: 'secret123', name: 'Dev 2', role: 'developer' },
+  { userId: 'u_dev3', email: 'dev3@krevu.ai', password: 'secret123', name: 'Dev 3', role: 'developer' },
+];
+
 interface StoredUser {
   userId: string;
   email: string;
@@ -30,8 +38,7 @@ export function createMockAuth(store: KeyValueStore, opts: { delayMs?: number } 
   let current: Session | null = store.get<Session | null>('session', null) ?? (typeof window !== 'undefined' ? tabSession() : null);
 
   const allUsers = (): StoredUser[] => [
-    { userId: 'u_dev', ...MOCK_USER },
-    { userId: 'u_coauthor', ...SECOND_USER },
+    ...BUILTIN_USERS,
     ...store.get<StoredUser[]>('users', []),
   ];
 
@@ -90,10 +97,7 @@ export function createMockAuth(store: KeyValueStore, opts: { delayMs?: number } 
       const existing = store.get<StoredUser[]>('users', []);
       const idx = existing.findIndex((u) => u.userId === userId);
       if (idx < 0) {
-        const built = [
-          { userId: 'u_dev', ...MOCK_USER },
-          { userId: 'u_coauthor', ...SECOND_USER },
-        ].find((u) => u.userId === userId);
+        const built = BUILTIN_USERS.find((u) => u.userId === userId);
         if (!built) throw new Error('User not found.');
         return {
           userId: built.userId,

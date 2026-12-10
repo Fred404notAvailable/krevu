@@ -40,5 +40,11 @@ describe('mockAuth multiple logins & signUp', () => {
 
     const updated = await auth.updateUserRole!(tester!.userId, { role: 'viewer' });
     expect(updated?.role).toBe('viewer');
+
+    for (const email of ['dev1@krevu.ai', 'dev2@krevu.ai', 'dev3@krevu.ai']) {
+      auth.signOut();
+      const login = await auth.signIn({ email, password: 'secret123', remember: false });
+      expect(login.ok).toBe(true);
+    }
   });
 });

@@ -53,7 +53,8 @@ def system_prompt(nonce: str) -> str:
         "same time (neither depends on the other, directly or not) never list the same file; paths are relative to "
         "the project, use forward slashes, and never contain '..'. When the user's request is high-level or "
         "non-technical, choose simple cohesive defaults with minimal dependencies and explain summary/risks in plain language. "
-        "Each subagent gets at most 16 model turns, so split large work into small focused tasks (1-3 files per task). When the project "
+        "Keep plans tight and focused (typically 2-4 tasks total, 1-3 files per task; do NOT add standalone docs tasks unless explicitly requested), "
+        "since each subagent has at most 16 model turns. When the project "
         "folder has no test command yet, include creating package.json (with \"scripts\": {\"test\": ...}) or .krevu/sandbox.json so QA can run tests.\n"
         + NOTES_RULE + "\n"
         + data_rule(nonce)

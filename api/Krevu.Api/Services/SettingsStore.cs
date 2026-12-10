@@ -51,11 +51,20 @@ public sealed class SettingsStore(KrevuDb db, ISecretStore secrets, TimeProvider
     /// The settings as the screens see them: with the gateway the real model's prompts pass through (Phase 7, from the
     /// active model config), when the real model is on and the config names one. Computed on every read, never stored.
     /// </summary>
-    public Settings View(Settings s) => s with
+    public Settings View(Settings s) => ViewWithModel(s, options.Model);
+
+    public async Task<Settings> ViewAsync(Settings s, CancellationToken ct = default)
     {
-        ModelGateway = options.IsRealModel && options.Model.Gateway is { Length: > 0 } g ? g : null,
-        ModelImages = options.Model.Images,
-        InrRate = options.Model.InrPerUsd,
+        if (!options.IsRealModel) return ViewWithModel(s, options.Model);
+        var key = await ModelKeyForAsync(options.Model.Provider, ct);
+        return ViewWithModel(s, options.EffectiveModel(key));
+    }
+
+    private Settings ViewWithModel(Settings s, ModelConfig model) => s with
+    {
+        ModelGateway = options.IsRealModel && model.Gateway is { Length: > 0 } g ? g : null,
+        ModelImages = model.Images,
+        InrRate = model.InrPerUsd,
     };
 
     private async Task<Settings> SaveAsync(Settings s, CancellationToken ct)

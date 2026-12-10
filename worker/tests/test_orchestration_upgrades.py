@@ -110,10 +110,18 @@ def test_compact_messages_shrinks_stale_tool_reads_only():
         {"role": "assistant", "content": "", "tool_calls": []},
         {"role": "tool", "tool_call_id": "3", "content": recent_file},
     ]
+    # Default compaction preserves normal reads across active multi-turn editing
+    assert developer._compact_messages_for_call(msgs)[3]["content"] == big_file
+
     compacted = developer._compact_messages_for_call(msgs, keep_recent_turns=2, min_chars=300)
     assert compacted[3]["content"].startswith("[compacted earlier tool output")
     assert compacted[5]["content"] == "refused (denied): not allowed"
     assert compacted[7]["content"] == recent_file
+
+
+def test_doc_only_task_skips_check_retry_loop():
+    assert developer._is_doc_only_task({"filesAllowed": ["README.md", "docs/api.md"]}, developer.TaskResult("docs", "api_backend", "", files={"README.md": "ok"})) is True
+    assert developer._is_doc_only_task({"filesAllowed": ["src/server.ts"]}, developer.TaskResult("api", "api_backend", "", files={"src/server.ts": "code"})) is False
 
 
 def test_sequential_wave_runs_one_active_specialist_at_a_time_and_hands_off(monkeypatch):

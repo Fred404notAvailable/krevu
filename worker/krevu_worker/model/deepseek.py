@@ -250,6 +250,10 @@ def _maybe_recover_400_body(body: dict[str, Any], raw: bytes) -> dict[str, Any] 
     if "reasoning_content" in text and any(isinstance(m, dict) and "reasoning_content" in m for m in body.get("messages") or []):
         stripped = [{k: v for k, v in m.items() if k != "reasoning_content"} if isinstance(m, dict) else m for m in body["messages"]]
         return {**body, "messages": stripped}
+    if "temperature" in text and "temperature" in body:
+        next_body = dict(body)
+        next_body.pop("temperature", None)
+        return next_body
     return None
 
 

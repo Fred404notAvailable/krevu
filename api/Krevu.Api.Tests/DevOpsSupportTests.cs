@@ -476,6 +476,13 @@ public sealed class DevOpsSupportTests
         Assert.EndsWith("model.json", opts.EffectiveModelConfigPath("sk-direct-0000000000000000"));
 
         using var client = factory.CreateClient();
+        var put = await client.PutAsync("/api/secrets/model-key",
+            TestApi.Body(new JsonObject { ["provider"] = "DeepSeek", ["key"] = "sk-live-test-key-0123456789abcdef" }));
+        put.EnsureSuccessStatusCode();
+
+        var view = await TestApi.Read<Settings>(await client.GetAsync("/api/settings"));
+        Assert.Equal("AICredits", view.ModelGateway);
+
         var testRes = await TestApi.Read<TestModelKeyResult>(await client.PostAsync("/api/secrets/model-key/test",
             TestApi.Body(new JsonObject { ["key"] = "sk-live-test-key-0123456789abcdef" })));
         Assert.True(testRes.Ok);

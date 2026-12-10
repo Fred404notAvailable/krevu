@@ -565,11 +565,11 @@ public static class Endpoints
         app.MapDelete("/api/approval-rules/{id}", async (string id, ApprovalRuleService rules, CancellationToken ct) =>
             await rules.DeleteAsync(id, ct) ? Results.NoContent() : Wire.NotFound($"approval rule {id}"));
 
-        app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(s.View(await s.GetAsync(ct))));
+        app.MapGet("/api/settings", async (SettingsStore s, CancellationToken ct) => Wire.Json(await s.ViewAsync(await s.GetAsync(ct), ct)));
         app.MapPatch("/api/settings", async (HttpRequest req, SettingsStore s, CancellationToken ct) =>
         {
             var body = await Wire.ReadAsync<SettingsPatch>(req);
-            return body.Problem ?? Wire.Json(s.View(await s.PatchAsync(body.Value!, ct)));
+            return body.Problem ?? Wire.Json(await s.ViewAsync(await s.PatchAsync(body.Value!, ct), ct));
         });
         app.MapGet("/api/learning", async (ApprovalLearningService learning, CancellationToken ct) =>
             Results.Json(new { outcomes = await learning.ListAsync(ct) }));

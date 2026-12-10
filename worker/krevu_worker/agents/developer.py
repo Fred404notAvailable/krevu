@@ -122,8 +122,8 @@ def single_agent_mode() -> bool:
     return os.environ.get("KREVU_MODEL", "").strip().lower() in ("deepseek", "groq")
 
 
-def _compact_messages_for_call(messages: list[dict], *, keep_recent_turns: int = 2, min_chars: int = 360) -> list[dict]:
-    """Shrink stale large tool outputs from older turns so multi-turn tasks don't re-pay full file reads."""
+def _compact_messages_for_call(messages: list[dict], *, keep_recent_turns: int = 8, min_chars: int = 3500) -> list[dict]:
+    """Shrink stale huge tool outputs from much older turns while keeping active reads & a head/tail snippet intact."""
     assistant_idxs = [i for i, m in enumerate(messages) if m.get("role") == "assistant"]
     if len(assistant_idxs) <= keep_recent_turns:
         return messages
@@ -133,8 +133,12 @@ def _compact_messages_for_call(messages: list[dict], *, keep_recent_turns: int =
         if i < cutoff and m.get("role") == "tool":
             content = str(m.get("content") or "")
             if len(content) > min_chars and "refused (" not in content and "error (" not in content:
-                first_line = content.splitlines()[0][:80]
-                out.append({**m, "content": f"[compacted earlier tool output ({len(content)} chars): {first_line} ...]"} )
+                lines = [l for l in content.splitlines() if l.strip()]
+                first_line = (lines[0][:80] if lines else "")
+                body_lines = [l for l in lines if not l.startswith("<<<KREVU_DATA") and not l.startswith("<<<END_KREVU_DATA")]
+                body = "\n".join(body_lines)
+                preview = body if len(body) <= 500 else (body[:350] + "\n...\n" + body[-150:])
+                out.append({**m, "content": f"[compacted earlier tool output ({len(content)} chars): {first_line}]\n{preview}"})
                 continue
         out.append(m)
     return out
@@ -260,6 +264,14 @@ def run_wave(ctx: AgentContext, wave: list[dict], brief: Callable[[dict], list[d
 
 # ---------------- one sub-agent on one task ----------------
 
+_NON_CODE_EXTS = (".md", ".markdown", ".txt", ".rst", ".adoc", ".license")
+
+
+def _is_doc_only_task(task: dict, result: "TaskResult") -> bool:
+    paths = [str(p).lower() for p in (*(task.get("filesAllowed") or ()), *result.files.keys()) if p]
+    return bool(paths) and all(p.endswith(_NON_CODE_EXTS) or p.rsplit("/", 1)[-1] == "readme" for p in paths)
+
+
 def run_task(ctx: AgentContext, task: dict, messages: list[dict], *, task_id: str | None = None, step: str | None = None,
              title: str | None = None, allowed: list[str] | None = None) -> TaskResult:
     """One task: a tool loop, then the quick check, with up to CHECK_RETRIES more rounds when it fails."""
@@ -278,6 +290,9 @@ def run_task(ctx: AgentContext, task: dict, messages: list[dict], *, task_id: st
             break
         result.check_ok, result.check_output = False, output
         ctx.emit("log.line", {"agent": AGENT, "subagent": sub, "stream": "stderr", "text": f"The build check failed after {tid}:\n{output[:2000]}"})
+        if _is_doc_only_task(task, result):
+            ctx.emit("agent.progress", {"agent": AGENT, "subagent": sub, "message": "Doc-only task completed; leaving build checks for code tasks/QA."})
+            break
         if round_ == CHECK_RETRIES:
             ctx.emit("agent.progress", {"agent": AGENT, "subagent": sub, "message": f"The build check still fails after {CHECK_RETRIES} retries; QA will see it."})
             break
@@ -300,7 +315,7 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
     """Model turns until the sub-agent calls finish (or answers without a tool call). Returns its summary."""
     tools = tool_specs(writes=True, packages=packages)
     limit = turns_for(tid)
-    for _ in range(limit):
+    for turn_idx in range(limit):
         completion: Completion = ctx.call_tools(AGENT, step, _compact_messages_for_call(messages), tools)
         if not completion.tool_calls:
             return completion.text.strip()[:300]
@@ -318,6 +333,11 @@ def tool_loop(ctx: AgentContext, sub: str, tid: str, step: str, messages: list[d
                 summary = finished
         if summary is not None:
             return summary
+        remaining = limit - 1 - turn_idx
+        if limit >= 6 and remaining in (1, 2):
+            note = (f"\n[Turn budget: {remaining} model call{'s' if remaining != 1 else ''} remaining. "
+                    "Finish remaining writes now and call `finish` on your very next response.]")
+            messages[-1] = {**messages[-1], "content": str(messages[-1].get("content") or "") + note}
     raise OutOfTurns(f"The {LABELS[sub]} did not finish task {tid} within {limit} model calls.", tid, result)
 
 

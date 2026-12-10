@@ -67,6 +67,9 @@ export function SettingsPage() {
   const { hash } = useLocation();
   const [key, setKey] = useState('');
   const [provider, setProvider] = useState('DeepSeek');
+  const [keyBusy, setKeyBusy] = useState(false);
+  const session = api.auth.current();
+  const canManageKeys = !session?.role || session.role === 'admin';
   const [cap, setCap] = useState(String(s.costCap));
   const [capErr, setCapErr] = useState<string | undefined>();
   const [confirmReset, setConfirmReset] = useState(false);
@@ -133,12 +136,29 @@ export function SettingsPage() {
             ))}
             {!s.modelKeys.length && <li className="text-sm text-mute">No keys yet. Runs need at least one.</li>}
           </ul>
+          {!canManageKeys && (
+            <p className="m-0 mt-3 text-sm text-warn">
+              Signed in as {session?.email} ({session?.role}). Only an <span className="font-mono">admin</span> account can test or save model keys.
+            </p>
+          )}
           <form className="mt-4 grid gap-3 min-[600px]:grid-cols-[160px_1fr_auto] min-[600px]:items-end" onSubmit={async (e) => {
             e.preventDefault();
-            if (!key.trim()) return;
-            const r = await api.settings.testModelKey(key);
-            if (r.ok) { api.settings.addModelKey(provider, key.trim()); setKey(''); toast({ tone: 'pass', text: `${provider} key saved.`, detail: r.message }); }
-            else toast({ tone: 'fail', text: `${provider} key not saved.`, detail: r.message });
+            if (!key.trim() || keyBusy) return;
+            setKeyBusy(true);
+            try {
+              const r = await api.settings.testModelKey(key);
+              if (r.ok) {
+                api.settings.addModelKey(provider, key.trim());
+                setKey('');
+                toast({ tone: 'pass', text: `${provider} key saved.`, detail: r.message });
+              } else {
+                toast({ tone: 'fail', text: `${provider} key not saved.`, detail: r.message });
+              }
+            } catch (err) {
+              toast({ tone: 'fail', text: `${provider} key not saved.`, detail: err instanceof Error ? err.message : String(err) });
+            } finally {
+              setKeyBusy(false);
+            }
           }}>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="key-provider" className="font-mono text-[11px] uppercase text-mute">Provider</label>
@@ -147,7 +167,7 @@ export function SettingsPage() {
               </select>
             </div>
             <PasswordField id="new-key" label="Key" placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-            <Button variant="primary" type="submit" disabled={!key.trim()}>Test and save</Button>
+            <Button variant="primary" type="submit" disabled={!key.trim() || keyBusy}>{keyBusy ? 'Testing…' : 'Test and save'}</Button>
           </form>
         </Section>
 

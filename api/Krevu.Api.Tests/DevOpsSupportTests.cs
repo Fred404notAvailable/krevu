@@ -460,4 +460,26 @@ public sealed class DevOpsSupportTests
             catch (IOException) { }
         }
     }
+
+    [Fact]
+    public async Task SkLive_DeepSeek_Key_AutoRoutes_To_AICredits_Gateway()
+    {
+        var handler = FakeModelHandler.Status(HttpStatusCode.OK, """{"choices":[{"message":{"content":"OK"}}]}""");
+        await using var factory = new KrevuFactory(new Dictionary<string, string?>
+        {
+            ["Krevu:Model:Mode"] = "deepseek",
+        }, record: true, services: s => s.AddHttpClient("model").ConfigurePrimaryHttpMessageHandler(() => handler));
+
+        var opts = factory.Service<KrevuOptions>();
+        Assert.EndsWith("model.json", opts.ModelConfigPath);
+        Assert.EndsWith("model.aicredits.json", opts.EffectiveModelConfigPath("sk-live-0000000000000000"));
+        Assert.EndsWith("model.json", opts.EffectiveModelConfigPath("sk-direct-0000000000000000"));
+
+        using var client = factory.CreateClient();
+        var testRes = await TestApi.Read<TestModelKeyResult>(await client.PostAsync("/api/secrets/model-key/test",
+            TestApi.Body(new JsonObject { ["key"] = "sk-live-test-key-0123456789abcdef" })));
+        Assert.True(testRes.Ok);
+        Assert.Single(handler.Requests);
+        Assert.Equal("https://aicredits.in/v1/chat/completions", handler.Requests[0].Url);
+    }
 }

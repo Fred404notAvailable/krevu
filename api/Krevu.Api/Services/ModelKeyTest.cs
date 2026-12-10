@@ -37,8 +37,9 @@ public sealed class ModelKeyTest(KrevuOptions options, SettingsStore settings, I
         if (!options.IsRealModel)
             return new TestModelKeyResult { Ok = true, Called = false, Message = "Krevu uses the scripted model, so keys are not needed and nothing was called." };
 
-        var config = options.Model;
-        var key = string.IsNullOrWhiteSpace(req.Key) ? await settings.ModelKeyForAsync(config.Provider, ct) : req.Key.Trim();
+        var baseConfig = options.Model;
+        var key = string.IsNullOrWhiteSpace(req.Key) ? await settings.ModelKeyForAsync(baseConfig.Provider, ct) : req.Key.Trim();
+        var config = options.EffectiveModel(key);
         if (key is null)
             return new TestModelKeyResult { Ok = false, Called = false, Message = $"No {config.Provider} key is stored. Add one first." };
 

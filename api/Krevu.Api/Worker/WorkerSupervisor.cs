@@ -209,17 +209,18 @@ public sealed class WorkerSupervisor(
         // Where the worker keeps its checkpoints, which model it uses and where that model's settings are.
         psi.Environment["KREVU_DATA_DIR"] = options.DataDir;
         psi.Environment["KREVU_MODEL"] = options.ModelMode;
-        psi.Environment["KREVU_MODEL_CONFIG"] = options.ModelConfigPath;
         // The model key: only in the worker's environment, only for the real model. Never in a
         // command, an event, a log line or a file; never inherited from the API's own environment.
         psi.Environment.Remove("KREVU_DEEPSEEK_API_KEY");
         psi.Environment.Remove("KREVU_GROQ_API_KEY");
         psi.Environment.Remove("GROQ_API_KEY");
-        if (options.IsRealModel && await ModelKeyAsync(stop) is { } key)
+        string? activeKey = options.IsRealModel ? await ModelKeyAsync(stop) : null;
+        psi.Environment["KREVU_MODEL_CONFIG"] = options.EffectiveModelConfigPath(activeKey);
+        if (activeKey is { Length: > 0 })
         {
-            Redactor.AddSecret(key);
+            Redactor.AddSecret(activeKey);
             var keyEnv = options.ModelMode == "groq" ? "KREVU_GROQ_API_KEY" : "KREVU_DEEPSEEK_API_KEY";
-            psi.Environment[keyEnv] = key;
+            psi.Environment[keyEnv] = activeKey;
         }
         psi.Environment["KREVU_WORKER_PORT"] = port.ToString();
         psi.Environment["KREVU_TOKEN"] = token;

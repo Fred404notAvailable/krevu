@@ -45,10 +45,36 @@ public sealed class KrevuOptions
     /// <summary>config/model.json (Krevu:Model:Config): provider, base URL, model, prices. docs/model.md.</summary>
     public required string ModelConfigPath { get; init; }
 
+    /// <summary>True when Krevu:Model:Config or KREVU_MODEL_CONFIG was explicitly overridden.</summary>
+    public bool ModelConfigExplicit { get; init; }
+
     private ModelConfigCache? _model;
     /// <summary>The real model's settings, read from <see cref="ModelConfigPath"/> on first use.</summary>
     public Services.ModelConfig Model => (_model ??= new ModelConfigCache(Services.ModelConfig.Load(ModelConfigPath))).Value;
     private sealed record ModelConfigCache(Services.ModelConfig Value);
+
+    /// <summary>
+    /// Auto-routes AICredits keys (sk-live-...) to config/model.aicredits.json when using DeepSeek
+    /// without an explicit KREVU_MODEL_CONFIG override.
+    /// </summary>
+    public string EffectiveModelConfigPath(string? apiKey)
+    {
+        if (!ModelConfigExplicit && ModelMode == "deepseek"
+            && !string.IsNullOrWhiteSpace(apiKey)
+            && apiKey.Trim().StartsWith("sk-live-", StringComparison.OrdinalIgnoreCase))
+        {
+            var aiCredits = Path.Combine(RepoRoot, "config", "model.aicredits.json");
+            if (File.Exists(aiCredits)) return aiCredits;
+        }
+        return ModelConfigPath;
+    }
+
+    public Services.ModelConfig EffectiveModel(string? apiKey)
+    {
+        var path = EffectiveModelConfigPath(apiKey);
+        return string.Equals(path, ModelConfigPath, StringComparison.OrdinalIgnoreCase)
+            ? Model : Services.ModelConfig.Load(path);
+    }
 
     /// <summary>
     /// KREVU_EVAL=1 (or Krevu:Eval=true): the API accepts evaluation runs (StartRunRequest.eval), but only
@@ -131,6 +157,7 @@ public sealed class KrevuOptions
                 k["Vault:DataDir"] ?? Env("KREVU_VAULT_DIR")),
             ModelConfigPath = m["Config"] ?? Env("KREVU_MODEL_CONFIG")
                 ?? Path.Combine(repo, "config", mode == "groq" ? "model.groq.json" : "model.json"),
+            ModelConfigExplicit = (m["Config"] ?? Env("KREVU_MODEL_CONFIG")) is not null,
             VaultConfig = k["VaultConfig"] ?? Path.Combine(repo, "vault-tools", "devcrew.config.yaml"),
             Worker = new WorkerOptions
             {

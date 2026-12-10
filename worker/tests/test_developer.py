@@ -107,7 +107,7 @@ def test_the_developer_has_thinking_off_and_small_max_tokens(tmp_path):
     h = Harness(tmp_path)
     to_review(h)
     calls = h.model_calls("developer")
-    assert calls and all(c["thinking"] is False and c["max_tokens"] <= 4000 for c in calls)
+    assert calls and all(c["thinking"] is False and c["max_tokens"] <= 16000 for c in calls)
     assert all(c["tools"] for c in calls)
 
 

@@ -9,5 +9,6 @@ data:
   KREVU_DATA_DIR: "/data"
   KREVU_SECRET_STORE: "file"
   KREVU_MODEL: "scripted"
+  KREVU_VAULT_DIR: "/app/krevu-vault-runtime"
   KREVU_ALLOWED_ORIGINS: "http://localhost,http://krevu.local"
   DOCKER_HOST: "tcp://127.0.0.1:2375"

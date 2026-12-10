@@ -421,4 +421,43 @@ public sealed class DevOpsSupportTests
             catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void VaultSettings_Unpacks_Gzipped_Registry_And_Loads_Bundled_Runtime_Vault()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "krevu-vault-gz-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var srcRegistry = Path.Combine(KrevuFactory.RepoRoot, "krevu-vault-runtime", "registry.db");
+            Assert.True(File.Exists(srcRegistry), "Expected krevu-vault-runtime/registry.db in repo root");
+
+            var bundledSettings = VaultSettings.Load(
+                Path.Combine(KrevuFactory.RepoRoot, "vault-tools", "devcrew.config.yaml"),
+                Path.Combine(KrevuFactory.RepoRoot, "krevu-vault-runtime"));
+            var bundledSkills = new ReadOnlyTools(bundledSettings).ListSelectedSkills(10);
+            Assert.NotNull(bundledSkills.Result);
+            Assert.True(bundledSkills.Result!["skills"]!.AsArray().Count > 0);
+
+            // Verify .gz automatic unpack when registry.db is absent (fresh clone / container path)
+            var gzTarget = Path.Combine(dir, "registry.db.gz");
+            using (var input = File.OpenRead(Path.Combine(KrevuFactory.RepoRoot, "krevu-vault-runtime", "registry.db.gz")))
+            using (var output = File.Create(gzTarget))
+                input.CopyTo(output);
+
+            var unpacked = VaultSettings.Load(
+                Path.Combine(KrevuFactory.RepoRoot, "vault-tools", "devcrew.config.yaml"),
+                dir);
+            Assert.True(File.Exists(unpacked.RegistryPath));
+            var skills = new ReadOnlyTools(unpacked).ListSelectedSkills(5);
+            Assert.NotNull(skills.Result);
+            Assert.True(skills.Result!["skills"]!.AsArray().Count > 0);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+            catch (IOException) { }
+        }
+    }
 }

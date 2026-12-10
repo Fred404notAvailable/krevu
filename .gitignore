@@ -65,3 +65,8 @@ Thumbs.db
 # The scripted summary's format is committed as eval/fixtures/summary.scripted.json.
 /eval/results/*
 !/eval/results/README.md
+
+# --- Bundled runtime vault (compressed <100MB archive tracked; unpacked SQLite ignored) ---
+krevu-vault-runtime/registry.db
+!krevu-vault-runtime/registry.db.gz
+!krevu-vault-runtime/_quarantine/.gitkeep

@@ -27,12 +27,18 @@ COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/
 # Copy published .NET API
 COPY --from=build /app/out ./api-bin/
 
-# Copy runtime config, contracts, sandbox, vault-tools config, and Python worker
+# Copy runtime config, contracts, sandbox, vault-tools config, runtime vault, and Python worker
 COPY config/ ./config/
 COPY contracts/ ./contracts/
 COPY sandbox/ ./sandbox/
 COPY vault-tools/devcrew.config.yaml ./vault-tools/devcrew.config.yaml
+COPY krevu-vault-runtime/ ./krevu-vault-runtime/
 COPY worker/ ./worker/
+
+# Unpack bundled compressed skill vault (if present) into krevu-vault-runtime/registry.db
+RUN if [ -f /app/krevu-vault-runtime/registry.db.gz ] && [ ! -f /app/krevu-vault-runtime/registry.db ]; then \
+      gzip -df /app/krevu-vault-runtime/registry.db.gz; \
+    fi && mkdir -p /app/krevu-vault-runtime/_quarantine
 
 # Create Python venv for the worker
 RUN python3 -m venv /app/worker/.venv \
@@ -47,6 +53,7 @@ ENV KREVU_API_HOST=0.0.0.0 \
     KREVU_DATA_DIR=/data \
     KREVU_SECRET_STORE=file \
     KREVU_MODEL=scripted \
+    KREVU_VAULT_DIR=/app/krevu-vault-runtime \
     KREVU_WORKER_PYTHON=/app/worker/.venv/bin/python \
     Krevu__RepoRoot=/app
 

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -40,9 +41,49 @@ public sealed record VaultSettings(string DataDir, string RegistryPath, string Q
                 if (t.StartsWith("quarantine_dir:", StringComparison.Ordinal)) quarantine = Unquote(t["quarantine_dir:".Length..]);
             }
         }
-        var root = Path.GetFullPath(dataDirOverride ?? dataDir ?? "vault");
-        return new VaultSettings(root, Path.Combine(root, dbPath ?? "registry.db"), Path.Combine(root, quarantine ?? "_quarantine"),
+        var rawRoot = dataDirOverride ?? dataDir ?? "vault";
+        var dbFile = dbPath ?? "registry.db";
+        var root = Path.GetFullPath(rawRoot);
+        if (string.IsNullOrWhiteSpace(dataDirOverride) && File.Exists(configPath))
+        {
+            var configuredDb = Path.Combine(root, dbFile);
+            if (!File.Exists(configuredDb) && !File.Exists(configuredDb + ".gz"))
+            {
+                var repoBundled = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "..", "krevu-vault-runtime"));
+                var bundledDb = Path.Combine(repoBundled, dbFile);
+                if (File.Exists(bundledDb) || File.Exists(bundledDb + ".gz"))
+                    root = repoBundled;
+            }
+        }
+        var registryPath = Path.Combine(root, dbFile);
+        EnsureRegistryUnpacked(registryPath);
+        return new VaultSettings(root, registryPath, Path.Combine(root, quarantine ?? "_quarantine"),
             licenses.Count > 0 ? licenses : ["MIT", "Apache-2.0", "BSD-3-Clause", "CC-BY-4.0"]);
+    }
+
+    private static readonly Lock UnpackGate = new();
+
+    private static void EnsureRegistryUnpacked(string registryPath)
+    {
+        var gzPath = registryPath + ".gz";
+        if (File.Exists(registryPath) || !File.Exists(gzPath)) return;
+        lock (UnpackGate)
+        {
+            if (File.Exists(registryPath) || !File.Exists(gzPath)) return;
+            var tmp = registryPath + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+            try
+            {
+                using (var src = File.OpenRead(gzPath))
+                using (var gz = new GZipStream(src, CompressionMode.Decompress))
+                using (var dst = File.Create(tmp))
+                    gz.CopyTo(dst);
+                File.Move(tmp, registryPath, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best-effort cleanup */ }
+            }
+        }
     }
 
     private static string Unquote(string s) => s.Trim().Trim('"', '\'');

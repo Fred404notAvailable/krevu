@@ -271,8 +271,25 @@ def test_deepseek_sanitizes_tool_history_and_strips_unsupported_reasoning():
 
 
 def test_unrecoverable_400_surfaces_safe_code_only():
-    t = FakeTransport((400, {"error": {"code": "tool_use_failed", "type": "invalid_request_error", "message": f"leaked {KEY}"}}))
+    t = FakeTransport((400, {"error": {"code": "invalid_api_key", "type": "invalid_request_error", "message": f"leaked {KEY}"}}))
     with pytest.raises(ClientError) as exc:
         DeepSeekClient(CONFIG, KEY, transport=t, debug_file="").complete([{"role": "user", "content": "x"}], max_tokens=100)
-    assert "tool_use_failed" in str(exc.value)
+    assert "invalid_api_key" in str(exc.value)
     assert KEY not in str(exc.value)
+
+
+def test_output_parse_failed_retries_with_deterministic_settings_and_succeeds():
+    from krevu_worker.model.config import DEFAULT_GROQ_PATH
+    groq_cfg = load_config(DEFAULT_GROQ_PATH)
+    parse_err = (400, {"error": {"code": "output_parse_failed", "type": "invalid_request_error", "message": "Harmony parse failed"}})
+    t = FakeTransport(parse_err, parse_err, OK)
+    out = DeepSeekClient(groq_cfg, KEY, transport=t, debug_file="").complete(
+        [{"role": "user", "content": "write student.ts"}],
+        tools=[{"type": "function", "function": {"name": "fs_write", "parameters": {"type": "object"}}}],
+        max_tokens=4000,
+    )
+    assert out.text == '{"ok": true}'
+    assert t.requests[0]["body"]["temperature"] == 0.2
+    assert t.requests[1]["body"]["temperature"] == 0.0
+    assert t.requests[1]["body"]["parallel_tool_calls"] is False
+    assert len(t.requests[2]["body"]["messages"]) == 2

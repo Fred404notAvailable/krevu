@@ -70,6 +70,8 @@ class DeepSeekClient:
             body["tools"] = tools
         if response_format:
             body["response_format"] = response_format
+        if not thinking and (tools or response_format):
+            body["temperature"] = 0.2
         if self.config.thinking_param == "deepseek":
             body["thinking"] = {"type": "enabled" if thinking else "disabled"}
             if thinking and reasoning_effort:
@@ -90,11 +92,22 @@ class DeepSeekClient:
                  agent: str = "", step: str = "") -> Completion:
         body = self.body(messages, tools, response_format, max_tokens, thinking, reasoning_effort)
         status, res_headers, raw = self._send(body)
-        if status == 400:
-            recovered_body = _maybe_recover_400_body(body, raw)
-            if recovered_body is not None:
-                body = recovered_body
+        parse_attempts = 0
+        param_recovered = False
+        while status == 400:
+            if _is_parse_failure_400(raw) and parse_attempts < 3:
+                parse_attempts += 1
+                body = _build_parse_retry_body(body, parse_attempts, disable_parallel=(self.config.thinking_param == "none"))
                 status, res_headers, raw = self._send(body)
+                continue
+            if not param_recovered:
+                recovered_body = _maybe_recover_400_body(body, raw)
+                if recovered_body is not None:
+                    param_recovered = True
+                    body = recovered_body
+                    status, res_headers, raw = self._send(body)
+                    continue
+            break
         if status == 429:
             raise RateLimited("rate limited (429)", status, _retry_after(res_headers))
         if status >= 500:
@@ -191,6 +204,37 @@ def _safe_error_reason(raw: bytes) -> str:
         return "/".join(parts[:2])
     except Exception:
         return ""
+
+
+_PARSE_RETRY_CODES = frozenset({"output_parse_failed", "tool_use_failed", "json_validate_failed"})
+
+
+def _is_parse_failure_400(raw: bytes) -> bool:
+    try:
+        err = (json.loads(raw.decode("utf-8", errors="ignore")) or {}).get("error")
+        if not isinstance(err, dict):
+            return False
+        code = str(err.get("code") or "").strip().lower()
+        return code in _PARSE_RETRY_CODES
+    except Exception:
+        return False
+
+
+def _build_parse_retry_body(body: dict[str, Any], attempt: int, *, disable_parallel: bool) -> dict[str, Any]:
+    next_body = dict(body)
+    thinking_cfg = next_body.get("thinking")
+    if not (isinstance(thinking_cfg, dict) and thinking_cfg.get("type") == "enabled"):
+        next_body["temperature"] = 0.0
+    if disable_parallel and next_body.get("tools"):
+        next_body["parallel_tool_calls"] = False
+    if attempt >= 2:
+        msgs = list(next_body.get("messages") or [])
+        nudge = ("Your previous response failed API output parsing. Emit strictly valid JSON for a single tool call "
+                 "(with properly escaped quotes/newlines), or respond cleanly without malformed tags.")
+        if not msgs or msgs[-1].get("content") != nudge:
+            msgs.append({"role": "user", "content": nudge})
+        next_body["messages"] = msgs
+    return next_body
 
 
 def _maybe_recover_400_body(body: dict[str, Any], raw: bytes) -> dict[str, Any] | None:
